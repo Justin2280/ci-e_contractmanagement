@@ -79,7 +79,8 @@ export function planEnquetes(inzetten: PlanInzet[], opts: PlanOpties): EnqueteVo
     const eerste = rondes.length === 1;
     out.push({
       soort: "medewerker",
-      dedupeKey: `medewerker:${i.id}:${ronde}`,
+      // Per inzet per rondenummer (0 = een maand na de start, n = jaar n): verspringt niet als de startdatum wordt gecorrigeerd.
+      dedupeKey: `medewerker:${i.id}:r${rondes.length - 1}`,
       ronde,
       inzetId: i.id,
       klantId: i.klantId,

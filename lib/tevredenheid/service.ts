@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or, TransactionRollbackError } from "drizzle-orm";
 import { addDays, addMonths, parseISO } from "date-fns";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, contactpersonen, emailsIn, enqueteReacties, enquetes, instellingen, inzetten, klanten, type EmailIn } from "@/lib/db/schema";
@@ -116,6 +116,44 @@ function contactVan(c: typeof contactpersonen.$inferSelect | null | undefined): 
   return c ? { id: c.id, naam: c.naam, email: c.email, rol: c.rol, enqueteJaarlijks: c.enqueteJaarlijks } : null;
 }
 
+type InzetVoorOntvanger = typeof inzetten.$inferSelect & {
+  contactpersoon: typeof contactpersonen.$inferSelect | null;
+  enqueteContactpersoon: typeof contactpersonen.$inferSelect | null;
+};
+
+/** Wie krijgt de uitnodiging, volgens de huidige gegevens (projectleider van de inzet, vinkje bij de klant, ...)? */
+function kiesOntvanger(soort: EnqueteSoort, inzet: InzetVoorOntvanger | null | undefined, klantContacten: Array<typeof contactpersonen.$inferSelect>): Ontvanger | null {
+  const contacten = klantContacten.map((c) => contactVan(c)!);
+  if (soort === "jaarlijks") return kiesOntvangerJaarlijks(contacten);
+  if (!inzet) return null;
+  return kiesOntvangerMedewerker({ enqueteContact: contactVan(inzet.enqueteContactpersoon), inzetContact: contactVan(inzet.contactpersoon), leidinggevende: inzet.leidinggevende, klantContacten: contacten });
+}
+
+/** De regel over de ontvanger in de omschrijving van de actie. */
+function ontvangerRegel(soort: EnqueteSoort, ontvanger: Ontvanger | null): string {
+  if (ontvanger) return `Ontvanger: ${ontvanger.naam ?? ontvanger.email} (${ontvanger.bron}).`;
+  return soort === "medewerker"
+    ? "Nog geen projectleider bekend: kies hem bij de inzet (Projectleider voor tevredenheidsformulier) of vul de ontvanger in bij het concept."
+    : "Nog geen contact voor het jaarlijkse formulier: vink bij de klant aan wie hem krijgt, of vul de ontvanger in bij het concept.";
+}
+
+const ONTVANGER_REGEL = /^(Ontvanger: .*|Nog geen projectleider bekend: .*|Nog geen contact voor het jaarlijkse formulier: .*)$/m;
+
+function vervangOntvangerRegel(omschrijving: string | null, regel: string): string {
+  const s = omschrijving ?? "";
+  return ONTVANGER_REGEL.test(s) ? s.replace(ONTVANGER_REGEL, regel) : `${s}\n${regel}`.trim();
+}
+
+/** Actuele ontvanger van een nog niet verstuurde uitnodiging (null als die nu niet automatisch te bepalen is). */
+async function actueleOntvanger(e: { soort: EnqueteSoort; inzetId: string | null; klantId: string | null }, database: Conn): Promise<Ontvanger | null> {
+  const inzet = e.inzetId
+    ? await database.query.inzetten.findFirst({ where: eq(inzetten.id, e.inzetId), with: { contactpersoon: true, enqueteContactpersoon: true } })
+    : null;
+  const klantId = inzet?.klantId ?? e.klantId;
+  const contacten = klantId ? await database.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, klantId) }) : [];
+  return kiesOntvanger(e.soort, inzet, contacten);
+}
+
 export interface SyncResultaat {
   aangemaakt: number;
   geenOntvanger: number;
@@ -125,10 +163,12 @@ export interface SyncResultaat {
   overgeslagen: number;
 }
 
+const DAG = 86_400_000;
+
 /**
  * Dagelijks: maakt uitnodigingen (enquête + actie met vervaldatum = ronde) voor wie aan de beurt is, kiest de
  * ontvanger, vraagt (optioneel) de medewerker naar de projectleider en houdt de status bij (verstuurd, geen reactie
- * na een herinnering, overgeslagen als de inzet stopt).
+ * na een herinnering, overgeslagen als de inzet stopt of de actie zonder reactie is afgesloten).
  */
 export async function syncEnquetes(
   settings: Settings,
@@ -155,7 +195,15 @@ export async function syncEnquetes(
       continue;
     }
     if (!e.actie) continue;
-    if (e.status !== "verstuurd" && e.actie.status === "verstuurd") {
+    // Actie zonder reactie afgerond of genegeerd (bv. op de Acties-pagina): de uitnodiging staat niet meer open.
+    if (e.actie.status === "afgerond" || e.actie.status === "genegeerd") {
+      await database.update(enquetes).set({ status: "overgeslagen", logboek: metLog(e.logboek, `Actie ${e.actie.status === "afgerond" ? "afgerond" : "genegeerd"} zonder reactie`) }).where(eq(enquetes.id, e.id));
+      res.overgeslagen++;
+      continue;
+    }
+    // Klaargezet en daarna buiten de app om verstuurd (actie op verstuurd gezet). Na een doorverwijzing niet: dan is
+    // de eerstvolgende mail een gewone uitnodiging aan de nieuwe persoon.
+    if (e.status === "klaar" && e.actie.status === "verstuurd") {
       await database
         .update(enquetes)
         .set({ status: "verstuurd", verstuurdOp: e.verstuurdOp ?? e.actie.updatedAt, logboek: metLog(e.logboek, "Verstuurd (actie op verstuurd gezet)") })
@@ -163,7 +211,7 @@ export async function syncEnquetes(
       res.verstuurd++;
       continue;
     }
-    // Na een herinnering en nog een opvolgtermijn zonder reactie: geen reactie.
+    // Na een herinnering aan de huidige ontvanger en nog een opvolgtermijn zonder reactie: geen reactie.
     if (e.status === "verstuurd" && e.actie.status === "verstuurd" && e.actie.herinneringen >= 1 && e.actie.opvolgenOp && e.actie.opvolgenOp < today) {
       await database.update(enquetes).set({ status: "geen_reactie", logboek: metLog(e.logboek, "Geen reactie na herinnering") }).where(eq(enquetes.id, e.id));
       await database.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, e.actie.id));
@@ -199,10 +247,29 @@ export async function syncEnquetes(
   const bestaand = new Set(
     (await database.query.enquetes.findMany({ where: inArray(enquetes.dedupeKey, voorstellen.map((v) => v.dedupeKey)), columns: { dedupeKey: true } })).map((e) => e.dedupeKey),
   );
-  const klantContacten = new Map<string, PlanContact[]>();
-  for (const r of rows) if (r.klant) klantContacten.set(r.klant.id, r.klant.contactpersonen.map((c) => contactVan(c)!));
+  // Medewerkeruitnodigingen per inzet, ook met een sleutel in de oude vorm (medewerker:{inzet}:{datum}).
+  const inzetIds = [...new Set(voorstellen.map((v) => v.inzetId).filter((x): x is string => Boolean(x)))];
+  const perInzet = new Map<string, Array<typeof enquetes.$inferSelect & { actie: typeof acties.$inferSelect | null }>>();
+  if (inzetIds.length) {
+    for (const e of await database.query.enquetes.findMany({ where: and(eq(enquetes.soort, "medewerker"), inArray(enquetes.inzetId, inzetIds)), with: { actie: true } })) {
+      perInzet.set(e.inzetId!, [...(perInzet.get(e.inzetId!) ?? []), e]);
+    }
+  }
 
   for (const v of voorstellen) {
+    if (v.soort === "medewerker" && v.inzetId) {
+      // Dezelfde ronde bestaat al (zelfde sleutel, of een uitnodiging binnen 60 dagen, bv. na een gecorrigeerde
+      // startdatum). Staat hij nog op "klaar", dan schuiven ronde en vervaldatum mee.
+      const zelfde = (perInzet.get(v.inzetId) ?? []).filter((e) => e.dedupeKey === v.dedupeKey || Math.abs(Date.parse(e.ronde) - Date.parse(v.ronde)) <= 60 * DAG);
+      if (zelfde.length) {
+        for (const e of zelfde) {
+          if (e.status !== "klaar" || e.ronde === v.ronde) continue;
+          await database.update(enquetes).set({ ronde: v.ronde, logboek: metLog(e.logboek, `Ronde verschoven naar ${v.ronde} (startdatum gewijzigd)`) }).where(eq(enquetes.id, e.id));
+          if (e.actie && ["open", "conceptmail_klaar"].includes(e.actie.status)) await database.update(acties).set({ vervaldatum: v.ronde }).where(eq(acties.id, e.actie.id));
+        }
+        continue;
+      }
+    }
     if (bestaand.has(v.dedupeKey)) continue;
     const inzet = v.inzetId ? byId.get(v.inzetId) : undefined;
     // Kort geleden al een ingevuld formulier over deze inzet (bv. handmatig verstuurd)? Dan deze ronde overslaan.
@@ -213,48 +280,58 @@ export async function syncEnquetes(
       });
       if (recent) continue;
     }
-    const contacten = klantContacten.get(v.klantId) ?? [];
-    const ontvanger: Ontvanger | null =
-      v.soort === "medewerker" && inzet
-        ? kiesOntvangerMedewerker({ enqueteContact: contactVan(inzet.enqueteContactpersoon), inzetContact: contactVan(inzet.contactpersoon), leidinggevende: inzet.leidinggevende, klantContacten: contacten })
-        : kiesOntvangerJaarlijks(contacten);
-    const ontvangerTekst = ontvanger
-      ? `Ontvanger: ${ontvanger.naam ?? ontvanger.email} (${ontvanger.bron}).`
-      : v.soort === "medewerker"
-        ? "Nog geen projectleider bekend: kies hem bij de inzet (Projectleider voor tevredenheidsformulier) of vul de ontvanger in bij het concept."
-        : "Nog geen contact voor het jaarlijkse formulier: vink bij de klant aan wie hem krijgt, of vul de ontvanger in bij het concept.";
-    const [actie] = await database
-      .insert(acties)
-      .values({
-        soort: v.soort === "medewerker" ? "tevredenheid_medewerker" : "tevredenheid_jaarlijks",
-        titel: v.titel,
-        omschrijving: `${v.omschrijving}\n${ontvangerTekst}`,
-        vervaldatum: v.ronde,
-        dedupeKey: `tevredenheid:${v.dedupeKey}`,
-        inzetId: v.inzetId,
-        klantId: v.klantId,
-        medewerkerId: v.medewerkerId,
-        toegewezenUserId: v.toegewezenUserId,
-      })
-      .onConflictDoNothing({ target: acties.dedupeKey })
-      .returning();
-    const [enquete] = await database
-      .insert(enquetes)
-      .values({
-        soort: v.soort,
-        dedupeKey: v.dedupeKey,
-        ronde: v.ronde,
-        inzetId: v.inzetId,
-        klantId: v.klantId,
-        medewerkerId: v.medewerkerId,
-        actieId: actie?.id ?? null,
-        contactpersoonId: ontvanger?.contactpersoonId ?? null,
-        ontvangerNaam: ontvanger?.naam ?? null,
-        ontvangerEmail: ontvanger?.email ?? null,
-        logboek: [{ op: nu(), tekst: ontvanger ? `Uitnodiging klaargezet voor ${ontvanger.naam ?? ontvanger.email}` : "Uitnodiging klaargezet; ontvanger nog onbekend" }],
-      })
-      .onConflictDoNothing({ target: enquetes.dedupeKey })
-      .returning();
+    const klantContacten = rows.find((r) => r.klant?.id === v.klantId)?.klant?.contactpersonen ?? [];
+    const ontvanger = kiesOntvanger(v.soort, inzet, klantContacten);
+    const actieKey = `tevredenheid:${v.dedupeKey}`;
+    // Actie en uitnodiging samen; bestaat de actie al (zelfde sleutel), dan wordt de uitnodiging daaraan gekoppeld.
+    let enquete: typeof enquetes.$inferSelect | null = null;
+    try {
+      enquete = await database.transaction(async (tx) => {
+        let [actie] = await tx
+          .insert(acties)
+          .values({
+            soort: v.soort === "medewerker" ? "tevredenheid_medewerker" : "tevredenheid_jaarlijks",
+            titel: v.titel,
+            omschrijving: `${v.omschrijving}\n${ontvangerRegel(v.soort, ontvanger)}`,
+            vervaldatum: v.ronde,
+            dedupeKey: actieKey,
+            inzetId: v.inzetId,
+            klantId: v.klantId,
+            medewerkerId: v.medewerkerId,
+            toegewezenUserId: v.toegewezenUserId,
+          })
+          .onConflictDoNothing({ target: acties.dedupeKey })
+          .returning();
+        if (!actie) {
+          const bestaandeActie = await tx.query.acties.findFirst({ where: eq(acties.dedupeKey, actieKey) });
+          const alGekoppeld = bestaandeActie ? await tx.query.enquetes.findFirst({ where: eq(enquetes.actieId, bestaandeActie.id), columns: { id: true } }) : null;
+          if (bestaandeActie && !alGekoppeld) actie = bestaandeActie;
+        }
+        const [nieuw] = await tx
+          .insert(enquetes)
+          .values({
+            soort: v.soort,
+            dedupeKey: v.dedupeKey,
+            ronde: v.ronde,
+            inzetId: v.inzetId,
+            klantId: v.klantId,
+            medewerkerId: v.medewerkerId,
+            actieId: actie?.id ?? null,
+            contactpersoonId: ontvanger?.contactpersoonId ?? null,
+            ontvangerNaam: ontvanger?.naam ?? null,
+            ontvangerEmail: ontvanger?.email ?? null,
+            logboek: [{ op: nu(), tekst: ontvanger ? `Uitnodiging klaargezet voor ${ontvanger.naam ?? ontvanger.email}` : "Uitnodiging klaargezet; ontvanger nog onbekend" }],
+          })
+          .onConflictDoNothing({ target: enquetes.dedupeKey })
+          .returning();
+        // Bestond de uitnodiging toch al (gelijktijdige run): ook de actie niet aanmaken.
+        if (!nieuw) tx.rollback();
+        return nieuw;
+      });
+    } catch (err) {
+      if (err instanceof TransactionRollbackError) continue;
+      throw err;
+    }
     if (!enquete) continue;
     res.aangemaakt++;
     if (!ontvanger) res.geenOntvanger++;
@@ -277,24 +354,77 @@ export async function syncEnquetes(
 }
 
 // ---------------------------------------------------------------------------
+// Status van de actie volgen
+// ---------------------------------------------------------------------------
+
+/**
+ * Houdt de uitnodiging in de pas met de actie als de gebruiker die op de Acties-pagina afrondt, negeert of heropent.
+ * Afgerond/genegeerd: overgeslagen (tenzij al ingevuld). Heropend: weer klaar, of verstuurd als hij al verstuurd was.
+ */
+export async function volgActieStatus(actieId: string, status: string, database: Db = defaultDb): Promise<void> {
+  const e = await database.query.enquetes.findFirst({ where: eq(enquetes.actieId, actieId) });
+  if (!e || e.status === "ingevuld") return;
+  if ((status === "afgerond" || status === "genegeerd") && (OPEN_STATUSSEN as readonly string[]).includes(e.status)) {
+    await database
+      .update(enquetes)
+      .set({ status: "overgeslagen", logboek: metLog(e.logboek, `Actie ${status === "afgerond" ? "afgerond" : "genegeerd"} op de Acties-pagina; uitnodiging overgeslagen`) })
+      .where(eq(enquetes.id, e.id));
+  } else if (status === "open" && (e.status === "overgeslagen" || e.status === "geen_reactie")) {
+    await database
+      .update(enquetes)
+      .set({ status: e.verstuurdOp ? "verstuurd" : "klaar", logboek: metLog(e.logboek, "Actie heropend; uitnodiging staat weer open") })
+      .where(eq(enquetes.id, e.id));
+  }
+}
+
+/** "Terugzetten" van een overgeslagen uitnodiging (pagina Klanttevredenheid): weer open, de actie weer op open. */
+export async function zetUitnodigingTerug(enqueteId: string, database: Db = defaultDb): Promise<void> {
+  const e = await database.query.enquetes.findFirst({ where: eq(enquetes.id, enqueteId) });
+  if (!e || e.status !== "overgeslagen") return;
+  await database.transaction(async (tx) => {
+    await tx
+      .update(enquetes)
+      .set({ status: e.verstuurdOp ? "verstuurd" : "klaar", logboek: metLog(e.logboek, "Teruggezet (was overgeslagen)") })
+      .where(eq(enquetes.id, e.id));
+    if (e.actieId) await tx.update(acties).set({ status: "open", afgerondOp: null }).where(eq(acties.id, e.actieId));
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Conceptmail en versturen
 // ---------------------------------------------------------------------------
 
 export async function enqueteVanActie(actieId: string, database: Db = defaultDb) {
   return database.query.enquetes.findFirst({
     where: eq(enquetes.actieId, actieId),
-    with: { inzet: { with: { medewerker: true, project: true, klant: true } }, klant: true, contactpersoon: true },
+    with: { inzet: { with: { medewerker: true, project: true, klant: true } }, klant: true, contactpersoon: true, actie: true },
   });
 }
 
-/** Het concept voor een tevredenheidsactie: vaste tekst met de vooraf ingevulde formulierlink. */
+/**
+ * Het concept voor een tevredenheidsactie: vaste tekst met de vooraf ingevulde formulierlink. Is de uitnodiging nog
+ * niet verstuurd, dan wordt de ontvanger opnieuw bepaald (een intussen gekozen projectleider of aangevinkt contact).
+ */
 export async function maakEnqueteConcept(
   actieId: string,
   input: { settings: Settings; dagdeel: Dagdeel; herinnering: boolean; database?: Db },
 ): Promise<{ aan: string; onderwerp: string; body: string; prefillAan: boolean }> {
   const database = input.database ?? defaultDb;
-  const e = await enqueteVanActie(actieId, database);
-  if (!e) throw new Error("Bij deze actie hoort geen tevredenheidsuitnodiging");
+  const gevonden = await enqueteVanActie(actieId, database);
+  if (!gevonden) throw new Error("Bij deze actie hoort geen tevredenheidsuitnodiging");
+  let e = gevonden;
+  if (e.status === "klaar") {
+    const ontvanger = await actueleOntvanger(e, database);
+    if (ontvanger && ontvanger.email.toLowerCase() !== e.ontvangerEmail?.toLowerCase()) {
+      const patch = { contactpersoonId: ontvanger.contactpersoonId, ontvangerNaam: ontvanger.naam, ontvangerEmail: ontvanger.email };
+      await database
+        .update(enquetes)
+        .set({ ...patch, logboek: metLog(e.logboek, `Ontvanger bijgewerkt: ${ontvanger.naam ?? ontvanger.email} (${ontvanger.bron})`) })
+        .where(eq(enquetes.id, e.id));
+      if (e.actie) await database.update(acties).set({ omschrijving: vervangOntvangerRegel(e.actie.omschrijving, ontvangerRegel(e.soort, ontvanger)) }).where(eq(acties.id, e.actie.id));
+      e = { ...e, ...patch };
+    }
+  }
   const def = await formDefinitie(e.soort, input.settings, { database });
   const klantNaam = e.inzet?.klant?.naam ?? e.klant?.naam ?? null;
   const link = prefillUrl(def, { organisatie: klantNaam, medewerker: e.inzet?.medewerker.naam ?? null, project: e.inzet?.project?.naam ?? null });
@@ -324,7 +454,8 @@ export async function enqueteNaVersturen(
   database: Db = defaultDb,
 ): Promise<void> {
   const e = await enqueteVanActie(actieId, database);
-  if (!e) return;
+  // Al ingevuld (bv. actie heropend en toch nog gemaild): de uitnodiging blijft ingevuld.
+  if (!e || e.status === "ingevuld") return;
   const email = mail.aan[0]?.trim().toLowerCase() ?? null;
   const klantId = e.inzet?.klantId ?? e.klantId;
   const klantContacten = klantId ? await database.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, klantId) }) : [];
@@ -332,10 +463,17 @@ export async function enqueteNaVersturen(
   // Echt verstuurd naar een nieuw adres: onthouden als contact van de klant (niet voor een eigen collega).
   const intern = Boolean(mail.internDomein && domein(email) === mail.internDomein.trim().toLowerCase());
   if (!contact && email && klantId && mail.verstuurd && !intern) {
-    const naam = email === e.ontvangerEmail?.trim().toLowerCase() ? e.ontvangerNaam : null;
-    contact = await vindOfMaakContact(klantId, { naam, email, functie: null }, database);
+    const genoemd = e.contactpersoonId ? klantContacten.find((c) => c.id === e.contactpersoonId) : null;
+    if (genoemd && !genoemd.email) {
+      // Doorverwezen persoon zonder bekend adres: de gebruiker heeft het adres nu ingevuld.
+      [contact] = await database.update(contactpersonen).set({ email }).where(eq(contactpersonen.id, genoemd.id)).returning();
+    } else {
+      const naam = email === e.ontvangerEmail?.trim().toLowerCase() ? e.ontvangerNaam : null;
+      contact = await vindOfMaakContact(klantId, { naam, email, functie: null }, database);
+    }
   }
-  const herinnering = e.status === "verstuurd";
+  // Alleen een tweede mail aan dezelfde (huidige) ontvanger is een herinnering.
+  const herinnering = e.status === "verstuurd" && Boolean(email) && email === e.ontvangerEmail?.trim().toLowerCase();
   await database
     .update(enquetes)
     .set({
@@ -347,8 +485,8 @@ export async function enqueteNaVersturen(
       logboek: metLog(e.logboek, mail.verstuurd ? `${herinnering ? "Herinnering" : "Uitnodiging"} verstuurd aan ${mail.aan.join(", ")}` : `Concept in Outlook gezet voor ${mail.aan.join(", ")}`),
     })
     .where(eq(enquetes.id, e.id));
-  // Uitnodiging aan een doorverwezen persoon telt niet als herinnering.
-  if (mail.verstuurd && e.status === "andere_persoon") await database.update(acties).set({ herinneringen: 0 }).where(eq(acties.id, actieId));
+  // Een eerste mail aan deze ontvanger (ook na een doorverwijzing) telt niet als herinnering.
+  if (mail.verstuurd && !herinnering) await database.update(acties).set({ herinneringen: 0 }).where(eq(acties.id, actieId));
   // De ontvanger wordt (pas bij echt versturen) de projectleider van de inzet, of bij het jaarlijkse formulier het
   // vaste contact als de klant er nog geen heeft.
   if (contact && mail.verstuurd && e.soort === "medewerker" && e.inzetId) {
@@ -370,14 +508,22 @@ export interface VerwerkResultaat {
   andereInvuller: boolean;
 }
 
+/**
+ * Slaat een reactie op en koppelt hem aan de uitnodiging, medewerker, klant en inzet; alles in één transactie, zodat
+ * een fout halverwege geen half verwerkte reactie achterlaat. Komt een reactie opnieuw binnen die al bestaat maar nog
+ * niet gekoppeld is, dan wordt alsnog gekoppeld.
+ */
 export async function verwerkReactie(
   reactie: Reactie,
   soort: EnqueteSoort,
   bron: "flow" | "excel",
   opts: { database?: Db; emailInId?: string | null } = {},
 ): Promise<VerwerkResultaat> {
-  const database = opts.database ?? defaultDb;
-  const [rij] = await database
+  return (opts.database ?? defaultDb).transaction((tx) => verwerkReactieIn(tx, reactie, soort, bron, opts.emailInId ?? null));
+}
+
+async function verwerkReactieIn(database: Conn, reactie: Reactie, soort: EnqueteSoort, bron: "flow" | "excel", emailInId: string | null): Promise<VerwerkResultaat> {
+  const [nieuw] = await database
     .insert(enqueteReacties)
     .values({
       soort,
@@ -393,11 +539,16 @@ export async function verwerkReactie(
       gemiddelde: reactie.gemiddelde !== null ? reactie.gemiddelde.toFixed(2) : null,
       nps: reactie.nps,
       bron,
-      emailInId: opts.emailInId ?? null,
+      emailInId,
     })
     .onConflictDoNothing()
     .returning();
-  if (!rij) return { reactieId: null, dubbel: true, enqueteId: null, andereInvuller: false };
+  const bestaand = nieuw
+    ? null
+    : await database.query.enqueteReacties.findFirst({ where: and(eq(enqueteReacties.formId, reactie.formId), eq(enqueteReacties.externId, reactie.externId)) });
+  // Al ingelezen en gekoppeld: dubbel. Al ingelezen maar los: hieronder alsnog proberen te koppelen.
+  if (!nieuw && (!bestaand || bestaand.enqueteId)) return { reactieId: bestaand?.id ?? null, dubbel: true, enqueteId: null, andereInvuller: false };
+  const rij = (nieuw ?? bestaand)!;
 
   // Alleen kandidaten die ertoe doen: open uitnodigingen en ingevulde van de laatste 400 dagen.
   const grens = toIsoDate(addDays(new Date(), -400));
@@ -468,7 +619,8 @@ export async function verwerkReactie(
   }
 
   await database.update(enqueteReacties).set({ enqueteId: enquete?.id ?? null, klantId, inzetId, medewerkerId }).where(eq(enqueteReacties.id, rij.id));
-  return { reactieId: rij.id, dubbel: false, enqueteId: enquete?.id ?? null, andereInvuller };
+  // Opnieuw binnengekomen en nog steeds niet te koppelen: verder niets nieuws.
+  return { reactieId: rij.id, dubbel: !nieuw && !enquete, enqueteId: enquete?.id ?? null, andereInvuller };
 }
 
 /**
@@ -747,13 +899,23 @@ type EnqueteMetActie = typeof enquetes.$inferSelect & {
   klant: typeof klanten.$inferSelect | null;
 };
 
+/** Past een (door het taalmodel gelezen) antwoord toe op de uitnodiging en de actie, in één transactie. */
 export async function pasAntwoordToe(
   e: EnqueteMetActie,
   antwoord: EnqueteAntwoord,
   mail: { vanNaam: string | null; vanEmail: string | null; intern: boolean },
   opts: { database?: Conn; settings: Pick<Settings, "opvolgenNaDagen">; internDomein?: string | null; today?: string },
 ): Promise<void> {
-  const database = opts.database ?? defaultDb;
+  await (opts.database ?? defaultDb).transaction((tx) => pasAntwoordToeIn(tx, e, antwoord, mail, opts));
+}
+
+async function pasAntwoordToeIn(
+  database: Conn,
+  e: EnqueteMetActie,
+  antwoord: EnqueteAntwoord,
+  mail: { vanNaam: string | null; vanEmail: string | null; intern: boolean },
+  opts: { settings: Pick<Settings, "opvolgenNaDagen">; internDomein?: string | null; today?: string },
+): Promise<void> {
   const today = opts.today ?? todayIso();
   const klantId = e.inzet?.klantId ?? e.klantId;
   const van = mail.vanEmail?.toLowerCase() ?? null;
@@ -789,25 +951,39 @@ export async function pasAntwoordToe(
   switch (antwoord.uitkomst) {
     case "andere_persoon": {
       logboek = metLog(logboek, mail.intern ? `Medewerker noemt ${wie ?? "(geen naam)"} als projectleider` : `${mail.vanNaam ?? van ?? "Ontvanger"} verwijst naar ${wie ?? "(geen naam)"}: ${antwoord.toelichting}`);
+      if (mail.intern) {
+        if (contact?.email) {
+          Object.assign(set, { contactpersoonId: contact.id, ontvangerNaam: contact.naam, ontvangerEmail: contact.email });
+          await leerContact();
+          notitie(`Projectleider volgens ${mail.vanNaam ?? "de medewerker"}: ${wie}.`);
+        } else {
+          notitie(`${mail.vanNaam ?? "Medewerker"}: projectleider is ${wie ?? "niet genoemd"}${wie ? " (e-mailadres onbekend)" : ""}. ${antwoord.toelichting}`);
+        }
+        break;
+      }
+      // Doorverwezen (met of zonder adres): de volgende mail is een gewone uitnodiging aan de nieuwe persoon, en de
+      // herinneringsteller begint opnieuw.
+      set.status = "andere_persoon";
+      Object.assign(actieSet, { status: "open", opvolgenOp: null, herinneringen: 0 });
       if (contact?.email) {
         Object.assign(set, { contactpersoonId: contact.id, ontvangerNaam: contact.naam, ontvangerEmail: contact.email });
         await leerContact();
-        if (!mail.intern) {
-          set.status = "andere_persoon";
-          notitie(`Doorverwezen naar ${wie}: maak een nieuw concept voor deze persoon.`);
-          Object.assign(actieSet, { status: "open", opvolgenOp: null, herinneringen: 0 });
-        } else {
-          notitie(`Projectleider volgens ${mail.vanNaam ?? "de medewerker"}: ${wie}.`);
-        }
+        notitie(`Doorverwezen naar ${wie}: maak een nieuw concept voor deze persoon.`);
       } else {
-        notitie(`${mail.vanNaam ?? "Reactie"}: juiste persoon is ${wie ?? "niet genoemd"}${wie ? " (e-mailadres onbekend)" : ""}. ${antwoord.toelichting}`);
-        if (!mail.intern && e.actie?.status === "verstuurd") Object.assign(actieSet, { status: "open", opvolgenOp: null });
+        Object.assign(set, { contactpersoonId: contact?.id ?? null, ontvangerNaam: persoon?.naam ?? null, ontvangerEmail: null });
+        notitie(`${mail.vanNaam ?? "Reactie"}: juiste persoon is ${wie ?? "niet genoemd"}${wie ? " (e-mailadres onbekend: vul het in bij het concept)" : ""}. ${antwoord.toelichting}`);
       }
       break;
     }
     case "doorgestuurd": {
+      // De collega heeft de mail al; telt als nieuwe ontvanger, dus de herinneringsteller begint opnieuw.
       logboek = metLog(logboek, `Doorgestuurd naar ${wie ?? "een collega"}`);
-      await leerContact();
+      set.status = "andere_persoon";
+      actieSet.herinneringen = 0;
+      if (contact?.email) {
+        Object.assign(set, { contactpersoonId: contact.id, ontvangerNaam: contact.naam, ontvangerEmail: contact.email });
+        await leerContact();
+      }
       if (e.actie?.status === "verstuurd") actieSet.opvolgenOp = toIsoDate(addDays(parseISO(today), opts.settings.opvolgenNaDagen));
       break;
     }
@@ -825,8 +1001,10 @@ export async function pasAntwoordToe(
     default: {
       logboek = metLog(logboek, `Reactie van ${mail.vanNaam ?? van ?? "onbekend"}: ${antwoord.toelichting}`);
       if (afzenderIsAnder) await leerContact();
+      // Vraag of onduidelijk antwoord: de actie terug naar "open" met de notitie vooraan, zodat de gebruiker hem ziet.
+      // Geen opvolgdatum: anders volgt na een herinnering de volgende dag "geen reactie".
       notitie(`Reactie ontvangen (${mail.vanNaam ?? van ?? "onbekend"}): ${antwoord.toelichting}`);
-      if (e.actie?.status === "verstuurd") actieSet.opvolgenOp = today;
+      if (e.actie && !["afgerond", "genegeerd"].includes(e.actie.status)) Object.assign(actieSet, { status: "open", opvolgenOp: null });
     }
   }
 
@@ -839,9 +1017,14 @@ export async function pasAntwoordToe(
 // ---------------------------------------------------------------------------
 
 export async function enqueteOverzicht(database: Db = defaultDb) {
-  const [uitnodigingen, reacties] = await Promise.all([
+  const [rijen, reacties] = await Promise.all([
     database.query.enquetes.findMany({
-      with: { medewerker: true, klant: true, inzet: { with: { project: true } }, actie: { columns: { id: true, status: true } } },
+      with: {
+        medewerker: true,
+        klant: { with: { contactpersonen: true } },
+        inzet: { with: { project: true, contactpersoon: true, enqueteContactpersoon: true, klant: { with: { contactpersonen: true } } } },
+        actie: { columns: { id: true, status: true } },
+      },
       orderBy: [desc(enquetes.ronde)],
       limit: 400,
     }),
@@ -851,6 +1034,17 @@ export async function enqueteOverzicht(database: Db = defaultDb) {
       limit: 400,
     }),
   ]);
+  // De ontvanger zoals die nu is: bij een nog niet verstuurde uitnodiging opnieuw bepaald (een intussen gekozen
+  // projectleider of aangevinkt contact), anders de vastgelegde.
+  const uitnodigingen = rijen.map((u) => {
+    const nieuw = u.status === "klaar" ? kiesOntvanger(u.soort, u.inzet, u.inzet?.klant?.contactpersonen ?? u.klant?.contactpersonen ?? []) : null;
+    const ontvangerActueel = nieuw
+      ? { naam: nieuw.naam, email: nieuw.email as string | null }
+      : u.ontvangerNaam || u.ontvangerEmail
+        ? { naam: u.ontvangerNaam, email: u.ontvangerEmail }
+        : null;
+    return { ...u, ontvangerActueel };
+  });
   return { uitnodigingen, reacties };
 }
 

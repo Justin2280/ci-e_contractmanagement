@@ -9,6 +9,7 @@ import { requireUser } from "@/lib/auth/current-user";
 import { runDailyRules } from "@/lib/rules/run";
 import { verwerkIndexatie } from "@/lib/indexatie/verwerk";
 import { cbsJaarmutatie, CBS_STATLINE_URL, cbsTekst, gehanteerdPercentage } from "@/lib/indexatie/cbs";
+import { volgActieStatus } from "@/lib/tevredenheid/service";
 import type { ActionState } from "../inzetten/actions";
 
 function revalidate() {
@@ -26,7 +27,10 @@ export async function setActieStatus(formData: FormData) {
     .set({ status, afgerondOp: status === "afgerond" || status === "genegeerd" ? new Date() : null })
     .where(eq(acties.id, id));
   await db.insert(auditLog).values({ userId: user.id, actie: `actie.${status}`, entiteit: "actie", entiteitId: id });
+  // Tevredenheidsactie: de uitnodiging volgt (afgerond/genegeerd = overgeslagen, heropend = weer open).
+  await volgActieStatus(id, status ?? "");
   revalidate();
+  revalidatePath("/tevredenheid");
 }
 
 export async function assignActie(formData: FormData) {

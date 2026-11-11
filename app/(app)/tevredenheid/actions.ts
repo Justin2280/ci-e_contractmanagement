@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { acties, auditLog, enquetes } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth/current-user";
 import { getSettings } from "@/lib/settings";
-import { formDefinitie, importeerExcel, koppelReactie } from "@/lib/tevredenheid/service";
+import { formDefinitie, importeerExcel, koppelReactie, zetUitnodigingTerug } from "@/lib/tevredenheid/service";
 import type { ActionState } from "../inzetten/actions";
 
 function rev() {
@@ -53,6 +53,16 @@ export async function koppelAanUitnodiging(formData: FormData) {
   await db.insert(auditLog).values({ userId: user.id, actie: "tevredenheid.reactie_gekoppeld", entiteit: "enquete_reacties", entiteitId: reactieId, details: { enqueteId } });
   rev();
   revalidatePath(`/tevredenheid/${reactieId}`);
+}
+
+/** Een overgeslagen uitnodiging terugzetten (weer open, actie weer op open). */
+export async function zetUitnodigingTerugAction(formData: FormData) {
+  const user = await requireUser();
+  const id = String(formData.get("id") ?? "");
+  if (!id) return;
+  await zetUitnodigingTerug(id);
+  await db.insert(auditLog).values({ userId: user.id, actie: "tevredenheid.teruggezet", entiteit: "enquete", entiteitId: id });
+  rev();
 }
 
 /** Uitnodiging overslaan (bv. inzet te kort of klant vraagt geen formulieren). */

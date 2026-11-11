@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { generateConcept, saveConcept } from "./actions";
+import { generateConcept, markeerVerstuurdVanuitOutlook, saveConcept } from "./actions";
 import type { ActionState } from "../../../inzetten/actions";
 
 export function GenerateForm({ actieId, enabled, hasDraft, defaultInstructie }: { actieId: string; enabled: boolean; hasDraft: boolean; defaultInstructie?: string }) {
@@ -41,6 +41,7 @@ export function ConceptForm({
   suggesties: Array<{ naam: string; email: string }>;
 }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(saveConcept, null);
+  const [outlookState, outlookAction, outlookPending] = useActionState<ActionState, FormData>(markeerVerstuurdVanuitOutlook, null);
   const [aan, setAan] = useState(mail.aan);
   const sent = mail.status === "verstuurd";
   return (
@@ -82,7 +83,8 @@ export function ConceptForm({
           </div>
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground">Bericht</Label>
-            <Textarea name="body" rows={16} defaultValue={mail.body} disabled={sent} className="font-sans" />
+            {/* key: na opslaan (bv. aangepaste aanhef) de opgeslagen tekst tonen */}
+            <Textarea key={mail.body} name="body" rows={16} defaultValue={mail.body} disabled={sent} className="font-sans" />
           </div>
           {!sent ? (
             <>
@@ -107,6 +109,16 @@ export function ConceptForm({
             </>
           ) : null}
         </form>
+        {mail.status === "in_outlook" ? (
+          <form action={outlookAction} className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+            <input type="hidden" name="id" value={mail.id} />
+            <Button type="submit" variant="outline" disabled={outlookPending}>
+              Verstuurd vanuit Outlook
+            </Button>
+            <span className="text-xs text-muted-foreground">Klik hierop als je de mail vanuit Outlook hebt verstuurd; dan volgt de app hem op.</span>
+            {outlookState ? <span className={outlookState.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>{outlookState.message}</span> : null}
+          </form>
+        ) : null}
       </CardContent>
     </Card>
   );

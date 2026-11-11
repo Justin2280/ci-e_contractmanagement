@@ -6,15 +6,14 @@ import { revalidatePath } from "next/cache";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { acties, auditLog, emailsUit, stijlVoorbeelden } from "@/lib/db/schema";
+import { acties, auditLog, contactpersonen, emailsUit, stijlVoorbeelden } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth/current-user";
 import { getSettings } from "@/lib/settings";
 import { generateDraftEmail } from "@/lib/llm/draft-email";
 import { createDraft, sendMail } from "@/lib/graph/mail";
 import { graphConfigured } from "@/lib/graph/client";
-import { fmtDateShort, toIsoDate, todayIso } from "@/lib/format";
+import { fmtDateShort, todayIso } from "@/lib/format";
 import { cbsIndexcijfer, cbsPercentage, cbsTekst, voorgesteldTarief } from "@/lib/indexatie/cbs";
-import { addDays } from "date-fns";
 import type { ActionState } from "../../../inzetten/actions";
 import { defaultRecipient, INDEXATIE_SOORTEN, loadActieMetContext } from "@/lib/acties/context";
 import { afzenderUitThread, eerdereCorrespondentie } from "@/lib/acties/correspondentie";
@@ -23,6 +22,8 @@ import { dagdeel, effectieveStijl } from "@/lib/llm/default-stijl";
 import { ververseIndexatieAanvraag } from "@/lib/rules/run";
 import { enqueteNaVersturen, maakEnqueteConcept } from "@/lib/tevredenheid/service";
 import { metHandtekening } from "@/lib/llm/default-stijl";
+import { pasAanhefAan } from "@/lib/tevredenheid/mail";
+import { verzendingVastleggen } from "@/lib/acties/verzending";
 import { sharedMailbox } from "@/lib/graph/client";
 
 const TEVREDENHEID = ["tevredenheid_medewerker", "tevredenheid_jaarlijks"];
@@ -202,6 +203,9 @@ export async function saveConcept(_prev: ActionState, formData: FormData): Promi
   const mail = await db.query.emailsUit.findFirst({ where: eq(emailsUit.id, d.id) });
   if (!mail) return { ok: false, message: "Concept niet gevonden" };
 
+  // Andere ontvanger gekozen (een bekend contact): de aanhef wisselt mee als die nog de vorige naam heeft.
+  const aanhef = await aanhefVoorNieuweOntvanger(d.actieId, mail.aan, d.aan, d.body);
+  d.body = aanhef.body;
   await db.update(emailsUit).set({ aan: d.aan, cc: d.cc || null, onderwerp: d.onderwerp, body: d.body }).where(eq(emailsUit.id, d.id));
 
   if (d.bewaarStijl === "on") {
@@ -212,7 +216,7 @@ export async function saveConcept(_prev: ActionState, formData: FormData): Promi
 
   if (d.mode === "save") {
     revalidate(d.actieId);
-    return { ok: true, message: "Opgeslagen" };
+    return { ok: true, message: aanhef.aangepast ? `Opgeslagen (aanhef aangepast: ${aanhef.aangepast})` : "Opgeslagen" };
   }
 
   if (!graphConfigured()) return { ok: false, message: "Microsoft Graph is niet geconfigureerd; concept is wel opgeslagen." };
@@ -234,25 +238,61 @@ export async function saveConcept(_prev: ActionState, formData: FormData): Promi
       return { ok: true, message: `Concept staat in de map Concepten van ${mailbox}` };
     }
     await sendMail(mailbox, { to, cc: splitAddresses(d.cc), subject: d.onderwerp, bodyText: d.body, replyTo });
-    await db.update(emailsUit).set({ status: "verstuurd", verstuurdOp: new Date(), outlookMailbox: mailbox, definitieveBody: d.body }).where(eq(emailsUit.id, d.id));
     // Opvolging: zonder reactie binnen N dagen komt de actie terug als "op te volgen".
     const settings = await getSettings();
-    const huidig = await db.query.acties.findFirst({ where: eq(acties.id, d.actieId) });
-    const eerdereMails = await db.query.emailsUit.findMany({ where: and(eq(emailsUit.actieId, d.actieId), eq(emailsUit.status, "verstuurd")) });
-    const isHerinnering = eerdereMails.length > 1;
-    await db
-      .update(acties)
-      .set({
-        status: "verstuurd",
-        opvolgenOp: toIsoDate(addDays(new Date(), settings.opvolgenNaDagen)),
-        herinneringen: isHerinnering ? (huidig?.herinneringen ?? 0) + 1 : (huidig?.herinneringen ?? 0),
-      })
-      .where(eq(acties.id, d.actieId));
-    if (isTevredenheid) await enqueteNaVersturen(d.actieId, { aan: to, onderwerp: d.onderwerp, verstuurd: true, internDomein: internDomein() });
+    await verzendingVastleggen({ actieId: d.actieId, mailId: d.id, aan: to, onderwerp: d.onderwerp, opvolgenNaDagen: settings.opvolgenNaDagen, mailbox, body: d.body, internDomein: internDomein() });
     await db.insert(auditLog).values({ userId: user.id, actie: "mail.verstuurd", entiteit: "email_uit", entiteitId: d.id, details: { to, mailbox } });
     revalidate(d.actieId);
     return { ok: true, message: `Verstuurd vanuit ${mailbox}` };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/**
+ * Na "Als concept in mijn Outlook": de gebruiker heeft de mail vanuit Outlook verstuurd. Legt dat vast zoals bij direct
+ * versturen (concept en actie op verstuurd, opvolgdatum; bij een tevredenheidsactie ook de uitnodiging).
+ */
+export async function markeerVerstuurdVanuitOutlook(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  const mailId = String(formData.get("id") ?? "");
+  const mail = mailId ? await db.query.emailsUit.findFirst({ where: eq(emailsUit.id, mailId) }) : null;
+  if (!mail || !mail.actieId) return { ok: false, message: "Concept niet gevonden" };
+  if (mail.status !== "in_outlook") return { ok: false, message: "Dit concept staat niet (meer) in Outlook" };
+  const to = splitAddresses(mail.aan);
+  if (to.length === 0) return { ok: false, message: "Het concept heeft geen ontvanger" };
+  const settings = await getSettings();
+  await verzendingVastleggen({
+    actieId: mail.actieId,
+    mailId: mail.id,
+    aan: to,
+    onderwerp: mail.onderwerp,
+    opvolgenNaDagen: settings.opvolgenNaDagen,
+    body: mail.definitieveBody ?? mail.body,
+    internDomein: internDomein(),
+  });
+  await db.insert(auditLog).values({ userId: user.id, actie: "mail.verstuurd_via_outlook", entiteit: "email_uit", entiteitId: mail.id, details: { to, mailbox: mail.outlookMailbox } });
+  revalidate(mail.actieId);
+  revalidatePath("/tevredenheid");
+  return { ok: true, message: "Vastgelegd als verstuurd" };
+}
+
+/** Aanhef aanpassen als het Aan-adres naar een ander bekend contact van de klant is gewijzigd. */
+async function aanhefVoorNieuweOntvanger(actieId: string, oudAan: string, nieuwAan: string, body: string): Promise<{ body: string; aangepast: string | null }> {
+  const oud = splitAddresses(oudAan)[0]?.toLowerCase();
+  const nieuw = splitAddresses(nieuwAan)[0]?.toLowerCase();
+  if (!oud || !nieuw || oud === nieuw) return { body, aangepast: null };
+  const actie = await db.query.acties.findFirst({
+    where: eq(acties.id, actieId),
+    columns: { klantId: true },
+    with: { inzet: { columns: { klantId: true } }, contract: { columns: { klantId: true } } },
+  });
+  const klantId = actie?.inzet?.klantId ?? actie?.contract?.klantId ?? actie?.klantId ?? null;
+  if (!klantId) return { body, aangepast: null };
+  const contacten = await db.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, klantId) });
+  const vorige = contacten.find((c) => c.email?.toLowerCase() === oud);
+  const volgende = contacten.find((c) => c.email?.toLowerCase() === nieuw);
+  if (!vorige || !volgende) return { body, aangepast: null };
+  const aangepast = pasAanhefAan(body, vorige.naam, volgende.naam);
+  return aangepast === body ? { body, aangepast: null } : { body: aangepast, aangepast: aangepast.split("\n")[0] };
 }

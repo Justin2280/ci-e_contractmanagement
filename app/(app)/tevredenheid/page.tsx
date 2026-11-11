@@ -10,8 +10,8 @@ import { enqueteOverzicht, formDefinitie, samenvatting } from "@/lib/tevredenhei
 import { FLOW_ONDERWERP } from "@/lib/tevredenheid/reacties";
 import { zelfdePersoon } from "@/lib/tevredenheid/reacties";
 import { cn } from "@/lib/utils";
-import { ExcelUploadForm, VernieuwFormulierenButton } from "./forms";
-import { slaUitnodigingOver } from "./actions";
+import { ExcelUploadForm, OverslaanKnop, VernieuwFormulierenButton } from "./forms";
+import { zetUitnodigingTerugAction } from "./actions";
 
 export const metadata = { title: "Klanttevredenheid" };
 
@@ -81,7 +81,7 @@ export default async function TevredenheidPage() {
                         </Link>
                       )}
                     </TableCell>
-                    <TableCell className="text-sm">{u.ontvangerNaam ?? u.ontvangerEmail ?? <span className="text-amber-700">nog onbekend</span>}</TableCell>
+                    <TableCell className="text-sm">{u.ontvangerActueel?.naam ?? u.ontvangerActueel?.email ?? <span className="text-amber-700">nog onbekend</span>}</TableCell>
                     <TableCell className="tabular-nums">{fmtDateShort(u.ronde)}</TableCell>
                     <TableCell className={cn(u.status === "andere_persoon" && "text-amber-700")}>{ENQUETE_STATUS_LABELS[u.status]}</TableCell>
                     <TableCell className="max-w-xs text-xs text-muted-foreground">{laatste ? `${fmtDate(laatste.op, "d MMM")}: ${laatste.tekst}` : ""}</TableCell>
@@ -91,14 +91,7 @@ export default async function TevredenheidPage() {
                           Mail
                         </Link>
                       ) : null}
-                      {u.status === "klaar" ? (
-                        <form action={slaUitnodigingOver} className="inline">
-                          <input type="hidden" name="id" value={u.id} />
-                          <Button type="submit" size="sm" variant="ghost" className="h-7 px-2 text-xs">
-                            Overslaan
-                          </Button>
-                        </form>
-                      ) : null}
+                      {u.status === "klaar" ? <OverslaanKnop id={u.id} wie={u.medewerker?.naam ?? u.klant?.naam ?? "deze uitnodiging"} /> : null}
                     </TableCell>
                   </TableRow>
                 );
@@ -269,6 +262,14 @@ export default async function TevredenheidPage() {
                   {u.klant?.naam ?? "?"} · <span className="text-muted-foreground">{ENQUETE_STATUS_LABELS[u.status]}</span>
                   {u.ingevuldDoorNaam ? <span className="text-muted-foreground"> door {[u.ingevuldDoorNaam, u.ingevuldDoorFunctie].filter(Boolean).join(", ")}</span> : null}
                 </summary>
+                {u.status === "overgeslagen" ? (
+                  <form action={zetUitnodigingTerugAction} className="pt-1">
+                    <input type="hidden" name="id" value={u.id} />
+                    <Button type="submit" size="sm" variant="outline" className="h-7 px-2 text-xs">
+                      Terugzetten
+                    </Button>
+                  </form>
+                ) : null}
                 <ul className="mt-1 space-y-0.5 pb-1 text-xs text-muted-foreground">
                   {u.logboek.map((l, i) => (
                     <li key={i}>

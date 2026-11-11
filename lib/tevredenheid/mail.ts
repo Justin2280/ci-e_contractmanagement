@@ -16,6 +16,20 @@ function begroeting(naam: string | null, dagdeel: Dagdeel): string {
   return `${dagdeel === "ochtend" ? "Goedemorgen" : "Goedemiddag"} ${vn},`;
 }
 
+/**
+ * Andere ontvanger gekozen in het concept: past de aanhef aan als de eerste regel nog exact het standaardpatroon met
+ * de voornaam van de vorige ontvanger heeft ("Goedemiddag Erik," → "Goedemiddag Sanne,"). Verder blijft alles gelijk.
+ */
+export function pasAanhefAan(body: string, vorigeNaam: string | null | undefined, nieuweNaam: string | null | undefined): string {
+  const [eerste, ...rest] = body.split("\n");
+  const m = eerste.replace(/\r$/, "").match(/^(Goedemorgen|Goedemiddag|Goedenavond) (.+),$/);
+  const vorige = voornaam(vorigeNaam);
+  if (!m || !vorige || m[2] !== vorige) return body;
+  const nieuw = voornaam(nieuweNaam);
+  const regel = nieuw ? `${m[1]} ${nieuw},` : "Beste,";
+  return [regel + (eerste.endsWith("\r") ? "\r" : ""), ...rest].join("\n");
+}
+
 export interface EnqueteMailInput {
   soort: "medewerker" | "jaarlijks";
   ontvangerNaam: string | null;

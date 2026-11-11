@@ -82,7 +82,7 @@ describe("planning", () => {
     const opts = { jaarlijksDatum: "01-15" };
     expect(planEnquetes([basis], { today: "2026-11-01", ...opts })).toEqual([]);
     const [v] = planEnquetes([basis], { today: "2026-11-09", ...opts });
-    expect(v).toMatchObject({ soort: "medewerker", ronde: "2026-11-12", dedupeKey: "medewerker:i1:2026-11-12", inzetId: "i1", toegewezenUserId: "u1" });
+    expect(v).toMatchObject({ soort: "medewerker", ronde: "2026-11-12", dedupeKey: "medewerker:i1:r0", inzetId: "i1", toegewezenUserId: "u1" });
     // Lang lopende inzet: de jaarlijkse herhaling rond de startdatum.
     expect(planEnquetes([{ ...basis, startdatum: "2023-11-12" }], { today: "2026-11-09", ...opts })[0]?.ronde).toBe("2026-11-12");
     // Ronde ruim voorbij (maart): niet meer inhalen.

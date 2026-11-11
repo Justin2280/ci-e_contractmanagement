@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { uploadExcel, vernieuwFormulieren } from "./actions";
+import { slaUitnodigingOver, uploadExcel, vernieuwFormulieren } from "./actions";
 import type { ActionState } from "../inzetten/actions";
 
 const Msg = ({ state }: { state: ActionState }) => (state ? <span className={state.ok ? "text-xs text-emerald-700" : "text-xs text-destructive"}>{state.message}</span> : null);
@@ -19,6 +19,24 @@ export function ExcelUploadForm() {
         </Button>
         <Msg state={state} />
       </div>
+    </form>
+  );
+}
+
+/** "Overslaan" met een bevestiging: de uitnodiging verdwijnt uit de lijst en de actie wordt genegeerd. */
+export function OverslaanKnop({ id, wie }: { id: string; wie: string }) {
+  return (
+    <form
+      action={slaUitnodigingOver}
+      className="inline"
+      onSubmit={(e) => {
+        if (!window.confirm(`Uitnodiging voor ${wie} overslaan? Je kunt hem later terugzetten onder "Afgeronde uitnodigingen".`)) e.preventDefault();
+      }}
+    >
+      <input type="hidden" name="id" value={id} />
+      <Button type="submit" size="sm" variant="ghost" className="h-7 px-2 text-xs">
+        Overslaan
+      </Button>
     </form>
   );
 }
