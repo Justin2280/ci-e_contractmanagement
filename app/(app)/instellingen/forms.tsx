@@ -22,7 +22,9 @@ function F({ label, children }: { label: string; children: React.ReactNode }) {
   );
 }
 
-export function RegelsForm({ settings }: { settings: Settings }) {
+const AlleenBeheerder = () => <p className="text-xs text-muted-foreground">Alleen een beheerder kan dit wijzigen.</p>;
+
+export function RegelsForm({ settings, isAdmin }: { settings: Settings; isAdmin: boolean }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(updateRegels, null);
   return (
     <form action={action} className="grid gap-3 sm:grid-cols-2">
@@ -51,18 +53,20 @@ export function RegelsForm({ settings }: { settings: Settings }) {
         <Input name="reminderWeekdag" type="number" min={1} max={7} defaultValue={settings.reminderWeekdag} />
       </F>
       <F label="Maandoverzicht inzetten: ontvangers (komma-gescheiden)">
-        <Input name="maandoverzichtOntvangers" defaultValue={settings.maandoverzichtOntvangers} placeholder="directie@ci-engineers.com" />
+        <Input name="maandoverzichtOntvangers" defaultValue={settings.maandoverzichtOntvangers} placeholder="directie@ci-engineers.com" disabled={!isAdmin} />
       </F>
       <F label="Maandoverzicht: dag van de maand">
-        <Input name="maandoverzichtDag" type="number" min={1} max={28} defaultValue={settings.maandoverzichtDag} />
+        <Input name="maandoverzichtDag" type="number" min={1} max={28} defaultValue={settings.maandoverzichtDag} disabled={!isAdmin} />
       </F>
       <div className="space-y-2 pt-5 text-sm">
         <label className="flex items-center gap-2">
           <input type="checkbox" name="einddatumControleKwartaal" defaultChecked={settings.einddatumControleKwartaal} /> Kwartaalcheck bij inzet zonder vaste einddatum
         </label>
         <label className="flex items-center gap-2">
-          <input type="checkbox" name="maandoverzichtActief" defaultChecked={settings.maandoverzichtActief} /> Maandoverzicht van lopende en toekomstige inzetten mailen
+          <input type="checkbox" name="maandoverzichtActief" defaultChecked={settings.maandoverzichtActief} disabled={!isAdmin} /> Maandoverzicht van lopende en toekomstige inzetten
+          mailen
         </label>
+        {isAdmin ? null : <p className="text-xs text-muted-foreground">De instellingen van het maandoverzicht kan alleen een beheerder wijzigen.</p>}
       </div>
       <div className="flex items-center gap-2 sm:col-span-2">
         <Button type="submit" disabled={pending}>
@@ -74,10 +78,12 @@ export function RegelsForm({ settings }: { settings: Settings }) {
   );
 }
 
-export function TevredenheidForm({ settings }: { settings: Settings }) {
+export function TevredenheidForm({ settings, isAdmin }: { settings: Settings; isAdmin: boolean }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(updateTevredenheid, null);
   return (
-    <form action={action} className="grid gap-3 sm:grid-cols-2">
+    <form action={action}>
+      {/* Forms-links en uitnodigingen gaan naar klanten: alleen een beheerder wijzigt ze. */}
+      <fieldset disabled={!isAdmin} className="grid gap-3 sm:grid-cols-2">
       <F label="Link medewerkerformulier (Forms)">
         <Input name="tevredenheidFormMedewerker" defaultValue={settings.tevredenheidFormMedewerker} />
       </F>
@@ -119,12 +125,14 @@ export function TevredenheidForm({ settings }: { settings: Settings }) {
           Opslaan
         </Button>
         <Msg state={state} />
+        {isAdmin ? null : <AlleenBeheerder />}
       </div>
+      </fieldset>
     </form>
   );
 }
 
-export function StijlForm({ settings }: { settings: Settings }) {
+export function StijlForm({ settings, isAdmin }: { settings: Settings; isAdmin: boolean }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(updateStijl, null);
   return (
     <form action={action} className="grid gap-3">
@@ -144,7 +152,8 @@ export function StijlForm({ settings }: { settings: Settings }) {
           <Textarea name="handtekening" rows={8} defaultValue={settings.handtekening} placeholder={"Met vriendelijke groet,\nJustin de Weert\nCI-Engineers B.V. · 06 …"} />
         </F>
         <F label="Standaard cc bij externe mails (optioneel)">
-          <Input name="standaardCc" defaultValue={settings.standaardCc} placeholder="directie@ci-engineers.com" />
+          <Input name="standaardCc" defaultValue={settings.standaardCc} placeholder="directie@ci-engineers.com" disabled={!isAdmin} />
+          {isAdmin ? null : <AlleenBeheerder />}
         </F>
       </div>
       <div className="flex items-center gap-2">
@@ -285,26 +294,28 @@ export function UserForm({ user, canEdit }: { user: { id: string; naam: string |
   );
 }
 
-export function MaandoverzichtButton({ enabled, ontvangers }: { enabled: boolean; ontvangers: string }) {
+export function MaandoverzichtButton({ enabled, ontvangers, isAdmin }: { enabled: boolean; ontvangers: string; isAdmin: boolean }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(verstuurMaandoverzicht, null);
   return (
     <form action={action} className="flex flex-wrap items-center gap-2">
-      <Button type="submit" size="sm" variant="outline" disabled={!enabled || pending}>
+      <Button type="submit" size="sm" variant="outline" disabled={!enabled || !isAdmin || pending}>
         {pending ? "Versturen…" : `Maandoverzicht nu versturen naar ${ontvangers || "(geen ontvangers)"}`}
       </Button>
       <Msg state={state} />
+      {isAdmin ? null : <span className="text-xs text-muted-foreground">Alleen een beheerder kan het maandoverzicht versturen.</span>}
     </form>
   );
 }
 
-export function RenewButton({ enabled }: { enabled: boolean }) {
+export function RenewButton({ enabled, isAdmin }: { enabled: boolean; isAdmin: boolean }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(renewSubscription, null);
   return (
     <form action={action} className="flex items-center gap-2">
-      <Button type="submit" size="sm" variant="outline" disabled={!enabled || pending}>
+      <Button type="submit" size="sm" variant="outline" disabled={!enabled || !isAdmin || pending}>
         Webhook-subscription (her)activeren
       </Button>
       <Msg state={state} />
+      {isAdmin ? null : <span className="text-xs text-muted-foreground">Alleen voor beheerders.</span>}
     </form>
   );
 }

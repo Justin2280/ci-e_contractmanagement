@@ -27,6 +27,7 @@ export default async function InstellingenPage() {
     laadOverzichtInput(),
   ]);
   const maandoverzicht = bouwMaandoverzicht(overzichtInput);
+  const isAdmin = me?.role === "admin";
 
   return (
     <div className="space-y-6">
@@ -38,7 +39,7 @@ export default async function InstellingenPage() {
             <CardTitle>Bewakingsregels</CardTitle>
           </CardHeader>
           <CardContent>
-            <RegelsForm settings={settings} />
+            <RegelsForm settings={settings} isAdmin={isAdmin} />
           </CardContent>
         </Card>
 
@@ -62,7 +63,7 @@ export default async function InstellingenPage() {
               {subs.length === 0 ? <div className="text-xs text-muted-foreground">Geen webhook-subscription actief (wordt door de dagelijkse taak aangemaakt).</div> : null}
               {delta.length ? <div className="text-xs text-muted-foreground">Delta-sync actief sinds {fmtDate(delta[0].updatedAt, "d MMM yyyy HH:mm")}</div> : null}
               <div className="mt-2">
-                <RenewButton enabled={graphConfigured()} />
+                <RenewButton enabled={graphConfigured()} isAdmin={isAdmin} />
               </div>
             </div>
             <div>
@@ -91,7 +92,7 @@ export default async function InstellingenPage() {
             {/* Eigen, ge-escapete HTML uit bouwMaandoverzicht; dit is wat de directie in de mail ziet. */}
             <div dangerouslySetInnerHTML={{ __html: maandoverzicht.html }} />
           </div>
-          <MaandoverzichtButton enabled={graphConfigured()} ontvangers={settings.maandoverzichtOntvangers} />
+          <MaandoverzichtButton enabled={graphConfigured()} ontvangers={settings.maandoverzichtOntvangers} isAdmin={isAdmin} />
         </CardContent>
       </Card>
 
@@ -104,7 +105,7 @@ export default async function InstellingenPage() {
             Een week vóór de ronde staat bij Acties een uitnodiging klaar (mail in jouw stijl met de vooraf ingevulde formulierlink); jij verstuurt hem. Antwoorden en ingevulde formulieren
             worden bijgehouden op de pagina Klanttevredenheid, waar ook de koppeling met Power Automate staat uitgelegd.
           </p>
-          <TevredenheidForm settings={settings} />
+          <TevredenheidForm settings={settings} isAdmin={isAdmin} />
         </CardContent>
       </Card>
 
@@ -113,7 +114,7 @@ export default async function InstellingenPage() {
           <CardTitle>Schrijfstijl</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
-          <StijlForm settings={{ ...settings, ...effectieveStijl(settings) }} />
+          <StijlForm settings={{ ...settings, ...effectieveStijl(settings) }} isAdmin={isAdmin} />
           <div>
             <h3 className="mb-2 text-sm font-medium">Voorbeeldmails ({voorbeelden.length})</h3>
             <p className="mb-3 text-xs text-muted-foreground">
@@ -168,7 +169,7 @@ export default async function InstellingenPage() {
             e-mailadres zodat herinneringen en Outlook-concepten goed terechtkomen.
           </p>
           {userRows.map((u) => (
-            <UserForm key={u.id} user={u} canEdit={me?.role === "admin"} />
+            <UserForm key={u.id} user={u} canEdit={isAdmin} />
           ))}
         </CardContent>
       </Card>

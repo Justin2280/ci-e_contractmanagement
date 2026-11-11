@@ -6,8 +6,10 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { stijlVoorbeelden, stijlSoort, users, userRole } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth/current-user";
-import { saveSettings, SettingsSchema } from "@/lib/settings";
+import { getSettings, saveSettings, SettingsSchema, type Settings } from "@/lib/settings";
 import { maandDagUitInvoer } from "@/lib/settings-schema";
+import { controleerAdressen, controleerFormsLink } from "@/lib/settings-validatie";
+import { schrijfAudit, verschil } from "@/lib/audit";
 import { ensureInboxSubscription } from "@/lib/graph/subscriptions";
 import { listSentItems } from "@/lib/graph/mail";
 import { graphConfigured } from "@/lib/graph/client";
@@ -17,8 +19,32 @@ function rev() {
   revalidatePath("/instellingen");
 }
 
+const ALLEEN_ADMIN = "alleen een beheerder kan dit wijzigen.";
+
+function isAdmin(user: { role: string }): boolean {
+  return user.role === "admin";
+}
+
+function zodMelding(error: z.ZodError): string {
+  return error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+}
+
+/**
+ * Slaat een wijziging van de instellingen op en schrijft wat er veranderde naar `audit_log`
+ * (oud → nieuw; van handtekening en stijlinstructies alleen dát ze gewijzigd zijn).
+ */
+async function bewaarInstellingen(userId: string, patch: Partial<Settings>) {
+  const oud = await getSettings();
+  await saveSettings(patch);
+  const details = verschil(oud, patch, ["stijlInstructies", "handtekening"]);
+  if (Object.keys(details).length) await schrijfAudit({ userId, actie: "instellingen.gewijzigd", entiteit: "instellingen", details });
+}
+
+/** Velden van het maandoverzicht: die bepalen wat er naar wie gaat, dus alleen voor beheerders. */
+const MAANDOVERZICHT_VELDEN = ["maandoverzichtActief", "maandoverzichtOntvangers", "maandoverzichtDag"] as const;
+
 export async function updateRegels(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  await requireUser();
+  const me = await requireUser();
   const raw = Object.fromEntries(formData.entries());
   const parsed = SettingsSchema.partial().safeParse({
     verlengingDagenVooraf: Number(raw.verlengingDagenVooraf),
@@ -30,18 +56,34 @@ export async function updateRegels(_prev: ActionState, formData: FormData): Prom
     einddatumControleKwartaal: raw.einddatumControleKwartaal === "on",
     reminderWeekdag: Number(raw.reminderWeekdag),
     eindeBeoordelenDagenNa: Number(raw.eindeBeoordelenDagenNa),
-    maandoverzichtActief: raw.maandoverzichtActief === "on",
-    maandoverzichtOntvangers: String(raw.maandoverzichtOntvangers ?? "").trim(),
-    maandoverzichtDag: Number(raw.maandoverzichtDag),
   });
-  if (!parsed.success) return { ok: false, message: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
-  await saveSettings(parsed.data);
+  if (!parsed.success) return { ok: false, message: zodMelding(parsed.error) };
+  const patch: Partial<Settings> = parsed.data;
+
+  // Niet-beheerders zien de maandoverzicht-velden alleen-lezen (dan worden ze niet meegestuurd).
+  // Komen ze toch binnen, dan negeren we ze en zeggen dat erbij.
+  let melding = "Opgeslagen";
+  if (isAdmin(me)) {
+    const maand = SettingsSchema.partial().safeParse({
+      maandoverzichtActief: raw.maandoverzichtActief === "on",
+      maandoverzichtOntvangers: String(raw.maandoverzichtOntvangers ?? "").trim(),
+      maandoverzichtDag: Number(raw.maandoverzichtDag),
+    });
+    if (!maand.success) return { ok: false, message: zodMelding(maand.error) };
+    const fout = controleerAdressen(maand.data.maandoverzichtOntvangers ?? "", "Ontvangers maandoverzicht");
+    if (fout) return { ok: false, message: fout };
+    Object.assign(patch, maand.data);
+  } else if (MAANDOVERZICHT_VELDEN.some((k) => formData.has(k))) {
+    melding = `Bewakingsregels opgeslagen. Ontvangers, dag en aan/uit van het maandoverzicht zijn niet gewijzigd: ${ALLEEN_ADMIN}`;
+  }
+  await bewaarInstellingen(me.id, patch);
   rev();
-  return { ok: true, message: "Opgeslagen" };
+  return { ok: true, message: melding };
 }
 
 export async function updateTevredenheid(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  await requireUser();
+  const me = await requireUser();
+  if (!isAdmin(me)) return { ok: false, message: `Niet opgeslagen: ${ALLEEN_ADMIN}` };
   const raw = Object.fromEntries(formData.entries());
   // Dag en maand als twee velden; opgeslagen als "MM-DD".
   const datum = maandDagUitInvoer(String(raw.tevredenheidJaarlijksDag ?? ""), String(raw.tevredenheidJaarlijksMaand ?? ""));
@@ -54,26 +96,37 @@ export async function updateTevredenheid(_prev: ActionState, formData: FormData)
     tevredenheidInhaalDagen: Number(raw.tevredenheidInhaalDagen),
     tevredenheidMedewerkerVragen: raw.tevredenheidMedewerkerVragen === "on",
   });
-  if (!parsed.success) return { ok: false, message: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
-  for (const key of ["tevredenheidFormMedewerker", "tevredenheidFormJaarlijks"] as const) {
-    if (!/[?&]id=[A-Za-z0-9_.-]{40,}/.test(parsed.data[key] ?? "")) return { ok: false, message: "Vul de volledige Forms-link in (…ResponsePage.aspx?id=…)" };
-  }
-  await saveSettings(parsed.data);
+  if (!parsed.success) return { ok: false, message: zodMelding(parsed.error) };
+  const fout =
+    controleerFormsLink(parsed.data.tevredenheidFormMedewerker ?? "", "Link medewerkerformulier") ??
+    controleerFormsLink(parsed.data.tevredenheidFormJaarlijks ?? "", "Link jaarlijks formulier");
+  if (fout) return { ok: false, message: fout };
+  await bewaarInstellingen(me.id, parsed.data);
   rev();
   revalidatePath("/tevredenheid");
   return { ok: true, message: "Opgeslagen" };
 }
 
 export async function updateStijl(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  await requireUser();
-  await saveSettings({
+  const me = await requireUser();
+  const patch: Partial<Settings> = {
     stijlInstructies: String(formData.get("stijlInstructies") ?? ""),
     handtekening: String(formData.get("handtekening") ?? ""),
     afzenderNaam: String(formData.get("afzenderNaam") ?? "CI-Engineers"),
-    standaardCc: String(formData.get("standaardCc") ?? "").trim(),
-  });
+  };
+  let melding = "Opgeslagen";
+  // De standaard-cc gaat mee op elke externe conceptmail: alleen een beheerder mag die zetten.
+  if (isAdmin(me)) {
+    const standaardCc = String(formData.get("standaardCc") ?? "").trim();
+    const fout = controleerAdressen(standaardCc, "Standaard cc");
+    if (fout) return { ok: false, message: fout };
+    patch.standaardCc = standaardCc;
+  } else if (formData.has("standaardCc")) {
+    melding = `Schrijfstijl opgeslagen. De standaard cc is niet gewijzigd: ${ALLEEN_ADMIN}`;
+  }
+  await bewaarInstellingen(me.id, patch);
   rev();
-  return { ok: true, message: "Opgeslagen" };
+  return { ok: true, message: melding };
 }
 
 const VoorbeeldSchema = z.object({
@@ -183,19 +236,26 @@ export async function updateUser(_prev: ActionState, formData: FormData): Promis
       };
     }
   }
-  await db
-    .update(users)
-    .set({ naam: d.naam, email: d.email.toLowerCase(), mailboxUpn: d.mailboxUpn?.toLowerCase() ?? d.email.toLowerCase(), role: d.role, actief: d.actief === "on" })
-    .where(eq(users.id, d.id));
+  const oud = await db.query.users.findFirst({ where: eq(users.id, d.id) });
+  if (!oud) return { ok: false, message: "Gebruiker niet gevonden" };
+  const nieuw = { naam: d.naam, email: d.email.toLowerCase(), mailboxUpn: d.mailboxUpn?.toLowerCase() ?? d.email.toLowerCase(), role: d.role, actief: d.actief === "on" };
+  if (nieuw.email !== oud.email && (await db.query.users.findFirst({ where: eq(users.email, nieuw.email) }))) {
+    return { ok: false, message: "Er bestaat al een gebruiker met dit e-mailadres" };
+  }
+  await db.update(users).set(nieuw).where(eq(users.id, d.id));
+  const details = verschil(oud, nieuw);
+  if (Object.keys(details).length) await schrijfAudit({ userId: me.id, actie: "gebruiker.gewijzigd", entiteit: "user", entiteitId: d.id, details });
   rev();
   return { ok: true, message: "Opgeslagen" };
 }
 
 export async function verstuurMaandoverzicht(): Promise<ActionState> {
-  await requireUser();
+  const me = await requireUser();
+  if (!isAdmin(me)) return { ok: false, message: "Alleen een beheerder kan het maandoverzicht versturen." };
   try {
     const { sendMaandoverzicht } = await import("@/lib/reminders/maandoverzicht");
     const r = await sendMaandoverzicht({ force: true });
+    if (r.sent) await schrijfAudit({ userId: me.id, actie: "maandoverzicht.verstuurd", entiteit: "instellingen", details: { maand: r.maand, handmatig: true, ontvangers: r.reason } });
     return r.sent ? { ok: true, message: `Verstuurd ${r.reason}` } : { ok: false, message: r.reason };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
@@ -203,9 +263,11 @@ export async function verstuurMaandoverzicht(): Promise<ActionState> {
 }
 
 export async function renewSubscription(): Promise<ActionState> {
-  await requireUser();
+  const me = await requireUser();
+  if (!isAdmin(me)) return { ok: false, message: "Alleen een beheerder kan de webhook vernieuwen." };
   try {
     const r = await ensureInboxSubscription();
+    await schrijfAudit({ userId: me.id, actie: "webhook.vernieuwd", entiteit: "graph_subscription", details: { resultaat: r.action, geldigTot: r.expiration.toISOString() } });
     rev();
     return { ok: true, message: `Subscription ${r.action}, geldig tot ${r.expiration.toISOString()}` };
   } catch (err) {
