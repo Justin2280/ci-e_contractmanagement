@@ -905,3 +905,21 @@ describe("blok 5: invoer en klein", () => {
     expect(perKlant.nietHerkend).toBe(1);
   });
 });
+
+describe("B-011: inzet verhuist naar een andere klant", () => {
+  it("open uitnodiging en actie gaan mee, de projectleider van de oude klant wordt gewist", async () => {
+    const { verhuisContractNaarKlant } = await import("@/lib/contracts/verhuis");
+    const a = await klant("Alfa Bouw", [{ naam: "Anna Alfa", email: "anna@alfa.nl", rol: "Projectleider" }]);
+    const b = await klant("Beta Bouw");
+    const [contract] = await db.insert(schema.contracten).values({ nummer: "C-1", klantId: a.id }).returning();
+    const jan = await medewerker("Jan Smit");
+    const i = await inzet(jan.id, a.id);
+    await db.update(inzetten).set({ contractId: contract.id, enqueteContactpersoonId: a.contacten[0].id }).where(eq(inzetten.id, i.id));
+    const klaar = await uitnodiging({ klantId: a.id, inzetId: i.id, medewerkerId: jan.id, onderwerp: null, status: "klaar", actieStatus: "open", ontvangerNaam: "Anna Alfa", ontvangerEmail: "anna@alfa.nl" });
+    await db.transaction((tx) => verhuisContractNaarKlant(tx, contract, b.id));
+    expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, i.id) }))!.enqueteContactpersoonId).toBeNull();
+    const na = await enquete(klaar.id);
+    expect(na).toMatchObject({ klantId: b.id, ontvangerEmail: null, contactpersoonId: null });
+    expect(na!.actie!.klantId).toBe(b.id);
+  });
+});
