@@ -103,7 +103,7 @@ describe("klanttevredenheid: van uitnodiging tot reactie", () => {
 
   it("gewone mail met een ander onderwerp wordt niet door de module afgehandeld", async () => {
     const [mail] = await db.insert(emailsIn).values({ graphMessageId: "x-1", onderwerp: "Werkopdracht Boris", bodyText: "zie bijlage" }).returning();
-    expect(await service.verwerkEnqueteMail(mail, { database: db, settings, classificeer: geenLlm })).toBe(false);
+    expect(await service.verwerkEnqueteMail(mail, { database: db, settings, internDomein: "ci-engineers.com", classificeer: geenLlm })).toBe(false);
   });
 
   it("formulierreactie via de flow: gekoppeld, invuller vastgelegd, actie afgerond; dubbel inlezen herkend", async () => {
@@ -119,8 +119,9 @@ describe("klanttevredenheid: van uitnodiging tot reactie", () => {
       [vraag("Komt de medewerker")]: "4",
       [vraag("Aanbeveling")]: "9",
     };
-    const [mail] = await db.insert(emailsIn).values({ graphMessageId: "flow-41", onderwerp: "Forms-reactie 41", bodyText: JSON.stringify(json) }).returning();
-    expect(await service.verwerkEnqueteMail(mail, { database: db, settings, classificeer: geenLlm })).toBe(true);
+    // De Power Automate-flow mailt vanuit een eigen (intern) account; alleen dat wordt geaccepteerd (B-059).
+    const [mail] = await db.insert(emailsIn).values({ graphMessageId: "flow-41", onderwerp: "Forms-reactie 41", vanEmail: "flow@ci-engineers.com", bodyText: JSON.stringify(json) }).returning();
+    expect(await service.verwerkEnqueteMail(mail, { database: db, settings, internDomein: "ci-engineers.com", classificeer: geenLlm })).toBe(true);
     const e = await db.query.enquetes.findFirst({ where: eq(enquetes.actieId, actieId), with: { actie: true } });
     expect(e).toMatchObject({ status: "ingevuld", ingevuldDoorNaam: "Sanne de Vries", ingevuldDoorFunctie: "Projectleider" });
     expect(e!.actie!.status).toBe("afgerond");
@@ -128,8 +129,8 @@ describe("klanttevredenheid: van uitnodiging tot reactie", () => {
     expect(r).toMatchObject({ soort: "medewerker", enqueteId: e!.id, inzetId, medewerkerId: boris, klantId: vhb, gemiddelde: "4.50", nps: 9, bron: "flow" });
     expect((await db.query.emailsIn.findFirst({ where: eq(emailsIn.id, mail.id) }))!.classificatieToelichting).toContain("Sanne de Vries");
 
-    const [nogEens] = await db.insert(emailsIn).values({ graphMessageId: "flow-41b", onderwerp: "Forms-reactie 41", bodyText: JSON.stringify(json) }).returning();
-    await service.verwerkEnqueteMail(nogEens, { database: db, settings, classificeer: geenLlm });
+    const [nogEens] = await db.insert(emailsIn).values({ graphMessageId: "flow-41b", onderwerp: "Forms-reactie 41", vanEmail: "flow@ci-engineers.com", bodyText: JSON.stringify(json) }).returning();
+    await service.verwerkEnqueteMail(nogEens, { database: db, settings, internDomein: "ci-engineers.com", classificeer: geenLlm });
     expect((await db.query.emailsIn.findFirst({ where: eq(emailsIn.id, nogEens.id) }))!.classificatieToelichting).toBe("Formulierreactie was al ingelezen");
     expect(await db.query.enqueteReacties.findMany()).toHaveLength(1);
   });

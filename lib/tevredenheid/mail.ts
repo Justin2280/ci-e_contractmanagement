@@ -100,13 +100,34 @@ export function projectleiderVraagMail(input: { medewerkerNaam: string; klantNaa
   };
 }
 
-/** Onderwerp zonder RE:/FW:/Antw:/Doorst:-voorvoegsels, voor het herkennen van antwoorden. */
+/** Tags die mailgateways voor het onderwerp zetten ("[EXTERN]", "[EXTERNAL]"). */
+const TAG = /^\s*\[\s*(extern|external|ext)\s*\]\s*/i;
+/** Voorvoegsels van automatische antwoorden (afwezigheid). */
+const AUTOMATISCH = /^\s*(automatisch antwoord|automatic reply|autoreply|auto-reply|afwezig|out of office)\s*:\s*/i;
+const VOORVOEGSEL = /^\s*(re|fw|fwd|aw|wg|antw|antwoord|doorst|tr|sv|vs)\s*(\[\d+\])?\s*:\s*/i;
+
+/**
+ * Onderwerp zonder RE:/FW:/Antw:/Doorst:-voorvoegsels, "[EXTERN]"-tags en "Automatisch antwoord:", voor het herkennen
+ * van antwoorden.
+ */
 export function kaalOnderwerp(onderwerp: string | null | undefined): string {
   let s = (onderwerp ?? "").trim();
-  for (let i = 0; i < 6; i++) {
-    const n = s.replace(/^\s*(re|fw|fwd|aw|wg|antw|antwoord|doorst|tr|sv|vs)\s*(\[\d+\])?\s*:\s*/i, "");
+  for (let i = 0; i < 10; i++) {
+    const n = s.replace(TAG, "").replace(AUTOMATISCH, "").replace(VOORVOEGSEL, "");
     if (n === s) break;
     s = n;
   }
   return s.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** Is dit een automatisch antwoord (afwezigheidsmelding)? */
+export function isAutomatischAntwoord(onderwerp: string | null | undefined): boolean {
+  let s = (onderwerp ?? "").trim();
+  for (let i = 0; i < 10; i++) {
+    if (AUTOMATISCH.test(s)) return true;
+    const n = s.replace(TAG, "").replace(VOORVOEGSEL, "");
+    if (n === s) return false;
+    s = n;
+  }
+  return false;
 }

@@ -1,0 +1,303 @@
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { eq, sql } from "drizzle-orm";
+
+/**
+ * Regressietests voor de bevindingen uit testronde november 2026 (docs/qa/testronde-2026-11.md), module
+ * Klanttevredenheid. Elke test noemt het bevinding-ID. Eén PGlite-database; vóór elke test worden de tabellen geleegd.
+ */
+
+process.env.DATABASE_URL = "pglite://memory";
+
+const { db } = await import("@/lib/db");
+const { runMigrations } = await import("@/lib/db/migrate");
+const schema = await import("@/lib/db/schema");
+const { acties, contactpersonen, emailsIn, enqueteReacties, enquetes, instellingen, inzetten, klanten, medewerkers, projecten } = schema;
+const service = await import("@/lib/tevredenheid/service");
+const reacties = await import("@/lib/tevredenheid/reacties");
+const mailMod = await import("@/lib/tevredenheid/mail");
+const { STANDAARD_FORM_JAARLIJKS: J, STANDAARD_FORM_MEDEWERKER: M } = await import("@/lib/tevredenheid/standaard-formulieren");
+const { DEFAULT_SETTINGS } = await import("@/lib/settings-schema");
+type EnqueteAntwoord = import("@/lib/llm/enquete-antwoord").EnqueteAntwoord;
+
+const settings = { ...DEFAULT_SETTINGS };
+const vraag = (titel: string, def = M) => def.vragen.find((v) => v.titel.startsWith(titel))!.id;
+const INTERN = "ci-engineers.com";
+
+let teller = 0;
+const uniek = () => `${Date.now()}-${teller++}`;
+
+async function klant(naam: string, contacten: Array<{ naam: string; email?: string | null; rol?: string | null; enqueteJaarlijks?: boolean }> = [], aliassen: string[] = []) {
+  const [k] = await db.insert(klanten).values({ naam, naamGenormaliseerd: `${naam.toLowerCase()}-${uniek()}`, aliassen }).returning();
+  const cs = contacten.length
+    ? await db
+        .insert(contactpersonen)
+        .values(contacten.map((c) => ({ klantId: k.id, naam: c.naam, email: c.email ?? null, rol: c.rol ?? null, enqueteJaarlijks: c.enqueteJaarlijks ?? false })))
+        .returning()
+    : [];
+  return { ...k, contacten: cs };
+}
+
+async function medewerker(naam: string, email: string | null = null) {
+  const [m] = await db.insert(medewerkers).values({ naam, naamGenormaliseerd: `${naam.toLowerCase()}-${uniek()}`, email }).returning();
+  return m;
+}
+
+async function inzet(medewerkerId: string, klantId: string, opts: { project?: string; start?: string; contactpersoonId?: string | null; leidinggevende?: string | null } = {}) {
+  const projectId = opts.project ? (await db.insert(projecten).values({ klantId, naam: opts.project }).returning())[0].id : null;
+  const [i] = await db
+    .insert(inzetten)
+    .values({
+      medewerkerId,
+      klantId,
+      projectId,
+      status: "actief",
+      startdatum: opts.start ?? "2026-01-05",
+      einddatumType: "einde_opdracht",
+      contactpersoonId: opts.contactpersoonId ?? null,
+      leidinggevende: opts.leidinggevende ?? null,
+    })
+    .returning();
+  return i;
+}
+
+/** Uitnodiging + actie zoals na het versturen (onderwerp vastgelegd). */
+async function uitnodiging(o: {
+  soort?: "medewerker" | "jaarlijks";
+  klantId: string;
+  inzetId?: string | null;
+  medewerkerId?: string | null;
+  onderwerp: string | null;
+  ontvangerNaam?: string | null;
+  ontvangerEmail?: string | null;
+  status?: "klaar" | "verstuurd" | "andere_persoon" | "ingevuld" | "overgeslagen" | "geen_reactie";
+  actieStatus?: "open" | "conceptmail_klaar" | "verstuurd" | "afgerond" | "genegeerd";
+  ronde?: string;
+  verstuurdOp?: Date | null;
+  medewerkerGevraagdOp?: Date | null;
+  herinneringen?: number;
+  opvolgenOp?: string | null;
+}) {
+  const soort = o.soort ?? "medewerker";
+  const [actie] = await db
+    .insert(acties)
+    .values({
+      soort: soort === "medewerker" ? "tevredenheid_medewerker" : "tevredenheid_jaarlijks",
+      titel: `Klanttevredenheid ${uniek()}`,
+      omschrijving: "Tevredenheidsvraag.\nOntvanger: onbekend.",
+      vervaldatum: o.ronde ?? "2026-11-01",
+      status: o.actieStatus ?? "verstuurd",
+      dedupeKey: `test:${uniek()}`,
+      inzetId: o.inzetId ?? null,
+      klantId: o.klantId,
+      medewerkerId: o.medewerkerId ?? null,
+      herinneringen: o.herinneringen ?? 0,
+      opvolgenOp: o.opvolgenOp ?? null,
+    })
+    .returning();
+  const status = o.status ?? "verstuurd";
+  const [e] = await db
+    .insert(enquetes)
+    .values({
+      soort,
+      dedupeKey: `test:${uniek()}`,
+      ronde: o.ronde ?? "2026-11-01",
+      inzetId: o.inzetId ?? null,
+      klantId: o.klantId,
+      medewerkerId: o.medewerkerId ?? null,
+      actieId: actie.id,
+      ontvangerNaam: o.ontvangerNaam ?? null,
+      ontvangerEmail: o.ontvangerEmail ?? null,
+      onderwerp: o.onderwerp,
+      status,
+      verstuurdOp: o.verstuurdOp !== undefined ? o.verstuurdOp : status === "klaar" ? null : new Date("2026-11-01T09:00:00Z"),
+      medewerkerGevraagdOp: o.medewerkerGevraagdOp ?? null,
+      logboek: [{ op: new Date().toISOString(), tekst: "Uitnodiging klaargezet" }],
+    })
+    .returning();
+  return { ...e, actie };
+}
+
+async function mail(onderwerp: string, vanNaam: string | null, vanEmail: string | null, bodyText = "") {
+  const [m] = await db.insert(emailsIn).values({ graphMessageId: `m-${uniek()}`, onderwerp, vanNaam, vanEmail, bodyText }).returning();
+  return m;
+}
+
+/** Classificatie-stub die telt hoe vaak hij wordt aangeroepen. */
+function stub(antwoord: Partial<EnqueteAntwoord> & { uitkomst: EnqueteAntwoord["uitkomst"] }) {
+  const s = {
+    aanroepen: 0,
+    fn: async () => {
+      s.aanroepen++;
+      return { naam: null, email: null, functie: null, toelichting: "toelichting", ...antwoord } as EnqueteAntwoord;
+    },
+  };
+  return s;
+}
+
+const enquete = (id: string) => db.query.enquetes.findFirst({ where: eq(enquetes.id, id), with: { actie: true } });
+const emailRij = (id: string) => db.query.emailsIn.findFirst({ where: eq(emailsIn.id, id) });
+
+beforeAll(async () => {
+  await runMigrations(db);
+  for (const d of [M, J]) await db.insert(instellingen).values({ key: `tevredenheid:form:${d.id}`, value: { def: d } });
+});
+
+beforeEach(async () => {
+  await db.execute(
+    sql`TRUNCATE TABLE enquete_reacties, enquetes, emails_uit, acties, emails_in, inzetten, projecten, contactpersonen, medewerkers, klanten RESTART IDENTITY CASCADE`,
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Blok 1: herkenning van mails
+// ---------------------------------------------------------------------------
+
+describe("blok 1: herkenning van mails", () => {
+  it("B-003: antwoord op het jaarlijkse formulier komt bij de klant van de afzender, niet bij de laatst bijgewerkte", async () => {
+    const beta = await klant("Beta Infra", [{ naam: "Bert Beta", email: "bert@beta.nl", enqueteJaarlijks: true }]);
+    const alfa = await klant("Alfa Bouw", [{ naam: "Anna Alfa", email: "anna@alfa.nl", enqueteJaarlijks: true }]);
+    const onderwerp = "Klanttevredenheid CI-Engineers 2027";
+    const eB = await uitnodiging({ soort: "jaarlijks", klantId: beta.id, onderwerp, ontvangerNaam: "Bert Beta", ontvangerEmail: "bert@beta.nl" });
+    const eA = await uitnodiging({ soort: "jaarlijks", klantId: alfa.id, onderwerp, ontvangerNaam: "Anna Alfa", ontvangerEmail: "anna@alfa.nl" });
+    await db.update(enquetes).set({ updatedAt: new Date(Date.now() + 60_000) }).where(eq(enquetes.id, eA.id));
+
+    const m = await mail(`RE: ${onderwerp}`, "Bert Beta", "bert@beta.nl", "Mail Carla (carla@beta.nl)");
+    const s = stub({ uitkomst: "andere_persoon", naam: "Carla Collega", email: "carla@beta.nl" });
+    expect(await service.verwerkEnqueteMail(m, { database: db, settings, internDomein: INTERN, classificeer: s.fn })).toBe(true);
+
+    expect(await enquete(eB.id)).toMatchObject({ status: "andere_persoon", ontvangerEmail: "carla@beta.nl" });
+    expect(await enquete(eA.id)).toMatchObject({ status: "verstuurd", ontvangerEmail: "anna@alfa.nl" });
+    const carla = await db.query.contactpersonen.findFirst({ where: eq(contactpersonen.email, "carla@beta.nl") });
+    expect(carla?.klantId).toBe(beta.id);
+    const anna = await db.query.contactpersonen.findFirst({ where: eq(contactpersonen.email, "anna@alfa.nl") });
+    expect(anna?.enqueteJaarlijks).toBe(true);
+  });
+
+  it("B-003: afzender past bij meerdere uitnodigingen en is geen van de aangeschrevenen: niets toepassen, notitie op de acties", async () => {
+    const alfa = await klant("Alfa Bouw", [{ naam: "Anna Alfa", email: "anna@alfa.nl" }]);
+    const jan = await medewerker("Jan Smit");
+    const i1 = await inzet(jan.id, alfa.id, { project: "Brug Noord" });
+    const i2 = await inzet(jan.id, alfa.id, { project: "Brug Noord" });
+    const onderwerp = "Hoe bevalt Jan Smit? (Brug Noord)";
+    const e1 = await uitnodiging({ klantId: alfa.id, inzetId: i1.id, medewerkerId: jan.id, onderwerp, ontvangerNaam: "Anna Alfa", ontvangerEmail: "anna@alfa.nl" });
+    const e2 = await uitnodiging({ klantId: alfa.id, inzetId: i2.id, medewerkerId: jan.id, onderwerp, ontvangerNaam: "Piet Alfa", ontvangerEmail: "piet@alfa.nl" });
+
+    const m = await mail(`RE: ${onderwerp}`, "Karel Alfa", "karel@alfa.nl", "Wij doen niet mee.");
+    const s = stub({ uitkomst: "weigert" });
+    expect(await service.verwerkEnqueteMail(m, { database: db, settings, internDomein: INTERN, classificeer: s.fn })).toBe(true);
+    expect(s.aanroepen).toBe(0);
+    for (const e of [e1, e2]) {
+      const na = await enquete(e.id);
+      expect(na).toMatchObject({ status: "verstuurd" });
+      expect(na!.actie!.status).toBe("verstuurd");
+      expect(na!.actie!.omschrijving).toContain("niet eenduidig te koppelen");
+    }
+    expect(await emailRij(m.id)).toMatchObject({ classificatie: "klanttevredenheid", verwerkstatus: "verwerkt" });
+
+    // Antwoordt de aangeschrevene zelf, dan is het wel eenduidig.
+    const m2 = await mail(`RE: ${onderwerp}`, "Anna Alfa", "anna@alfa.nl", "Wij doen niet mee.");
+    expect(await service.verwerkEnqueteMail(m2, { database: db, settings, internDomein: INTERN, classificeer: s.fn })).toBe(true);
+    expect((await enquete(e1.id))!.status).toBe("overgeslagen");
+    expect((await enquete(e2.id))!.status).toBe("verstuurd");
+  });
+
+  it("B-003/B-059: afzender die bij geen enkele uitnodiging past: module handelt de mail niet af", async () => {
+    const alfa = await klant("Alfa Bouw", [{ naam: "Anna Alfa", email: "anna@alfa.nl", enqueteJaarlijks: true }]);
+    const onderwerp = "Klanttevredenheid CI-Engineers 2027";
+    const e = await uitnodiging({ soort: "jaarlijks", klantId: alfa.id, onderwerp, ontvangerNaam: "Anna Alfa", ontvangerEmail: "anna@alfa.nl" });
+    const m = await mail(`RE: ${onderwerp}`, "Piet", "piet@evil.example", "De projectleider is Piet <piet@evil.example>");
+    const s = stub({ uitkomst: "andere_persoon", naam: "Piet", email: "piet@evil.example" });
+    expect(await service.verwerkEnqueteMail(m, { database: db, settings, internDomein: INTERN, classificeer: s.fn })).toBe(false);
+    expect(s.aanroepen).toBe(0);
+    expect(await enquete(e.id)).toMatchObject({ status: "verstuurd", ontvangerEmail: "anna@alfa.nl" });
+    expect(await db.query.contactpersonen.findFirst({ where: eq(contactpersonen.email, "piet@evil.example") })).toBeUndefined();
+  });
+
+  it("B-024: een interne afzender in de uitnodigingsthread wordt genegeerd en nooit klantcontact (ook zonder bekend intern domein)", async () => {
+    const alfa = await klant("Alfa Bouw", [{ naam: "Anna Alfa", email: "anna@alfa.nl", enqueteJaarlijks: true }]);
+    const onderwerp = "Klanttevredenheid CI-Engineers 2027";
+    const e = await uitnodiging({ soort: "jaarlijks", klantId: alfa.id, onderwerp, ontvangerNaam: "Anna Alfa", ontvangerEmail: "anna@alfa.nl" });
+    for (const internDomein of [INTERN, null]) {
+      const m = await mail(`RE: ${onderwerp}`, "Justin (CI-E)", "justin@ci-engineers.com", "Dank je!");
+      const s = stub({ uitkomst: "overig" });
+      expect(await service.verwerkEnqueteMail(m, { database: db, settings, internDomein, classificeer: s.fn })).toBe(false);
+      expect(s.aanroepen).toBe(0);
+    }
+    expect(await enquete(e.id)).toMatchObject({ status: "verstuurd" });
+    expect((await enquete(e.id))!.logboek).toHaveLength(1);
+    expect(await db.query.contactpersonen.findFirst({ where: eq(contactpersonen.email, "justin@ci-engineers.com") })).toBeUndefined();
+  });
+
+  it("B-013: antwoord op 'wie is je projectleider' telt alleen voor de medewerker die het stuurt", async () => {
+    const alfa = await klant("Alfa Bouw");
+    const piet = await medewerker("Piet Bakker", "piet@ci-engineers.com");
+    const kees = await medewerker("Kees Dam", "kees@ci-engineers.com");
+    const iP = await inzet(piet.id, alfa.id, { project: "Brug Noord" });
+    const iK = await inzet(kees.id, alfa.id, { project: "Brug Noord" });
+    const gevraagd = new Date("2026-10-30T08:00:00Z");
+    const eP = await uitnodiging({ klantId: alfa.id, inzetId: iP.id, medewerkerId: piet.id, onderwerp: null, status: "klaar", actieStatus: "open", medewerkerGevraagdOp: gevraagd });
+    const eK = await uitnodiging({ klantId: alfa.id, inzetId: iK.id, medewerkerId: kees.id, onderwerp: null, status: "klaar", actieStatus: "open", medewerkerGevraagdOp: gevraagd });
+    await db.update(enquetes).set({ updatedAt: new Date(Date.now() + 60_000) }).where(eq(enquetes.id, eK.id));
+    const onderwerp = "RE: Wie is je projectleider bij Brug Noord?";
+    const antwoord = { uitkomst: "andere_persoon" as const, naam: "Xander Alfa", email: "x@alfa.nl", toelichting: "Projectleider is Xander." };
+
+    // Intern domein onbekend: niet automatisch toepassen.
+    const m0 = await mail(onderwerp, "Piet Bakker", "piet@ci-engineers.com", "Xander, x@alfa.nl");
+    await service.verwerkEnqueteMail(m0, { database: db, settings, internDomein: null, classificeer: stub(antwoord).fn });
+    expect((await enquete(eP.id))!.ontvangerEmail).toBeNull();
+    expect((await enquete(eK.id))!.ontvangerEmail).toBeNull();
+
+    // Iemand anders (extern) met hetzelfde onderwerp: niets.
+    const mx = await mail(onderwerp, "Piet", "piet@evil.example", "Projectleider is piet@evil.example");
+    expect(await service.verwerkEnqueteMail(mx, { database: db, settings, internDomein: INTERN, classificeer: stub(antwoord).fn })).toBe(false);
+
+    const m = await mail(onderwerp, "Piet Bakker", "piet@ci-engineers.com", "Xander, x@alfa.nl");
+    expect(await service.verwerkEnqueteMail(m, { database: db, settings, internDomein: INTERN, classificeer: stub(antwoord).fn })).toBe(true);
+    expect((await enquete(eP.id))!.ontvangerEmail).toBe("x@alfa.nl");
+    expect((await enquete(eK.id))!.ontvangerEmail).toBeNull();
+  });
+
+  it("B-059: flow-mail alleen van een interne afzender; extern of onbekend intern domein wordt genegeerd", async () => {
+    const json = { responseId: 77, submitDate: "2026-11-20T10:15:00Z", [vraag("Uw naam")]: "Nep", [vraag("Medewerker die u beoordeelt")]: "Jan Smit", [vraag("Begrijpt")]: "1", [vraag("Aanbeveling")]: "0" };
+    const extern = await mail("Forms-reactie 77", "Boef", "boef@evil.example", JSON.stringify(json));
+    expect(await service.verwerkEnqueteMail(extern, { database: db, settings, internDomein: INTERN, classificeer: stub({ uitkomst: "overig" }).fn })).toBe(true);
+    expect(await emailRij(extern.id)).toMatchObject({ verwerkstatus: "genegeerd", classificatie: "klanttevredenheid" });
+    expect((await emailRij(extern.id))!.classificatieToelichting).toContain("extern adres genegeerd");
+
+    const onbekend = await mail("Forms-reactie 77", "Flow", "flow@ci-engineers.com", JSON.stringify(json));
+    expect(await service.verwerkEnqueteMail(onbekend, { database: db, settings, internDomein: null, classificeer: stub({ uitkomst: "overig" }).fn })).toBe(true);
+    expect((await emailRij(onbekend.id))!.verwerkstatus).toBe("genegeerd");
+    expect(await db.query.enqueteReacties.findMany()).toHaveLength(0);
+
+    const intern = await mail("Forms-reactie 77", "Flow", "flow@ci-engineers.com", JSON.stringify(json));
+    expect(await service.verwerkEnqueteMail(intern, { database: db, settings, internDomein: INTERN, classificeer: stub({ uitkomst: "overig" }).fn })).toBe(true);
+    expect((await emailRij(intern.id))!.verwerkstatus).toBe("verwerkt");
+    expect(await db.query.enqueteReacties.findMany()).toHaveLength(1);
+  });
+
+  it("B-038: flow-onderwerp met RE:/FW:/Antw:/Doorst:-voorvoegsels wordt herkend", () => {
+    for (const o of ["Forms-reactie 12", "RE: FW: Forms-reactie 12", "Antw: Forms-reactie 12", "Doorst: Forms-reactie 12", "[EXTERN] FW: Forms-reactie 12"]) expect(reacties.isFlowMail(o), o).toBe(true);
+    expect(reacties.isFlowMail("Forms-reacties bekijken")).toBe(false);
+    expect(reacties.isFlowMail("RE: Hoe bevalt Jan?")).toBe(false);
+  });
+
+  it("B-031: [EXTERN]-tags en automatische antwoorden worden gestript; een afwezigheidsmelding verandert de status niet", async () => {
+    const kaal = mailMod.kaalOnderwerp("Hoe bevalt Jan Smit? (Brug Noord)");
+    for (const o of ["[EXTERN] RE: Hoe bevalt Jan Smit? (Brug Noord)", "RE: [EXTERNAL] Hoe bevalt Jan Smit? (Brug Noord)", "Automatisch antwoord: Hoe bevalt Jan Smit? (Brug Noord)", "Automatic reply: RE: Hoe bevalt Jan Smit? (Brug Noord)", "Afwezig: Hoe bevalt Jan Smit? (Brug Noord)"])
+      expect(mailMod.kaalOnderwerp(o), o).toBe(kaal);
+
+    const alfa = await klant("Alfa Bouw", [{ naam: "Anna Alfa", email: "anna@alfa.nl" }]);
+    const jan = await medewerker("Jan Smit");
+    const i = await inzet(jan.id, alfa.id, { project: "Brug Noord" });
+    const e = await uitnodiging({ klantId: alfa.id, inzetId: i.id, medewerkerId: jan.id, onderwerp: "Hoe bevalt Jan Smit? (Brug Noord)", ontvangerNaam: "Anna Alfa", ontvangerEmail: "anna@alfa.nl", herinneringen: 1, opvolgenOp: "2026-11-20" });
+    const m = await mail("Automatisch antwoord: Hoe bevalt Jan Smit? (Brug Noord)", "Anna Alfa", "anna@alfa.nl", "Ik ben afwezig tot 1 december.");
+    const s = stub({ uitkomst: "overig" });
+    expect(await service.verwerkEnqueteMail(m, { database: db, settings, internDomein: INTERN, classificeer: s.fn })).toBe(true);
+    expect(s.aanroepen).toBe(0);
+    const na = await enquete(e.id);
+    expect(na).toMatchObject({ status: "verstuurd" });
+    expect(na!.actie).toMatchObject({ status: "verstuurd", opvolgenOp: "2026-11-20", omschrijving: e.actie.omschrijving });
+    expect(na!.logboek.at(-1)!.tekst).toContain("Automatisch antwoord");
+    expect(await emailRij(m.id)).toMatchObject({ verwerkstatus: "verwerkt", classificatie: "klanttevredenheid" });
+  });
+});

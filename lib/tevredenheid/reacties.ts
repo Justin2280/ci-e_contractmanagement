@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { normalizeText, normalizePersonName, personMatchKey, tokenOverlap } from "@/lib/normalize";
 import { scoreKlant } from "@/lib/review/proposal";
 import { rolVragen, type FormDefinitie } from "./forms";
+import { kaalOnderwerp } from "./mail";
 
 /**
  * Reacties op de tevredenheidsformulieren: inlezen uit de Power Automate-mail of een Excel-export van Forms,
@@ -102,7 +103,7 @@ export function kiesDefinitie(waarden: Record<string, unknown>, defs: FormDefini
 export const FLOW_ONDERWERP = "Forms-reactie";
 
 export function isFlowMail(onderwerp: string | null | undefined): boolean {
-  return new RegExp(`^\\s*(fw|fwd|re)?:?\\s*${FLOW_ONDERWERP}\\b`, "i").test(onderwerp ?? "");
+  return new RegExp(`^${FLOW_ONDERWERP}\\b`, "i").test(kaalOnderwerp(onderwerp));
 }
 
 function decodeEntities(s: string): string {

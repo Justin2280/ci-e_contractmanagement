@@ -8,9 +8,15 @@ import { scoreKlant } from "@/lib/review/proposal";
 import { formIdUitUrl, haalFormDefinitie, prefillUrl, type FormDefinitie } from "./forms";
 import { STANDAARD_FORM_JAARLIJKS, STANDAARD_FORM_MEDEWERKER } from "./standaard-formulieren";
 import { kiesOntvangerJaarlijks, kiesOntvangerMedewerker, planEnquetes, type Ontvanger, type PlanContact } from "./planning";
-import { enqueteMail, kaalOnderwerp, projectleiderVraagMail, projectleiderVraagOnderwerp, type Dagdeel } from "./mail";
+import { enqueteMail, isAutomatischAntwoord, kaalOnderwerp, projectleiderVraagMail, projectleiderVraagOnderwerp, type Dagdeel } from "./mail";
 import { bouwReactie, isFlowMail, kiesEnquete, parseFlowMail, parseFormsExcel, zelfdePersoon, type Reactie } from "./reacties";
 import type { EnqueteAntwoord } from "@/lib/llm/enquete-antwoord";
+import type { PgDatabase } from "drizzle-orm/pg-core";
+import type { NeonQueryResultHKT } from "drizzle-orm/neon-serverless";
+import type * as dbSchema from "@/lib/db/schema";
+
+/** De database of een lopende transactie daarop. */
+export type Conn = PgDatabase<NeonQueryResultHKT, typeof dbSchema>;
 
 export type EnqueteSoort = "medewerker" | "jaarlijks";
 
@@ -74,7 +80,7 @@ async function alleDefinities(settings: Settings, database: Db) {
 export async function vindOfMaakContact(
   klantId: string,
   persoon: { naam: string | null; email: string | null; functie: string | null },
-  database: Db = defaultDb,
+  database: Conn = defaultDb,
 ): Promise<typeof contactpersonen.$inferSelect | null> {
   const naam = persoon.naam?.trim() || null;
   const email = persoon.email?.trim().toLowerCase() || null;
@@ -485,12 +491,44 @@ export async function importeerExcel(buf: ArrayBuffer | Buffer, settings: Settin
 // ---------------------------------------------------------------------------
 
 function domein(email: string | null | undefined): string | null {
-  return email?.toLowerCase().split("@")[1] ?? null;
+  return email?.trim().toLowerCase().split("@")[1] || null;
 }
+
+/** Publieke maildiensten: daar zegt het domein niets over de klant (alleen een exact adres telt). */
+const PUBLIEKE_DOMEINEN = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "hotmail.com",
+  "hotmail.nl",
+  "outlook.com",
+  "outlook.nl",
+  "live.com",
+  "live.nl",
+  "msn.com",
+  "yahoo.com",
+  "icloud.com",
+  "me.com",
+  "ziggo.nl",
+  "kpnmail.nl",
+  "kpnplanet.nl",
+  "planet.nl",
+  "xs4all.nl",
+  "home.nl",
+  "telfort.nl",
+  "proton.me",
+  "protonmail.com",
+]);
 
 /**
  * Handelt een mail in de gedeelde mailbox af als die bij de klanttevredenheid hoort. Geeft true terug als dat zo is
  * (dan slaat de intake de contractverwerking over).
+ *
+ * - Formulierreactie van de Power Automate-flow: alleen van een intern adres (de flow mailt vanuit een eigen account).
+ * - Antwoord op een uitnodiging: hetzelfde kale onderwerp én een afzender die bij die uitnodiging past (de
+ *   aangeschrevene, hetzelfde domein, of het domein van een contactpersoon van die klant). Interne afzenders tellen
+ *   nooit als klant.
+ * - Antwoord op "Wie is je projectleider bij …?": alleen van de medewerker van díe uitnodiging, en alleen als het
+ *   interne domein bekend is.
  */
 export async function verwerkEnqueteMail(
   email: EmailIn,
@@ -498,11 +536,32 @@ export async function verwerkEnqueteMail(
     database?: Db;
     settings: Settings;
     classificeer: (mail: { onderwerp: string | null; van: string | null; tekst: string }) => Promise<EnqueteAntwoord>;
+    /** Domein van de eigen organisatie (bv. ci-engineers.com); onbekend = niemand geldt als intern. */
     internDomein?: string | null;
   },
 ): Promise<boolean> {
   const database = opts.database ?? defaultDb;
+  const internDomein = opts.internDomein?.trim().toLowerCase() || null;
+  const van = email.vanEmail?.trim().toLowerCase() || null;
+  const isIntern = Boolean(internDomein && van && domein(van) === internDomein);
+  const afzender = email.vanNaam?.trim() || van || "onbekende afzender";
+
   if (isFlowMail(email.onderwerp)) {
+    if (!isIntern) {
+      // Iedereen kan een mail met dit onderwerp sturen; alleen de flow (intern account) mag reacties aanleveren.
+      await database
+        .update(emailsIn)
+        .set({
+          classificatie: "klanttevredenheid",
+          classificatieToelichting: internDomein
+            ? `Formulierreactie van een extern adres genegeerd (${van ?? "afzender onbekend"}): alleen de Power Automate-flow vanuit een eigen account mag reacties aanleveren.`
+            : "Formulierreactie van een extern adres genegeerd: het eigen maildomein is niet ingesteld (GRAPH_SHARED_MAILBOX), dus de afzender is niet te controleren.",
+          verwerkstatus: "genegeerd",
+          fout: null,
+        })
+        .where(eq(emailsIn.id, email.id));
+      return true;
+    }
     const defs = await alleDefinities(opts.settings, database);
     const parsed = parseFlowMail(email.onderwerp, email.bodyText, defs.lijst);
     if (!parsed) {
@@ -529,28 +588,102 @@ export async function verwerkEnqueteMail(
     return true;
   }
 
-  // Antwoord op een uitnodiging of op de vraag aan de medewerker: herkend aan het onderwerp.
+  // Antwoord op een uitnodiging of op de vraag aan de medewerker: herkend aan het onderwerp én de afzender.
   const kaal = kaalOnderwerp(email.onderwerp);
-  if (!kaal) return false;
+  if (!kaal || !van) return false;
   const kandidaten = await database.query.enquetes.findMany({
     where: inArray(enquetes.status, [...OPEN_STATUSSEN]),
-    with: { actie: true, inzet: { with: { klant: true, project: true } }, klant: true },
+    with: { actie: true, inzet: { with: { klant: true, project: true, medewerker: true } }, klant: true },
     orderBy: [desc(enquetes.updatedAt)],
   });
-  const uitnodiging = kandidaten.find((e) => e.onderwerp && kaalOnderwerp(e.onderwerp) === kaal);
-  const vraagMedewerker = uitnodiging
-    ? null
-    : kandidaten.find((e) => e.medewerkerGevraagdOp && kaalOnderwerp(projectleiderVraagOnderwerp(e.inzet?.klant?.naam ?? null, e.inzet?.project?.naam ?? null)) === kaal);
-  const enquete = uitnodiging ?? vraagMedewerker;
-  if (!enquete) return false;
+  const markeer = (toelichting: string) =>
+    database.update(emailsIn).set({ classificatie: "klanttevredenheid", classificatieToelichting: toelichting, verwerkstatus: "verwerkt", fout: null }).where(eq(emailsIn.id, email.id));
+  const notitieOpActie = async (e: (typeof kandidaten)[number], tekst: string) => {
+    if (!e.actie) return;
+    await database
+      .update(acties)
+      .set({ omschrijving: `${tekst}\n${e.actie.omschrijving ?? ""}`.trim() })
+      .where(eq(acties.id, e.actie.id));
+  };
 
-  const antwoord = await opts.classificeer({ onderwerp: email.onderwerp, van: [email.vanNaam, email.vanEmail ? `<${email.vanEmail}>` : null].filter(Boolean).join(" "), tekst: email.bodyText ?? "" });
-  await pasAntwoordToe(enquete, antwoord, { vanNaam: email.vanNaam, vanEmail: email.vanEmail, intern: Boolean(vraagMedewerker) }, { database, settings: opts.settings, internDomein: opts.internDomein ?? null });
-  await database
-    .update(emailsIn)
-    .set({ classificatie: "klanttevredenheid", classificatieToelichting: antwoord.toelichting, verwerkstatus: "verwerkt", fout: null })
-    .where(eq(emailsIn.id, email.id));
+  // Vraag aan de medewerker: alleen het antwoord van díe medewerker telt.
+  const vragen = kandidaten.filter(
+    (e) => e.medewerkerGevraagdOp && kaalOnderwerp(projectleiderVraagOnderwerp(e.inzet?.klant?.naam ?? null, e.inzet?.project?.naam ?? null)) === kaal,
+  );
+  const eigenVragen = vragen.filter((e) => e.inzet?.medewerker.email?.trim().toLowerCase() === van);
+  if (eigenVragen.length && !internDomein) {
+    // Zonder bekend intern domein is niet te controleren dat dit echt de medewerker is: niet automatisch toepassen.
+    for (const e of eigenVragen) await notitieOpActie(e, `Antwoord van ${afzender} op de vraag wie de projectleider is ontvangen, maar niet automatisch verwerkt (eigen maildomein onbekend); bekijk de mail.`);
+    await markeer(`Antwoord van ${afzender} op de projectleidersvraag; niet automatisch verwerkt omdat het eigen maildomein niet is ingesteld.`);
+    return true;
+  }
+  if (isIntern) {
+    // Een collega (of de afzender zelf) in de uitnodigingsthread is nooit de klant.
+    if (!eigenVragen.length) return false;
+    const antwoord = await classificeer(opts, email);
+    await database.transaction(async (tx) => {
+      for (const e of eigenVragen) await pasAntwoordToe(e, antwoord, { vanNaam: email.vanNaam, vanEmail: van, intern: true }, { database: tx, settings: opts.settings, internDomein });
+      await tx.update(emailsIn).set({ classificatie: "klanttevredenheid", classificatieToelichting: antwoord.toelichting, verwerkstatus: "verwerkt", fout: null }).where(eq(emailsIn.id, email.id));
+    });
+    return true;
+  }
+
+  // Antwoord op een uitnodiging: onderwerp én afzender moeten passen.
+  const opOnderwerp = kandidaten.filter((e) => e.onderwerp && kaalOnderwerp(e.onderwerp) === kaal);
+  if (!opOnderwerp.length) return false;
+  const klantIds = [...new Set(opOnderwerp.map((e) => e.inzet?.klantId ?? e.klantId).filter((x): x is string => Boolean(x)))];
+  const contactDomeinen = new Map<string, Set<string>>();
+  if (klantIds.length) {
+    for (const c of await database.query.contactpersonen.findMany({ where: inArray(contactpersonen.klantId, klantIds), columns: { klantId: true, email: true } })) {
+      const d = domein(c.email);
+      if (!d || PUBLIEKE_DOMEINEN.has(d) || d === internDomein) continue;
+      const set = contactDomeinen.get(c.klantId) ?? new Set<string>();
+      set.add(d);
+      contactDomeinen.set(c.klantId, set);
+    }
+  }
+  const vanDomein = domein(van);
+  const past = (e: (typeof kandidaten)[number]) => {
+    const ontvanger = e.ontvangerEmail?.trim().toLowerCase() ?? null;
+    if (ontvanger === van) return true;
+    if (!vanDomein || PUBLIEKE_DOMEINEN.has(vanDomein)) return false;
+    if (domein(ontvanger) === vanDomein) return true;
+    const klantId = e.inzet?.klantId ?? e.klantId;
+    return Boolean(klantId && contactDomeinen.get(klantId)?.has(vanDomein));
+  };
+  let passend = opOnderwerp.filter(past);
+  if (!passend.length) return false;
+  if (passend.length > 1) {
+    const exact = passend.filter((e) => e.ontvangerEmail?.trim().toLowerCase() === van);
+    if (exact.length === 1) passend = exact;
+  }
+  const automatisch = isAutomatischAntwoord(email.onderwerp);
+  if (passend.length > 1) {
+    // Niet eenduidig: niets automatisch wijzigen, de gebruiker kijkt zelf.
+    if (!automatisch) for (const e of passend) await notitieOpActie(e, `Reactie van ${afzender} ontvangen maar niet eenduidig te koppelen; bekijk de mail.`);
+    await markeer(`${automatisch ? "Automatisch antwoord" : "Reactie"} van ${afzender} op een tevredenheidsuitnodiging, maar niet eenduidig aan één uitnodiging te koppelen (${passend.length} mogelijk); niets automatisch gewijzigd.`);
+    return true;
+  }
+  const enquete = passend[0];
+  if (automatisch) {
+    // Afwezigheidsmelding e.d.: alleen vastleggen, de status en opvolging blijven zoals ze zijn.
+    await database
+      .update(enquetes)
+      .set({ logboek: metLog(enquete.logboek, `Automatisch antwoord van ${afzender}: ${email.onderwerp ?? ""}`.trim()) })
+      .where(eq(enquetes.id, enquete.id));
+    await markeer(`Automatisch antwoord (bv. afwezigheid) van ${afzender}; alleen vastgelegd in het logboek van de uitnodiging.`);
+    return true;
+  }
+  const antwoord = await classificeer(opts, email);
+  await database.transaction(async (tx) => {
+    await pasAntwoordToe(enquete, antwoord, { vanNaam: email.vanNaam, vanEmail: van, intern: false }, { database: tx, settings: opts.settings, internDomein });
+    await tx.update(emailsIn).set({ classificatie: "klanttevredenheid", classificatieToelichting: antwoord.toelichting, verwerkstatus: "verwerkt", fout: null }).where(eq(emailsIn.id, email.id));
+  });
   return true;
+}
+
+function classificeer(opts: { classificeer: (mail: { onderwerp: string | null; van: string | null; tekst: string }) => Promise<EnqueteAntwoord> }, email: EmailIn) {
+  return opts.classificeer({ onderwerp: email.onderwerp, van: [email.vanNaam, email.vanEmail ? `<${email.vanEmail}>` : null].filter(Boolean).join(" "), tekst: email.bodyText ?? "" });
 }
 
 type EnqueteMetActie = typeof enquetes.$inferSelect & {
@@ -563,13 +696,15 @@ export async function pasAntwoordToe(
   e: EnqueteMetActie,
   antwoord: EnqueteAntwoord,
   mail: { vanNaam: string | null; vanEmail: string | null; intern: boolean },
-  opts: { database?: Db; settings: Pick<Settings, "opvolgenNaDagen">; internDomein?: string | null; today?: string },
+  opts: { database?: Conn; settings: Pick<Settings, "opvolgenNaDagen">; internDomein?: string | null; today?: string },
 ): Promise<void> {
   const database = opts.database ?? defaultDb;
   const today = opts.today ?? todayIso();
   const klantId = e.inzet?.klantId ?? e.klantId;
   const van = mail.vanEmail?.toLowerCase() ?? null;
-  const extern = Boolean(van && domein(van) !== (opts.internDomein ?? "").toLowerCase());
+  const internDomein = opts.internDomein?.trim().toLowerCase() || null;
+  const isInternAdres = (adres: string | null | undefined) => Boolean(internDomein && adres && domein(adres) === internDomein);
+  const extern = Boolean(van && !mail.intern && !isInternAdres(van));
   const afzenderIsAnder = Boolean(extern && van && van !== e.ontvangerEmail?.toLowerCase());
   let logboek = e.logboek;
   const set: Partial<typeof enquetes.$inferInsert> = {};
@@ -577,6 +712,8 @@ export async function pasAntwoordToe(
   // Genoemde persoon; antwoordt iemand anders dan de aangeschrevene (doorgestuurd), dan is dat zelf de juiste persoon.
   let persoon = antwoord.naam || antwoord.email ? { naam: antwoord.naam, email: antwoord.email, functie: antwoord.functie } : null;
   if (!persoon && afzenderIsAnder && antwoord.uitkomst !== "weigert") persoon = { naam: mail.vanNaam, email: van, functie: null };
+  // Een eigen collega wordt nooit klantcontact.
+  if (persoon && isInternAdres(persoon.email)) persoon = null;
   const contact = persoon && klantId ? await vindOfMaakContact(klantId, persoon, database) : null;
   const wie = contact ? `${contact.naam}${contact.email ? ` <${contact.email}>` : ""}` : persoon?.naam ?? persoon?.email ?? null;
 
