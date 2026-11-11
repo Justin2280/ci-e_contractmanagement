@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, or, TransactionRollbackError } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, or, TransactionRollbackError } from "drizzle-orm";
 import { addDays, addMonths, parseISO } from "date-fns";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, contactpersonen, emailsIn, enqueteReacties, enquetes, instellingen, inzetten, klanten, type EmailIn } from "@/lib/db/schema";
@@ -506,6 +506,8 @@ export interface VerwerkResultaat {
   dubbel: boolean;
   enqueteId: string | null;
   andereInvuller: boolean;
+  klantId?: string | null;
+  medewerkerId?: string | null;
 }
 
 /**
@@ -523,6 +525,19 @@ export async function verwerkReactie(
 }
 
 async function verwerkReactieIn(database: Conn, reactie: Reactie, soort: EnqueteSoort, bron: "flow" | "excel", emailInId: string | null): Promise<VerwerkResultaat> {
+  // Dezelfde reactie via een andere weg (Excel-export naast de flow, met een ander ID): zelfde formulier, zelfde
+  // indientijd (binnen een minuut) en dezelfde naam.
+  if (reactie.ingediendOp && reactie.naam) {
+    const t = reactie.ingediendOp.getTime();
+    const rond = await database.query.enqueteReacties.findMany({
+      where: and(eq(enqueteReacties.formId, reactie.formId), gte(enqueteReacties.ingediendOp, new Date(t - 59_999)), lte(enqueteReacties.ingediendOp, new Date(t + 59_999))),
+    });
+    const zelfde = rond.find((r) => r.externId !== reactie.externId && r.naam && volledigeNaam(r.naam) === volledigeNaam(reactie.naam));
+    if (zelfde) {
+      if (zelfde.enqueteId) return { reactieId: zelfde.id, dubbel: true, enqueteId: null, andereInvuller: false };
+      reactie = { ...reactie, externId: zelfde.externId };
+    }
+  }
   const [nieuw] = await database
     .insert(enqueteReacties)
     .values({
@@ -620,7 +635,7 @@ async function verwerkReactieIn(database: Conn, reactie: Reactie, soort: Enquete
 
   await database.update(enqueteReacties).set({ enqueteId: enquete?.id ?? null, klantId, inzetId, medewerkerId }).where(eq(enqueteReacties.id, rij.id));
   // Opnieuw binnengekomen en nog steeds niet te koppelen: verder niets nieuws.
-  return { reactieId: rij.id, dubbel: !nieuw && !enquete, enqueteId: enquete?.id ?? null, andereInvuller };
+  return { reactieId: rij.id, dubbel: !nieuw && !enquete, enqueteId: enquete?.id ?? null, andereInvuller, klantId, medewerkerId };
 }
 
 /**
@@ -685,12 +700,17 @@ export async function importeerExcel(buf: ArrayBuffer | Buffer, settings: Settin
   const soort = defs.soortVan(def.id);
   let nieuw = 0;
   let gekoppeld = 0;
+  let nietGekoppeld = 0;
   for (const r of reacties) {
     const uit = await verwerkReactie(bouwReactie(def, r), soort, "excel", { database });
-    if (!uit.dubbel) nieuw++;
+    if (!uit.dubbel) {
+      nieuw++;
+      // Niet aan een medewerker (medewerkerformulier) of klant te koppelen: telt niet mee in de overzichten.
+      if (!uit.klantId || (soort === "medewerker" && !uit.medewerkerId)) nietGekoppeld++;
+    }
     if (uit.enqueteId) gekoppeld++;
   }
-  return { soort, totaal: reacties.length, nieuw, gekoppeld };
+  return { soort, totaal: reacties.length, nieuw, gekoppeld, nietGekoppeld };
 }
 
 // ---------------------------------------------------------------------------
@@ -1046,6 +1066,14 @@ export async function enqueteOverzicht(database: Db = defaultDb) {
     return { ...u, ontvangerActueel };
   });
   return { uitnodigingen, reacties };
+}
+
+/**
+ * Samenvatting per herkende medewerker of klant; reacties die niet te herkennen waren tellen niet mee in de groepen,
+ * maar alleen als aantal ("Niet herkend").
+ */
+export function samenvattingMetNietHerkend<T extends { gemiddelde: string | null; nps: number | null }>(rijen: T[], sleutel: (r: T) => string | null) {
+  return { rijen: samenvatting(rijen, sleutel), nietHerkend: rijen.filter((r) => !sleutel(r)).length };
 }
 
 /** Gemiddelde (sterren) en NPS per groep (medewerker of klant). */

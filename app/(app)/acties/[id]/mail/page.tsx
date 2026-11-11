@@ -13,6 +13,9 @@ import { graphConfigured } from "@/lib/graph/client";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { ConceptForm, GenerateForm } from "./forms";
 import { MAIL_DOEL_INSTRUCTIE } from "@/lib/inzetten/einde";
+import { getSettings } from "@/lib/settings";
+import { formDefinitie } from "@/lib/tevredenheid/service";
+import { prefillUitleg } from "@/lib/tevredenheid/mail";
 
 export default async function ActieMailPage({ params, searchParams }: PageProps<"/acties/[id]/mail">) {
   const { id } = await params;
@@ -35,6 +38,8 @@ export default async function ActieMailPage({ params, searchParams }: PageProps<
   const klant = actie.inzet?.klant ?? actie.contract?.klant ?? actie.klant ?? null;
   const tevredenheid = actie.soort === "tevredenheid_medewerker" || actie.soort === "tevredenheid_jaarlijks";
   const contacten = klant?.contactpersonen ?? [];
+  const formSoort = actie.soort === "tevredenheid_jaarlijks" ? "jaarlijks" : "medewerker";
+  const prefillAan = tevredenheid ? (await formDefinitie(formSoort, await getSettings())).prefillAan : false;
 
   return (
     <div className="space-y-6">
@@ -87,8 +92,8 @@ export default async function ActieMailPage({ params, searchParams }: PageProps<
               ) : null}
               {tevredenheid ? (
                 <div className="pt-2 text-xs text-muted-foreground">
-                  Het concept bevat de link naar het formulier met organisatie, medewerker en project vooraf ingevuld. Antwoorden op de mail gaan naar jou én de gedeelde
-                  mailbox, zodat “ik ben niet de juiste persoon” automatisch wordt bijgehouden (zie <Link href="/tevredenheid" className="underline">Klanttevredenheid</Link>).
+                  {prefillUitleg(formSoort, prefillAan)} Antwoorden op de mail gaan naar jou én de gedeelde mailbox, zodat “ik ben niet de juiste persoon” automatisch wordt
+                  bijgehouden (zie <Link href="/tevredenheid" className="underline">Klanttevredenheid</Link>).
                 </div>
               ) : null}
               <div className="pt-2 text-xs text-muted-foreground">

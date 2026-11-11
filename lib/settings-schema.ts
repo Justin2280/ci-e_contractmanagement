@@ -1,5 +1,31 @@
 import { z } from "zod";
 
+const MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+/** Dagen per maand in een gewoon jaar (29 februari bestaat niet elk jaar en wordt 28 februari). */
+const DAGEN_IN_MAAND = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** Een geldige "MM-DD" (maand 1–12, dag die in elk jaar bestaat; 02-29 → 02-28), of null. */
+export function normaliseerMaandDag(waarde: string | null | undefined): string | null {
+  const m = String(waarde ?? "").trim().match(/^(\d{1,2})-(\d{1,2})$/);
+  if (!m) return null;
+  const uit = maandDagUitInvoer(m[2], m[1]);
+  return uit.ok ? uit.waarde : null;
+}
+
+/** Dag en maand uit het instellingenformulier → "MM-DD", of een foutmelding in gewone taal. */
+export function maandDagUitInvoer(dag: string | number | null | undefined, maand: string | number | null | undefined): { ok: true; waarde: string } | { ok: false; fout: string } {
+  const voorbeeld = "Kies een bestaande dag en maand, bijvoorbeeld 15 januari.";
+  const d = Number(String(dag ?? "").trim());
+  const m = Number(String(maand ?? "").trim());
+  if (!String(dag ?? "").trim() || !String(maand ?? "").trim() || !Number.isInteger(d) || !Number.isInteger(m) || m < 1 || m > 12 || d < 1 || d > 31) {
+    return { ok: false, fout: `Datum voor het jaarlijkse formulier is niet geldig. ${voorbeeld}` };
+  }
+  const max = m === 2 ? 29 : DAGEN_IN_MAAND[m - 1];
+  if (d > max) return { ok: false, fout: `${MAANDEN[m - 1].charAt(0).toUpperCase()}${MAANDEN[m - 1].slice(1)} heeft geen ${d} dagen. ${voorbeeld}` };
+  const echt = Math.min(d, DAGEN_IN_MAAND[m - 1]);
+  return { ok: true, waarde: `${String(m).padStart(2, "0")}-${String(echt).padStart(2, "0")}` };
+}
+
 export const SettingsSchema = z.object({
   verlengingDagenVooraf: z.number().int().min(7).max(365).default(60),
   indexatieWekenVooraf: z.number().int().min(1).max(26).default(6),
@@ -27,8 +53,14 @@ export const SettingsSchema = z.object({
   tevredenheidFormJaarlijks: z
     .string()
     .default("https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=_-onPoyrZEim0Kji_7FvquDqbNXL21VBvlWq-BwfyRJUODlUSVJLQk9KMFk1VFo2N0dUMDZQS0s1MS4u"),
-  /** "MM-DD" waarop het jaarlijkse formulier naar alle klanten van het afgelopen jaar gaat. */
-  tevredenheidJaarlijksDatum: z.string().regex(/^\d{2}-\d{2}$/).default("01-15"),
+  /**
+   * "MM-DD" waarop het jaarlijkse formulier naar alle klanten van het afgelopen jaar gaat. 29 februari wordt 28 februari;
+   * een ongeldige opgeslagen waarde valt terug op 15 januari (zodat de planning nooit vastloopt).
+   */
+  tevredenheidJaarlijksDatum: z
+    .string()
+    .transform((s) => normaliseerMaandDag(s) ?? "01-15")
+    .default("01-15"),
   /** Rondes die langer dan zoveel dagen geleden vielen, worden niet meer ingehaald. */
   tevredenheidInhaalDagen: z.number().int().min(0).max(365).default(30),
   /** Interne mail aan de medewerker: wie is je projectleider? (alleen als die nog niet bekend is) */

@@ -54,7 +54,9 @@ export function bouwReactie(def: FormDefinitie, ruw: RuweReactie): Reactie {
   for (const v of def.vragen) {
     const raw = ruw.waarden[v.id];
     if (v.type === "Rating" || v.type === "NPS") {
-      const n = getal(raw);
+      // Sterren 1–5, aanbeveling 0–10; een waarde daarbuiten (tikfout, andere schaal) telt als leeg.
+      const ruwGetal = getal(raw);
+      const n = ruwGetal === null ? null : v.type === "Rating" ? (ruwGetal >= 1 && ruwGetal <= 5 ? ruwGetal : null) : ruwGetal >= 0 && ruwGetal <= 10 ? ruwGetal : null;
       antwoorden.push({ vraag: v.titel, type: v.type, antwoord: n });
       if (n !== null && v.type === "Rating") sterren.push(n);
       if (n !== null && v.type === "NPS" && nps === null) nps = Math.round(n);
@@ -117,19 +119,134 @@ function decodeEntities(s: string): string {
     .replace(/&amp;/g, "&");
 }
 
-/** Het eerste JSON-object in de mailtekst (de flow zet de uitvoer van "Reactiedetails ophalen" in de body). */
-export function jsonUitTekst(body: string): Record<string, unknown> | null {
-  for (const kandidaat of [body, decodeEntities(body)]) {
-    const start = kandidaat.indexOf("{");
-    const eind = kandidaat.lastIndexOf("}");
-    if (start < 0 || eind <= start) continue;
-    try {
-      const v = JSON.parse(kandidaat.slice(start, eind + 1));
-      if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
-    } catch {
-      // probeer de volgende variant
+/**
+ * Alle mogelijke JSON-objecten in een tekst: vanaf elke "{" tot de bijpassende "}" (accolades binnen strings tellen
+ * niet mee). Harde regelafbrekingen binnen een string (door de mailopmaak) worden "\n".
+ */
+function objectenIn(tekst: string): string[] {
+  const uit: string[] = [];
+  for (let start = tekst.indexOf("{"); start >= 0 && uit.length < 200; start = tekst.indexOf("{", start + 1)) {
+    let diepte = 0;
+    let inString = false;
+    let escape = false;
+    let stuk = "";
+    for (let i = start; i < tekst.length; i++) {
+      const c = tekst[i];
+      if (inString) {
+        if (escape) escape = false;
+        else if (c === "\\") escape = true;
+        else if (c === '"') inString = false;
+        if (c === "\r") continue;
+        stuk += c === "\n" ? "\\n" : c;
+        continue;
+      }
+      stuk += c;
+      if (c === '"') inString = true;
+      else if (c === "{") diepte++;
+      else if (c === "}" && --diepte === 0) {
+        uit.push(stuk);
+        break;
+      }
     }
   }
+  return uit;
+}
+
+/**
+ * Het JSON-object in de mailtekst (de flow zet de uitvoer van "Reactiedetails ophalen" in de body): het eerste dat
+ * parset en, als formulierdefinities zijn meegegeven, vraag-ID's van een bekend formulier bevat. Tekst, handtekening
+ * of disclaimer met accolades eromheen stoort niet.
+ */
+export function jsonUitTekst(body: string, defs?: FormDefinitie[]): Record<string, unknown> | null {
+  const ids = defs ? new Set(defs.flatMap((d) => d.vragen.map((v) => v.id))) : null;
+  for (const variant of [body, decodeEntities(body)]) {
+    for (const kandidaat of objectenIn(variant)) {
+      try {
+        const v = JSON.parse(kandidaat);
+        if (!v || typeof v !== "object" || Array.isArray(v)) continue;
+        if (ids && !Object.keys(v).some((k) => ids.has(k))) continue;
+        return v as Record<string, unknown>;
+      } catch {
+        // volgende kandidaat
+      }
+    }
+  }
+  return null;
+}
+
+/** Vaste terugval-ID voor een reactie zonder antwoord-ID: formulier + indientijd + antwoorden, sleutels gesorteerd. */
+function terugvalId(formId: string, ingediend: string | null, waarden: Record<string, unknown>, def: FormDefinitie): string {
+  const ids = new Set(def.vragen.map((v) => v.id));
+  const antwoorden = Object.keys(waarden)
+    .filter((k) => ids.has(k))
+    .sort()
+    .map((k) => [k, waarden[k] === null || waarden[k] === undefined ? null : String(waarden[k]).trim()]);
+  return `sha-${createHash("sha256").update(JSON.stringify({ formId, ingediend, antwoorden })).digest("hex").slice(0, 24)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Tijden (Forms en Excel): met zone zoals opgegeven, zonder zone als Nederlandse tijd
+// ---------------------------------------------------------------------------
+
+const AMSTERDAM = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Europe/Amsterdam",
+  hourCycle: "h23",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
+/** Verschil (ms) tussen Nederlandse tijd en UTC op dit moment. */
+function amsterdamVerschil(utc: number): number {
+  const p = Object.fromEntries(AMSTERDAM.formatToParts(new Date(utc)).map((x) => [x.type, x.value]));
+  return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour) % 24, Number(p.minute), Number(p.second)) - Math.floor(utc / 1000) * 1000;
+}
+
+/** Een tijd zonder zone ("wandklok" in Nederland) als moment. */
+export function nederlandseTijd(jaar: number, maand: number, dag: number, uur = 0, minuut = 0, seconde = 0): Date | null {
+  const gok = Date.UTC(jaar, maand - 1, dag, uur, minuut, seconde);
+  if (!Number.isFinite(gok) || maand < 1 || maand > 12 || dag < 1 || dag > 31 || uur > 23 || minuut > 59 || seconde > 59) return null;
+  let t = gok - amsterdamVerschil(gok);
+  t = gok - amsterdamVerschil(t);
+  return new Date(t);
+}
+
+/**
+ * Leest een indientijd uit Forms of Excel: een Date (Excel-cel), een serieel Excel-getal, ISO-tekst, of tekst als
+ * "11/20/2026 10:15:00 AM" (Engelse export) of "20-11-2026 10:15" (Nederlandse export). Zonder zone: Nederlandse tijd.
+ */
+export function leesTijd(v: unknown): Date | null {
+  if (v === null || v === undefined || v === "") return null;
+  if (v instanceof Date) {
+    if (Number.isNaN(v.getTime())) return null;
+    // SheetJS geeft de wandklok van de cel als lokale tijd van deze server.
+    return nederlandseTijd(v.getFullYear(), v.getMonth() + 1, v.getDate(), v.getHours(), v.getMinutes(), v.getSeconds());
+  }
+  if (typeof v === "number") {
+    if (!Number.isFinite(v) || v <= 0) return null;
+    const d = XLSX.SSF.parse_date_code(v);
+    return d ? nederlandseTijd(d.y, d.m, d.d, d.H, d.M, Math.round(d.S)) : null;
+  }
+  const s = String(v).trim();
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?\s*(Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+    const d = new Date(s.replace(" ", "T"));
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?)?$/);
+  if (m) return nederlandseTijd(+m[1], +m[2], +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0));
+  // Engels: maand/dag/jaar met AM/PM (of 24-uurs).
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?)?$/i);
+  if (m) {
+    let uur = +(m[4] ?? 0);
+    if (m[7]) uur = (uur % 12) + (m[7].toUpperCase() === "PM" ? 12 : 0);
+    return nederlandseTijd(+m[3], +m[1], +m[2], uur, +(m[5] ?? 0), +(m[6] ?? 0));
+  }
+  // Nederlands: dag-maand-jaar (ook met / of .).
+  m = s.match(/^(\d{1,2})[-.](\d{1,2})[-.](\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (m) return nederlandseTijd(+m[3], +m[2], +m[1], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0));
   return null;
 }
 
@@ -138,19 +255,15 @@ export function jsonUitTekst(body: string): Record<string, unknown> | null {
  * "Reactiedetails ophalen" (sleutels = vraag-ID's, plus `responder` en `submitDate`).
  */
 export function parseFlowMail(onderwerp: string | null, body: string | null, defs: FormDefinitie[]): { def: FormDefinitie; ruw: RuweReactie } | null {
-  const json = jsonUitTekst(body ?? "");
+  const json = jsonUitTekst(body ?? "", defs);
   if (!json) return null;
   const def = kiesDefinitie(json, defs);
   if (!def) return null;
-  const uitOnderwerp = (onderwerp ?? "").match(new RegExp(`${FLOW_ONDERWERP}\\s*[#:\\-]?\\s*(\\S+)`, "i"))?.[1] ?? null;
-  const externId =
-    tekst(json.responseId) ??
-    tekst(json.ResponseId) ??
-    (uitOnderwerp && !/^(medewerker|jaarlijks)$/i.test(uitOnderwerp) ? uitOnderwerp : null) ??
-    `sha-${createHash("sha256").update(JSON.stringify(json)).digest("hex").slice(0, 24)}`;
+  // Antwoord-ID uit het onderwerp: alleen de cijfers ("Forms-reactie (12)" / "#12" → "12").
+  const uitOnderwerp = kaalOnderwerp(onderwerp).match(new RegExp(`^${FLOW_ONDERWERP}\\D*?(\\d+)`, "i"))?.[1] ?? null;
   const datum = tekst(json.submitDate) ?? tekst(json.SubmitDate);
-  const ingediendOp = datum && !Number.isNaN(Date.parse(datum)) ? new Date(datum) : null;
-  return { def, ruw: { formId: def.id, externId, ingediendOp, waarden: json } };
+  const externId = tekst(json.responseId) ?? tekst(json.ResponseId) ?? uitOnderwerp ?? terugvalId(def.id, datum, json, def);
+  return { def, ruw: { formId: def.id, externId, ingediendOp: leesTijd(datum), waarden: json } };
 }
 
 // ---------------------------------------------------------------------------
@@ -206,11 +319,11 @@ export function parseFormsExcel(buf: ArrayBuffer | Buffer, defs: FormDefinitie[]
       if (k !== null && k !== undefined) waarden[v.id] = row[k];
     });
     const tijd = tijdKol >= 0 ? row[tijdKol] : null;
-    const ingediendOp = tijd instanceof Date ? tijd : typeof tijd === "string" && !Number.isNaN(Date.parse(tijd)) ? new Date(tijd) : null;
+    const ingediendOp = leesTijd(tijd);
     const id = idKol >= 0 ? tekst(row[idKol]) : null;
     reacties.push({
       formId: def.id,
-      externId: id ?? `sha-${createHash("sha256").update(JSON.stringify(row)).digest("hex").slice(0, 24)}`,
+      externId: id ?? terugvalId(def.id, ingediendOp?.toISOString() ?? null, waarden, def),
       ingediendOp,
       waarden,
     });

@@ -1,6 +1,7 @@
 import { addDays, addMonths, parseISO } from "date-fns";
 import { fmtDateShort, toIsoDate } from "@/lib/format";
 import { normalizeText, personMatchKey } from "@/lib/normalize";
+import { normaliseerMaandDag } from "@/lib/settings-schema";
 
 /**
  * Pure planning van klanttevredenheidsformulieren (geen I/O):
@@ -93,10 +94,12 @@ export function planEnquetes(inzetten: PlanInzet[], opts: PlanOpties): EnqueteVo
     });
   }
 
-  // Algemeen formulier: de ronde van dit jaar (of die van volgend jaar binnen de voorloop).
+  // Algemeen formulier: de ronde van dit jaar (of die van volgend jaar binnen de voorloop). Een ongeldige datum in de
+  // instellingen mag de planning (ook van de medewerkerformulieren) nooit laten vastlopen: dan 15 januari.
+  const jaarlijksDatum = normaliseerMaandDag(opts.jaarlijksDatum) ?? "01-15";
   const jaar = Number(opts.today.slice(0, 4));
   for (const j of [jaar, jaar + 1]) {
-    const ronde = `${j}-${opts.jaarlijksDatum}`;
+    const ronde = `${j}-${jaarlijksDatum}`;
     if (ronde > horizon || ronde < ondergrens) continue;
     const jaarGeleden = toIsoDate(addDays(parseISO(ronde), -365));
     const perKlant = new Map<string, { naam: string | null; actiehouders: Map<string, number> }>();
@@ -204,9 +207,12 @@ export function kiesOntvangerJaarlijks(klantContacten: PlanContact[]): Ontvanger
   return c ? { contactpersoonId: c.id, naam: c.naam, email: c.email!, bron: "contact voor het jaarlijkse formulier" } : null;
 }
 
-/** Voornaam voor de begroeting ("Nancy Hage" → "Nancy"; "N. Hage" → null). */
+/** Voornaam voor de begroeting ("Nancy Hage" → "Nancy"; "Hage, Nancy" → "Nancy"; "N. Hage" → null). */
 export function voornaam(naam: string | null | undefined): string | null {
-  const eerste = (naam ?? "").trim().split(/\s+/)[0] ?? "";
+  const s = (naam ?? "").trim();
+  // "Achternaam, Voornaam": de voornaam staat na de komma.
+  const deel = s.includes(",") ? s.slice(s.indexOf(",") + 1) : s;
+  const eerste = deel.trim().split(/\s+/)[0] ?? "";
   if (!eerste || eerste.includes(".") || eerste.length < 2 || /^(dhr|mevr|mw|de|van)$/i.test(eerste)) return null;
   return eerste.charAt(0).toUpperCase() + eerste.slice(1);
 }

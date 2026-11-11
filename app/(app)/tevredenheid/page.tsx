@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { getSettings } from "@/lib/settings";
 import { fmtDate, fmtDateShort } from "@/lib/format";
 import { ENQUETE_SOORT_LABELS, ENQUETE_STATUS_LABELS } from "@/lib/labels";
-import { enqueteOverzicht, formDefinitie, samenvatting } from "@/lib/tevredenheid/service";
+import { enqueteOverzicht, formDefinitie, samenvattingMetNietHerkend } from "@/lib/tevredenheid/service";
 import { FLOW_ONDERWERP } from "@/lib/tevredenheid/reacties";
 import { zelfdePersoon } from "@/lib/tevredenheid/reacties";
 import { cn } from "@/lib/utils";
@@ -35,15 +35,16 @@ export default async function TevredenheidPage() {
   const historie = uitnodigingen.filter((u) => !OPEN.includes(u.status));
   const medewerkerReacties = reacties.filter((r) => r.soort === "medewerker");
   const jaarlijkseReacties = reacties.filter((r) => r.soort === "jaarlijks");
-  const perMedewerker = samenvatting(medewerkerReacties, (r) => r.medewerker?.naam ?? r.medewerkerTekst);
-  const perKlant = samenvatting(reacties, (r) => r.klant?.naam ?? r.organisatie);
+  // Alleen herkende medewerkers/klanten in de groepen; de rest als één regel "Niet herkend".
+  const perMedewerker = samenvattingMetNietHerkend(medewerkerReacties, (r) => r.medewerker?.naam ?? null);
+  const perKlant = samenvattingMetNietHerkend(reacties, (r) => r.klant?.naam ?? null);
   const mailbox = process.env.GRAPH_SHARED_MAILBOX ?? "de gedeelde mailbox";
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Klanttevredenheid"
-        description={`Medewerkerformulier een maand na de start van een inzet en daarna jaarlijks; algemeen formulier elk jaar op ${settings.tevredenheidJaarlijksDatum.split("-").reverse().join("-")}. ${settings.tevredenheidActief ? "" : "Staat uit (Instellingen)."}`}
+        description={`Medewerkerformulier een maand na de start van een inzet en daarna jaarlijks; algemeen formulier elk jaar op ${fmtDate(`2001-${settings.tevredenheidJaarlijksDatum}`, "d MMMM")}. ${settings.tevredenheidActief ? "" : "Staat uit (Instellingen)."}`}
       />
 
       <Card>
@@ -174,7 +175,7 @@ export default async function TevredenheidPage() {
             <CardTitle>Per medewerker</CardTitle>
           </CardHeader>
           <CardContent>
-            <Samenvatting rijen={perMedewerker} />
+            <Samenvatting {...perMedewerker} />
           </CardContent>
         </Card>
         <Card>
@@ -182,7 +183,7 @@ export default async function TevredenheidPage() {
             <CardTitle>Per klant</CardTitle>
           </CardHeader>
           <CardContent>
-            <Samenvatting rijen={perKlant} />
+            <Samenvatting {...perKlant} />
             <p className="mt-2 text-xs text-muted-foreground">
               Medewerker- en jaarlijkse formulieren samen ({medewerkerReacties.length} + {jaarlijkseReacties.length}). Aanbeveling als NPS: % 9–10 min % 0–6.
             </p>
@@ -286,8 +287,8 @@ export default async function TevredenheidPage() {
   );
 }
 
-function Samenvatting({ rijen }: { rijen: Array<{ naam: string; aantal: number; gemiddelde: number | null; nps: number | null }> }) {
-  if (!rijen.length) return <p className="text-sm text-muted-foreground">Nog geen reacties.</p>;
+function Samenvatting({ rijen, nietHerkend }: { rijen: Array<{ naam: string; aantal: number; gemiddelde: number | null; nps: number | null }>; nietHerkend: number }) {
+  if (!rijen.length && !nietHerkend) return <p className="text-sm text-muted-foreground">Nog geen reacties.</p>;
   return (
     <Table>
       <TableHeader>
@@ -309,6 +310,13 @@ function Samenvatting({ rijen }: { rijen: Array<{ naam: string; aantal: number; 
             <TableCell className="text-right tabular-nums">{r.nps ?? "—"}</TableCell>
           </TableRow>
         ))}
+        {nietHerkend ? (
+          <TableRow>
+            <TableCell colSpan={4} className="text-muted-foreground">
+              Niet herkend ({nietHerkend}): telt niet mee; koppel ze via de reactie.
+            </TableCell>
+          </TableRow>
+        ) : null}
       </TableBody>
     </Table>
   );

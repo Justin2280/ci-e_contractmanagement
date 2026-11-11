@@ -9,6 +9,8 @@ import type { Settings } from "@/lib/settings";
 import { addVoorbeeld, fetchSentCandidates, importSentAsVoorbeelden, renewSubscription, updateRegels, updateStijl, updateTevredenheid, updateUser, verstuurMaandoverzicht, type SentCandidate } from "./actions";
 import type { ActionState } from "../inzetten/actions";
 
+const MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+
 const Msg = ({ state }: { state: ActionState }) => (state ? <span className={state.ok ? "text-xs text-emerald-700" : "text-xs text-destructive"}>{state.message}</span> : null);
 
 function F({ label, children }: { label: string; children: React.ReactNode }) {
@@ -82,8 +84,22 @@ export function TevredenheidForm({ settings }: { settings: Settings }) {
       <F label="Link jaarlijks algemeen formulier (Forms)">
         <Input name="tevredenheidFormJaarlijks" defaultValue={settings.tevredenheidFormJaarlijks} />
       </F>
-      <F label="Jaarlijks formulier versturen op (MM-DD)">
-        <Input name="tevredenheidJaarlijksDatum" defaultValue={settings.tevredenheidJaarlijksDatum} placeholder="01-15" />
+      <F label="Jaarlijks formulier versturen op (dag en maand)">
+        <div className="flex gap-2">
+          <Input name="tevredenheidJaarlijksDag" type="number" min={1} max={31} className="w-20" defaultValue={Number(settings.tevredenheidJaarlijksDatum.slice(3, 5))} aria-label="Dag" />
+          <select
+            name="tevredenheidJaarlijksMaand"
+            defaultValue={String(Number(settings.tevredenheidJaarlijksDatum.slice(0, 2)))}
+            className="h-9 rounded-md border bg-background px-2 text-sm"
+            aria-label="Maand"
+          >
+            {MAANDEN.map((m, i) => (
+              <option key={m} value={String(i + 1)}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
       </F>
       <F label="Gemiste rondes nog inhalen tot (dagen)">
         <Input name="tevredenheidInhaalDagen" type="number" min={0} max={365} defaultValue={settings.tevredenheidInhaalDagen} />

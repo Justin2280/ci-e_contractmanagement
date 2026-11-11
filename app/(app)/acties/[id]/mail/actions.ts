@@ -22,7 +22,7 @@ import { dagdeel, effectieveStijl } from "@/lib/llm/default-stijl";
 import { ververseIndexatieAanvraag } from "@/lib/rules/run";
 import { enqueteNaVersturen, maakEnqueteConcept } from "@/lib/tevredenheid/service";
 import { metHandtekening } from "@/lib/llm/default-stijl";
-import { pasAanhefAan } from "@/lib/tevredenheid/mail";
+import { pasAanhefAan, prefillUitleg } from "@/lib/tevredenheid/mail";
 import { verzendingVastleggen } from "@/lib/acties/verzending";
 import { sharedMailbox } from "@/lib/graph/client";
 
@@ -71,11 +71,9 @@ export async function generateConcept(_prev: ActionState, formData: FormData): P
       });
       await db.update(acties).set({ status: "conceptmail_klaar" }).where(and(eq(acties.id, actieId), eq(acties.status, "open")));
       revalidate(actieId);
-      const waarschuwingen = [
-        concept.aan ? null : "geen ontvanger bekend: vul het e-mailadres van de projectleider in",
-        concept.prefillAan ? null : "in Forms staat ‘vooraf ingevulde antwoorden’ uit, dus medewerker/project zijn niet vooraf ingevuld",
-      ].filter(Boolean);
-      return { ok: true, message: `Concept klaargezet${waarschuwingen.length ? ` (${waarschuwingen.join("; ")})` : ""}` };
+      const soort = soortActie.soort === "tevredenheid_jaarlijks" ? "jaarlijks" : "medewerker";
+      const zonderOntvanger = concept.aan ? "" : " Er is nog geen ontvanger bekend: vul het e-mailadres van de projectleider in.";
+      return { ok: true, message: `Concept klaargezet.${zonderOntvanger} ${prefillUitleg(soort, concept.prefillAan)}` };
     }
     // Een indexatieverzoek noemt de medewerkers uit de omschrijving van de actie. Die wordt dagelijks ververst, maar kan
     // tot de volgende run verouderd zijn (bv. net na een deploy): ververs hem eerst, zodat er niemand in staat die niet meer werkt.

@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { stijlVoorbeelden, stijlSoort, users, userRole } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth/current-user";
 import { saveSettings, SettingsSchema } from "@/lib/settings";
+import { maandDagUitInvoer } from "@/lib/settings-schema";
 import { ensureInboxSubscription } from "@/lib/graph/subscriptions";
 import { listSentItems } from "@/lib/graph/mail";
 import { graphConfigured } from "@/lib/graph/client";
@@ -42,11 +43,14 @@ export async function updateRegels(_prev: ActionState, formData: FormData): Prom
 export async function updateTevredenheid(_prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireUser();
   const raw = Object.fromEntries(formData.entries());
+  // Dag en maand als twee velden; opgeslagen als "MM-DD".
+  const datum = maandDagUitInvoer(String(raw.tevredenheidJaarlijksDag ?? ""), String(raw.tevredenheidJaarlijksMaand ?? ""));
+  if (!datum.ok) return { ok: false, message: datum.fout };
   const parsed = SettingsSchema.partial().safeParse({
     tevredenheidActief: raw.tevredenheidActief === "on",
     tevredenheidFormMedewerker: String(raw.tevredenheidFormMedewerker ?? "").trim(),
     tevredenheidFormJaarlijks: String(raw.tevredenheidFormJaarlijks ?? "").trim(),
-    tevredenheidJaarlijksDatum: String(raw.tevredenheidJaarlijksDatum ?? "01-15").trim(),
+    tevredenheidJaarlijksDatum: datum.waarde,
     tevredenheidInhaalDagen: Number(raw.tevredenheidInhaalDagen),
     tevredenheidMedewerkerVragen: raw.tevredenheidMedewerkerVragen === "on",
   });

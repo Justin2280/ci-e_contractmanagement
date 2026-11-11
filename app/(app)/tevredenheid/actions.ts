@@ -24,10 +24,16 @@ export async function uploadExcel(_prev: ActionState, formData: FormData): Promi
     const r = await importeerExcel(Buffer.from(await file.arrayBuffer()), await getSettings());
     await db.insert(auditLog).values({ userId: user.id, actie: "tevredenheid.excel_import", entiteit: "enquete_reacties", details: r });
     rev();
-    return {
-      ok: true,
-      message: `${r.soort === "medewerker" ? "Medewerkerformulier" : "Jaarlijks formulier"}: ${r.totaal} reactie(s) gelezen, ${r.nieuw} nieuw, ${r.gekoppeld} aan een uitnodiging gekoppeld`,
-    };
+    const delen = [
+      `${r.totaal} reactie(s) gelezen`,
+      `${r.nieuw} nieuw`,
+      r.totaal - r.nieuw ? `${r.totaal - r.nieuw} al eerder ingelezen` : null,
+      `${r.gekoppeld} aan een uitnodiging gekoppeld`,
+      r.nietGekoppeld
+        ? `${r.nietGekoppeld} niet aan een ${r.soort === "medewerker" ? "medewerker of klant" : "klant"} te koppelen (tellen niet mee in de overzichten; koppel ze via de reactie)`
+        : null,
+    ].filter(Boolean);
+    return { ok: true, message: `${r.soort === "medewerker" ? "Medewerkerformulier" : "Jaarlijks formulier"}: ${delen.join(", ")}` };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }

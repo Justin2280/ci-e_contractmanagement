@@ -777,3 +777,131 @@ describe("blok 4: toestanden en opvolging", () => {
     expect(mailMod.pasAanhefAan("Goedemorgen Erik,\nx", "Erik Smit", "S. de Vries")).toBe("Beste,\nx");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Blok 5: invoer en klein
+// ---------------------------------------------------------------------------
+
+describe("blok 5: invoer en klein", () => {
+  const XLSX = () => import("xlsx");
+  /** Excel-export zoals Forms hem maakt: ID, begin- en eindtijd, e-mail, naam en dan één kolom per vraag. */
+  async function excel(def: typeof M, rijen: Array<{ id: unknown; tijd: unknown; waarden: Record<string, unknown> }>) {
+    const X = await XLSX();
+    const kop = ["ID", "Begintijd", "Tijd van voltooien", "E-mail", "Naam", ...def.vragen.map((v) => v.titel)];
+    const data = rijen.map((r) => [r.id, r.tijd, r.tijd, "anonymous", "", ...def.vragen.map((v) => r.waarden[v.id] ?? null)]);
+    const wb = X.utils.book_new();
+    X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet([kop, ...data]), "Blad1");
+    return X.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
+  }
+
+  it("B-004: de jaarlijkse datum wordt echt gecontroleerd; 29 februari wordt 28 februari en de planning gooit nooit", async () => {
+    const s = await import("@/lib/settings-schema");
+    expect(s.maandDagUitInvoer("15", "1")).toEqual({ ok: true, waarde: "01-15" });
+    expect(s.maandDagUitInvoer("29", "2")).toEqual({ ok: true, waarde: "02-28" });
+    const fout = s.maandDagUitInvoer("31", "4");
+    expect(fout.ok).toBe(false);
+    expect(!fout.ok && fout.fout).toMatch(/april heeft geen 31 dagen/i);
+    expect(s.maandDagUitInvoer("", "1").ok).toBe(false);
+    expect(s.maandDagUitInvoer("40", "13").ok).toBe(false);
+    expect(s.SettingsSchema.parse({ tevredenheidJaarlijksDatum: "02-29" }).tevredenheidJaarlijksDatum).toBe("02-28");
+    expect(s.SettingsSchema.parse({ tevredenheidJaarlijksDatum: "13-40" }).tevredenheidJaarlijksDatum).toBe("01-15");
+
+    const { planEnquetes } = await import("@/lib/tevredenheid/planning");
+    const inzet = { id: "i1", medewerkerId: "m1", medewerkerNaam: "Anna", klantId: "k1", klantNaam: "Alfa", projectNaam: null, status: "actief", startdatum: "2026-02-01", einddatum: null, einddatumType: "einde_opdracht", actiehouderUserId: null };
+    const v = planEnquetes([inzet], { today: "2027-02-25", jaarlijksDatum: "02-29" });
+    expect(v.find((x) => x.soort === "jaarlijks")?.ronde).toBe("2027-02-28");
+    expect(v.some((x) => x.soort === "medewerker")).toBe(true);
+    expect(() => planEnquetes([inzet], { today: "2027-01-10", jaarlijksDatum: "13-40" })).not.toThrow();
+    expect(planEnquetes([inzet], { today: "2027-01-10", jaarlijksDatum: "13-40" }).find((x) => x.soort === "jaarlijks")?.ronde).toBe("2027-01-15");
+  });
+
+  it("B-016: aanbeveling alleen 0–10 en sterren alleen 1–5; daarbuiten leeg, en de Excel-import gaat door", async () => {
+    const r = reacties.bouwReactie(M, { formId: M.id, externId: "x", ingediendOp: null, waarden: { [vraag("Begrijpt")]: "7", [vraag("Is de analyse")]: "4", [vraag("Komt de medewerker")]: 120, [vraag("Aanbeveling")]: "11" } });
+    expect(r.gemiddelde).toBe(4);
+    expect(r.nps).toBeNull();
+    expect(r.antwoorden.find((a) => a.vraag.startsWith("Begrijpt"))?.antwoord).toBeNull();
+    expect(reacties.bouwReactie(M, { formId: M.id, externId: "y", ingediendOp: null, waarden: { [vraag("Aanbeveling")]: "-1" } }).nps).toBeNull();
+    expect(reacties.bouwReactie(M, { formId: M.id, externId: "z", ingediendOp: null, waarden: { [vraag("Aanbeveling")]: "0" } }).nps).toBe(0);
+
+    const buf = await excel(M, [
+      { id: 1, tijd: "11/20/2026 10:15:00 AM", waarden: { [vraag("Uw naam")]: "A", [vraag("Begrijpt")]: 150, [vraag("Is de analyse")]: 150, [vraag("Komt de medewerker")]: 150, [vraag("Aanbeveling")]: 99 } },
+      { id: 2, tijd: "11/20/2026 11:15:00 AM", waarden: { [vraag("Uw naam")]: "B", [vraag("Begrijpt")]: 4 } },
+    ]);
+    const uit = await service.importeerExcel(buf, settings, db);
+    expect(uit.nieuw).toBe(2);
+  });
+
+  it("B-030: de JSON in de flow-mail wordt gevonden ondanks accolades in de handtekening, tekst ervoor en harde regelafbrekingen", () => {
+    const json = { responseId: 12, [vraag("Uw naam")]: "Sanne", [vraag("Wat ging goed")]: "Snel {ingewerkt}", [vraag("Begrijpt")]: "5" };
+    const metHandtekening = `Beste {naam},\n${JSON.stringify(json)}\n\nMet vriendelijke groet,\n{Ingenieurs}`;
+    expect(reacties.parseFlowMail("Forms-reactie 12", metHandtekening, [M, J])?.ruw.waarden[vraag("Uw naam")]).toBe("Sanne");
+    const afgebroken = JSON.stringify(json).replace("Snel {ingewerkt}", "Snel\r\n{ingewerkt}");
+    expect(reacties.parseFlowMail("Forms-reactie 12", afgebroken, [M, J])?.ruw.waarden[vraag("Wat ging goed")]).toBe("Snel\n{ingewerkt}");
+  });
+
+  it("B-020: antwoord-ID uit het onderwerp zonder haakjes/hekje; terugval-ID onafhankelijk van de sleutelvolgorde", () => {
+    const zonderId = { submitDate: "2026-11-20T10:15:00Z", [vraag("Uw naam")]: "Sanne", [vraag("Begrijpt")]: "5" };
+    expect(reacties.parseFlowMail("Forms-reactie (12)", JSON.stringify(zonderId), [M, J])?.ruw.externId).toBe("12");
+    expect(reacties.parseFlowMail("Forms-reactie #12", JSON.stringify(zonderId), [M, J])?.ruw.externId).toBe("12");
+    const a = reacties.parseFlowMail("Forms-reactie", JSON.stringify(zonderId), [M, J])!.ruw.externId;
+    const omgekeerd = Object.fromEntries(Object.entries(zonderId).reverse());
+    const b = reacties.parseFlowMail("Forms-reactie", JSON.stringify(omgekeerd, null, 2), [M, J])!.ruw.externId;
+    expect(a).toMatch(/^sha-/);
+    expect(b).toBe(a);
+  });
+
+  it("B-020: dezelfde reactie via Excel en via de flow wordt als dubbel herkend", async () => {
+    const buf = await excel(M, [{ id: 7, tijd: "20-11-2026 10:15:20", waarden: { [vraag("Uw naam")]: "Nancy Hage", [vraag("Begrijpt")]: 4 } }]);
+    expect((await service.importeerExcel(buf, settings, db)).nieuw).toBe(1);
+    const flow = reacties.parseFlowMail("Forms-reactie", JSON.stringify({ submitDate: "2026-11-20T09:15:45Z", [vraag("Uw naam")]: "Nancy Hage", [vraag("Begrijpt")]: "4" }), [M, J])!;
+    const uit = await service.verwerkReactie(reacties.bouwReactie(flow.def, flow.ruw), "medewerker", "flow", { database: db });
+    expect(uit.dubbel).toBe(true);
+    expect(await db.query.enqueteReacties.findMany()).toHaveLength(1);
+  });
+
+  it("B-037/B-021: Excel-tijden als tekst (VS en NL) en als serieel getal; zonder zone in Nederlandse tijd", () => {
+    expect(reacties.leesTijd("11/20/2026 10:15:00 AM")?.toISOString()).toBe("2026-11-20T09:15:00.000Z");
+    expect(reacties.leesTijd("11/20/2026 1:05:00 PM")?.toISOString()).toBe("2026-11-20T12:05:00.000Z");
+    expect(reacties.leesTijd("20-11-2026 10:15")?.toISOString()).toBe("2026-11-20T09:15:00.000Z");
+    expect(reacties.leesTijd("1-7-2026 10:00:00")?.toISOString()).toBe("2026-07-01T08:00:00.000Z");
+    const serieel = (Date.UTC(2026, 10, 20) - Date.UTC(1899, 11, 30)) / 86_400_000 + (10 * 60 + 15) / 1440;
+    expect(reacties.leesTijd(serieel)?.toISOString()).toBe("2026-11-20T09:15:00.000Z");
+    expect(reacties.leesTijd("2026-11-20T10:15:00Z")?.toISOString()).toBe("2026-11-20T10:15:00.000Z");
+    expect(reacties.leesTijd("2026-11-20 10:15")?.toISOString()).toBe("2026-11-20T09:15:00.000Z");
+    expect(reacties.leesTijd("geen datum")).toBeNull();
+  });
+
+  it("B-035: begroeting met de voornaam uit 'Achternaam, Voornaam' en 's avonds Goedenavond", async () => {
+    const { voornaam } = await import("@/lib/tevredenheid/planning");
+    expect(voornaam("Hage, Nancy")).toBe("Nancy");
+    const m = mailMod.enqueteMail({ soort: "jaarlijks", ontvangerNaam: "Hage, Nancy", jaar: 2027, link: "x", dagdeel: "avond" });
+    expect(m.body.split("\n")[0]).toBe("Goedenavond Nancy,");
+  });
+
+  it("B-090: de uitleg over vooraf invullen klopt met de instelling in Forms", () => {
+    expect(mailMod.prefillUitleg("medewerker", false)).toBe(
+      "De link opent het formulier leeg: de klant typt zelf de naam van de medewerker en het project. Zet in Forms 'vooraf ingevulde antwoorden' aan om dat te voorkomen (zie Klanttevredenheid).",
+    );
+    expect(mailMod.prefillUitleg("medewerker", true)).toMatch(/vult .*medewerker.* in/);
+    expect(mailMod.prefillUitleg("jaarlijks", true)).not.toContain("medewerker");
+  });
+
+  it("B-094: de import meldt wat niet te koppelen was, en de overzichten tellen alleen herkende medewerkers/klanten", async () => {
+    const k = await klant("Van Hattum en Blankevoort", [], ["VHB"]);
+    const boris = await medewerker("Boris Prins");
+    await inzet(boris.id, k.id, { start: "2025-01-01" });
+    const buf = await excel(M, [
+      { id: 1, tijd: "3/1/2025 10:00:00 AM", waarden: { [vraag("Uw naam")]: "Erik", [vraag("Uw organisatie")]: "VHB", [vraag("Medewerker die u beoordeelt")]: "Boris Prins", [vraag("Begrijpt")]: 4 } },
+      { id: 2, tijd: "3/1/2025 11:00:00 AM", waarden: { [vraag("Uw naam")]: "X", [vraag("Uw organisatie")]: "Onbekende Bouw BV", [vraag("Medewerker die u beoordeelt")]: "Onbekende Medewerker", [vraag("Begrijpt")]: 2 } },
+    ]);
+    const uit = await service.importeerExcel(buf, settings, db);
+    expect(uit).toMatchObject({ totaal: 2, nieuw: 2, nietGekoppeld: 1 });
+    const { reacties: rijen } = await service.enqueteOverzicht(db);
+    const perMedewerker = service.samenvattingMetNietHerkend(rijen, (r) => r.medewerker?.naam ?? null);
+    expect(perMedewerker.rijen.map((r) => r.naam)).toEqual(["Boris Prins"]);
+    expect(perMedewerker.nietHerkend).toBe(1);
+    const perKlant = service.samenvattingMetNietHerkend(rijen, (r) => r.klant?.naam ?? null);
+    expect(perKlant.rijen.map((r) => r.naam)).toEqual(["Van Hattum en Blankevoort"]);
+    expect(perKlant.nietHerkend).toBe(1);
+  });
+});

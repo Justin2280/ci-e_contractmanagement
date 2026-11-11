@@ -13,7 +13,15 @@ export type Dagdeel = "ochtend" | "middag" | "avond";
 function begroeting(naam: string | null, dagdeel: Dagdeel): string {
   const vn = voornaam(naam);
   if (!vn) return "Beste,";
-  return `${dagdeel === "ochtend" ? "Goedemorgen" : "Goedemiddag"} ${vn},`;
+  return `${dagdeel === "ochtend" ? "Goedemorgen" : dagdeel === "avond" ? "Goedenavond" : "Goedemiddag"} ${vn},`;
+}
+
+/** Uitleg bij de formulierlink in gewone taal: vult de link de namen in, of opent hij het formulier leeg? */
+export function prefillUitleg(soort: "medewerker" | "jaarlijks", prefillAan: boolean): string {
+  const wat = soort === "medewerker" ? "de naam van de medewerker en het project" : "de naam van de organisatie";
+  return prefillAan
+    ? `De link vult ${soort === "medewerker" ? "de organisatie, de medewerker en het project" : "de organisatie"} alvast in.`
+    : `De link opent het formulier leeg: de klant typt zelf ${wat}. Zet in Forms 'vooraf ingevulde antwoorden' aan om dat te voorkomen (zie Klanttevredenheid).`;
 }
 
 /**
