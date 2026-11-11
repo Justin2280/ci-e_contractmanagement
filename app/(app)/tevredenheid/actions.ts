@@ -19,7 +19,8 @@ export async function uploadExcel(_prev: ActionState, formData: FormData): Promi
   const user = await requireUser();
   const file = formData.get("bestand");
   if (!(file instanceof File) || file.size === 0) return { ok: false, message: "Kies een Excel-bestand" };
-  if (file.size > 10 * 1024 * 1024) return { ok: false, message: "Bestand is te groot (max. 10 MB)" };
+  // Zelfde grens als `serverActions.bodySizeLimit` in next.config.ts; daarboven strandt het verzoek al bij Next.
+  if (file.size > 4 * 1024 * 1024) return { ok: false, message: "Het bestand is te groot (max. 4 MB). Exporteer alleen de antwoorden die je nodig hebt, of splits het bestand." };
   try {
     const r = await importeerExcel(Buffer.from(await file.arrayBuffer()), await getSettings());
     await db.insert(auditLog).values({ userId: user.id, actie: "tevredenheid.excel_import", entiteit: "enquete_reacties", details: r });
