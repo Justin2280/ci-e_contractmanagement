@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { emailsIn } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth/current-user";
+import { gebruikersFout } from "@/lib/foutmelding";
 import { syncInbox } from "@/lib/intake/sync";
 import { processEmail } from "@/lib/intake/process";
 import { ingestAttachments } from "@/lib/intake/ingest";
@@ -22,7 +23,7 @@ export async function syncNow(): Promise<ActionState> {
     revalidatePath("/inbox");
     return { ok: true, message: `${r.nieuw} nieuwe mail(s) opgehaald${r.dubbel ? `, ${r.dubbel} dubbele gemarkeerd` : ""}` };
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
   }
 }
 
@@ -45,7 +46,7 @@ export async function reprocessEmail(_prev: ActionState, formData: FormData): Pr
     revalidatePath("/inbox");
     return { ok: true, message: "Opnieuw verwerkt" };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = gebruikersFout(err, "Opnieuw verwerken mislukt");
     await db.update(emailsIn).set({ verwerkstatus: "fout", fout: message }).where(eq(emailsIn.id, id));
     revalidatePath(`/inbox/${id}`);
     return { ok: false, message };
@@ -72,7 +73,7 @@ export async function approveExtractionAction(payload: ApprovePayload): Promise<
     revalidatePath("/");
     return { ok: true, message: "Goedgekeurd en verwerkt", contractId: result.contractId };
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
   }
 }
 
@@ -88,7 +89,7 @@ export async function applyPlanningAction(payload: ApplyPlanningPayload): Promis
     const extra = r.contractActies.length ? `; ${r.contractActies.length} actie(s) om een contractverlenging op te vragen` : "";
     return { ok: true, message: `${r.bijgewerkt.length} inzet(ten) bijgewerkt, ${r.overgeslagen.length} overgeslagen${extra}` };
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
   }
 }
 
@@ -106,7 +107,7 @@ export async function applyIndexatieAction(payload: ApplyIndexatiePayload): Prom
       message: `${r.bijgewerkt.length} tarief(ven) bijgewerkt${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen` : ""}${r.correctieActies.length ? `; correctie-actie voor de facturatie aangemaakt` : ""}`,
     };
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
   }
 }
 
@@ -125,6 +126,6 @@ export async function applyInzetafspraakAction(payload: ApplyInzetafspraakPayloa
       message: `${r.inzetIds.length} inzet(ten) vastgelegd met status "contract afwachten"${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen` : ""}; ${r.actieIds.length} actie(s) om de overeenkomst op te vragen`,
     };
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
   }
 }

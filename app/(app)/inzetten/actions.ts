@@ -8,6 +8,7 @@ import { auditLog, inzetten, inzetStatus, einddatumType, projecten, tarieven } f
 import { and } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/current-user";
+import { gebruikersFout } from "@/lib/foutmelding";
 import { besluitEindeInzet, EindeBesluitSchema } from "@/lib/inzetten/einde";
 import { verwijderInzet } from "@/lib/inzetten/verwijder";
 
@@ -154,7 +155,7 @@ export async function besluitEinde(_prev: ActionState, formData: FormData): Prom
   try {
     result = await besluitEindeInzet(parsed.data, user.id);
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    return { ok: false, message: gebruikersFout(err, "Inzet-actie mislukt") };
   }
   revalidatePath("/inzetten");
   revalidatePath(`/inzetten/${result.inzetId}`);
@@ -174,7 +175,7 @@ export async function deleteInzet(_prev: ActionState, formData: FormData): Promi
     const r = await verwijderInzet(id, user.id, db, { projectOpruimen: formData.get("projectOpruimen") === "on" });
     medewerkerId = r.medewerkerId;
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    return { ok: false, message: gebruikersFout(err, "Inzet-actie mislukt") };
   }
   revalidatePath("/inzetten");
   revalidatePath("/medewerkers");

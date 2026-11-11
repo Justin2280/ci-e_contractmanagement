@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { stijlVoorbeelden, stijlSoort, users, userRole } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth/current-user";
+import { gebruikersFout } from "@/lib/foutmelding";
 import { getSettings, saveSettings, SettingsSchema, type Settings } from "@/lib/settings";
 import { maandDagUitInvoer } from "@/lib/settings-schema";
 import { controleerAdressen, controleerFormsLink } from "@/lib/settings-validatie";
@@ -185,7 +186,7 @@ export async function fetchSentCandidates(): Promise<{ ok: boolean; message?: st
       }));
     return { ok: true, items };
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err), items: [] };
+    return { ok: false, message: gebruikersFout(err, "Verzonden mails ophalen mislukt"), items: [] };
   }
 }
 
@@ -258,7 +259,7 @@ export async function verstuurMaandoverzicht(): Promise<ActionState> {
     if (r.sent) await schrijfAudit({ userId: me.id, actie: "maandoverzicht.verstuurd", entiteit: "instellingen", details: { maand: r.maand, handmatig: true, ontvangers: r.reason } });
     return r.sent ? { ok: true, message: `Verstuurd ${r.reason}` } : { ok: false, message: r.reason };
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    return { ok: false, message: gebruikersFout(err, "Instellingen-actie mislukt") };
   }
 }
 
@@ -271,6 +272,6 @@ export async function renewSubscription(): Promise<ActionState> {
     rev();
     return { ok: true, message: `Subscription ${r.action}, geldig tot ${r.expiration.toISOString()}` };
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    return { ok: false, message: gebruikersFout(err, "Instellingen-actie mislukt") };
   }
 }

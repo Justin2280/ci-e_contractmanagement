@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
+import { isUniekeIndexFout } from "@/lib/foutmelding";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { contactpersonen, klanten, klantSoort } from "@/lib/db/schema";
@@ -41,10 +42,19 @@ export async function updateKlant(_prev: ActionState, formData: FormData): Promi
   const parsed = KlantSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) return { ok: false, message: parsed.error.issues.map((i) => i.message).join("; ") };
   const d = parsed.data;
-  await db
-    .update(klanten)
-    .set({ ...d, naamGenormaliseerd: normalizeCompanyName(d.naam) })
-    .where(eq(klanten.id, d.id));
+  const norm = normalizeCompanyName(d.naam);
+  const bestaand = await db.query.klanten.findFirst({ where: and(eq(klanten.naamGenormaliseerd, norm), ne(klanten.id, d.id)) });
+  if (bestaand) return { ok: false, message: "Er bestaat al een klant met deze naam" };
+  try {
+    await db
+      .update(klanten)
+      .set({ ...d, naamGenormaliseerd: norm })
+      .where(eq(klanten.id, d.id));
+  } catch (err) {
+    // Tegelijk door iemand anders aangemaakt: de unieke index vangt het alsnog af.
+    if (isUniekeIndexFout(err)) return { ok: false, message: "Er bestaat al een klant met deze naam" };
+    throw err;
+  }
   revalidatePath(`/klanten/${d.id}`);
   revalidatePath("/klanten");
   return { ok: true, message: "Opgeslagen" };

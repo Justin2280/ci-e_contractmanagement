@@ -1,6 +1,6 @@
 import NextAuth, { type DefaultSession } from "next-auth";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
-import { emailToegestaan } from "@/lib/auth/allowlist";
+import { emailToegestaan, tenantToegestaan } from "@/lib/auth/allowlist";
 
 declare module "next-auth" {
   interface Session {
@@ -24,9 +24,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   pages: { signIn: "/login", error: "/login" },
   callbacks: {
     async signIn({ profile }) {
-      const tenant = process.env.AZURE_TENANT_ID;
       const tid = (profile as { tid?: string } | undefined)?.tid;
-      if (tenant && tid && tid !== tenant) return false;
+      if (!tenantToegestaan(tid)) return false;
 
       const email = (
         (profile?.email as string | undefined) ??

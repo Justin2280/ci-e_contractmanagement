@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth, signIn } from "@/auth";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { veiligPad } from "@/lib/veilig-pad";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -8,7 +9,8 @@ export const metadata = { title: "Inloggen" };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const params = await searchParams;
-  const callbackUrl = typeof params.callbackUrl === "string" ? params.callbackUrl : "/";
+  // Alleen een pad binnen de app: geen open redirect naar een ander domein.
+  const callbackUrl = veiligPad(typeof params.callbackUrl === "string" ? params.callbackUrl : undefined);
   const error = typeof params.error === "string" ? params.error : undefined;
 
   // Alleen doorsturen als de gebruiker ook echt toegang heeft; met een geldige sessie maar
