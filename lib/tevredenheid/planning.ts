@@ -1,6 +1,6 @@
 import { addDays, addMonths, parseISO } from "date-fns";
 import { fmtDateShort, toIsoDate } from "@/lib/format";
-import { normalizePersonName, personMatchKey } from "@/lib/normalize";
+import { normalizeText, personMatchKey } from "@/lib/normalize";
 
 /**
  * Pure planning van klanttevredenheidsformulieren (geen I/O):
@@ -146,8 +146,31 @@ export interface Ontvanger {
 }
 
 /** Rollen die niet over het werk van de medewerker gaan (administratie, inkoop, finance, ...). */
-const NIET_INHOUDELIJK = /financ|administrat|factu|crediteur|boekhoud|controller|inkoop|procurement|contract ?manag|hr\b|personeel|recruit|secretar|indexatie/i;
-const LEIDINGGEVEND = /project ?leider|projectmanager|project manager|manager|teamleider|team lead|hoofd|leidinggevende|coördinator|coordinator|uitvoerder|lead engineer|disciplineleider|ontwerpleider|engineeringmanager|bouwmanager/i;
+const NIET_INHOUDELIJK = /financ|administrat|factu|crediteur|boekhoud|controller|inkoop|inkoper|procurement|contract ?manag|hr\b|\bhrm?\b|personeel|recruit|secretar|indexatie|office|facilit/i;
+/**
+ * Rollen die op leidinggeven of projectleiding wijzen. Een kaal "manager" telt niet (Office manager, Facility
+ * manager, HR-manager), alleen samen met project, engineering, bouw e.d.
+ */
+const LEIDINGGEVEND =
+  /project ?leid(er|ster)|project ?manager|project ?directeur|directeur|bedrijfsleider|vestigingsleider|teamleider|team ?lead|hoofd|leidinggevende|co[öo]rdinator|uitvoerder|lead engineer|disciplineleider|ontwerpleider|ontwerpmanager|engineering ?manager|bouw ?manager|manager (projecten|engineering|uitvoering|techniek|bouw)/i;
+
+/** Wijst deze rol op de projectleider of een leidinggevende (en niet op administratie, inkoop, HR, ...)? */
+export function isLeidinggevendeRol(rol: string | null | undefined): boolean {
+  return Boolean(rol && LEIDINGGEVEND.test(rol) && !NIET_INHOUDELIJK.test(rol));
+}
+
+/**
+ * Volledige naam voor een exacte vergelijking: kleine letters, zonder accenten, titels en haakjes; "Hage, Nancy" wordt
+ * "nancy hage"; koppeltekens als spatie. Geen initialen-truc: "Jan de Vries" ≠ "Johan de Vries" ≠ "J. de Vries".
+ */
+export function volledigeNaam(naam: string | null | undefined): string {
+  let s = normalizeText(naam)
+    .replace(/^(dhr\.?|mevr\.?|mw\.?|mr\.?|de heer|mevrouw|ing\.?|ir\.?|drs\.?)\s+/, "")
+    .replace(/\(.*?\)/g, " ");
+  const komma = s.match(/^([^,]+),\s*(.+)$/);
+  if (komma) s = `${komma[2]} ${komma[1]}`;
+  return s.replace(/[-‐‑]/g, " ").replace(/[^a-z. ]/g, " ").replace(/\s+/g, " ").trim();
+}
 
 export function kiesOntvangerMedewerker(input: {
   enqueteContact: PlanContact | null;
@@ -159,14 +182,18 @@ export function kiesOntvangerMedewerker(input: {
   const eigen = metMail(input.enqueteContact);
   if (eigen) return { contactpersoonId: eigen.id, naam: eigen.naam, email: eigen.email!, bron: "projectleider van deze inzet" };
   if (input.leidinggevende) {
+    // Eerst de volledige naam; anders achternaam + initiaal, maar alleen bij precies één inhoudelijk contact.
+    const volledig = volledigeNaam(input.leidinggevende);
+    const exact = input.klantContacten.filter((c) => c.email && volledigeNaam(c.naam) === volledig);
     const sleutel = personMatchKey(input.leidinggevende);
-    const volledig = normalizePersonName(input.leidinggevende);
-    const hit = input.klantContacten.find((c) => c.email && (normalizePersonName(c.naam) === volledig || personMatchKey(c.naam) === sleutel));
+    const ongeveer = input.klantContacten.filter((c) => c.email && personMatchKey(c.naam) === sleutel && !NIET_INHOUDELIJK.test(c.rol ?? ""));
+    const hit = exact.length === 1 ? exact[0] : exact.length === 0 && ongeveer.length === 1 ? ongeveer[0] : null;
     if (hit) return { contactpersoonId: hit.id, naam: hit.naam, email: hit.email!, bron: "leidinggevende op de inzet" };
   }
+  // Het contact van de inzet is vaak het contract- of factuurcontact: alleen met een leidinggevende rol.
   const inzet = metMail(input.inzetContact);
-  if (inzet && !NIET_INHOUDELIJK.test(inzet.rol ?? "")) return { contactpersoonId: inzet.id, naam: inzet.naam, email: inzet.email!, bron: "contactpersoon van de inzet" };
-  const leiders = input.klantContacten.filter((c) => c.email && LEIDINGGEVEND.test(c.rol ?? "") && !NIET_INHOUDELIJK.test(c.rol ?? ""));
+  if (inzet && isLeidinggevendeRol(inzet.rol)) return { contactpersoonId: inzet.id, naam: inzet.naam, email: inzet.email!, bron: "contactpersoon van de inzet" };
+  const leiders = input.klantContacten.filter((c) => c.email && isLeidinggevendeRol(c.rol));
   if (leiders.length === 1) return { contactpersoonId: leiders[0].id, naam: leiders[0].naam, email: leiders[0].email!, bron: "enige projectleider bij de klant" };
   return null;
 }

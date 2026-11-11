@@ -415,3 +415,121 @@ describe("blok 2: koppelen van reacties", () => {
     await expect(service.koppelReactie(uit.reactieId!, e.id, db)).rejects.toThrow();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Blok 3: wie is de juiste persoon
+// ---------------------------------------------------------------------------
+
+describe("blok 3: de juiste persoon", () => {
+  const planning = () => import("@/lib/tevredenheid/planning");
+  const contactMet = (email: string) => db.query.contactpersonen.findFirst({ where: eq(contactpersonen.email, email) });
+
+  it("B-007: e-mail gaat vóór naam; een onbekend adres wordt een nieuw contact, bestaande contacten blijven ongemoeid", async () => {
+    const k = await klant("Alfa Bouw", [
+      { naam: "Jan de Vries", email: "jan.devries@alfa.nl", rol: "Uitvoerder" },
+      { naam: "Kees de Boer", email: null, rol: null },
+      { naam: "Erik Smit", email: "erik@alfa.nl", rol: "Projectleider" },
+    ]);
+    // "mail Jan (jan.peters@alfa.nl)": niet Jan de Vries.
+    const jp = await service.vindOfMaakContact(k.id, { naam: "Jan", email: "jan.peters@alfa.nl", functie: null }, db);
+    expect(jp).toMatchObject({ naam: "Jan", email: "jan.peters@alfa.nl" });
+    // Andere voornaam, zelfde achternaam/initiaal: bestaand contact krijgt niet het adres of de rol van een ander.
+    const johan = await service.vindOfMaakContact(k.id, { naam: "Klaas de Boer", email: "klaas.deboer@alfa.nl", functie: "Projectleider" }, db);
+    expect(johan).toMatchObject({ naam: "Klaas de Boer", email: "klaas.deboer@alfa.nl" });
+    const kees = await db.query.contactpersonen.findFirst({ where: eq(contactpersonen.naam, "Kees de Boer") });
+    expect(kees).toMatchObject({ email: null, rol: null });
+    // Bekend contact met een nieuw adres: het nieuwe adres wordt gebruikt (nieuw contact), het oude blijft.
+    const nieuw = await service.vindOfMaakContact(k.id, { naam: "Erik Smit", email: "e.smit@alfa-nieuw.nl", functie: null }, db);
+    expect(nieuw?.email).toBe("e.smit@alfa-nieuw.nl");
+    expect((await contactMet("erik@alfa.nl"))?.naam).toBe("Erik Smit");
+    // Zonder e-mail alleen op de volledige naam.
+    expect((await service.vindOfMaakContact(k.id, { naam: "Jan", email: null, functie: null }, db))?.id).not.toBe((await contactMet("jan.devries@alfa.nl"))!.id);
+    expect((await service.vindOfMaakContact(k.id, { naam: "J. de Vries", email: null, functie: null }, db))?.email).toBeNull();
+    expect((await service.vindOfMaakContact(k.id, { naam: "jan de vries", email: null, functie: null }, db))?.email).toBe("jan.devries@alfa.nl");
+    expect((await service.vindOfMaakContact(k.id, { naam: "Vries, Jan de", email: null, functie: null }, db))?.email).toBe("jan.devries@alfa.nl");
+  });
+
+  it("B-007: leidinggevende op de inzet: eerst de volledige naam, niet de eerste met dezelfde achternaam+initiaal", async () => {
+    const { kiesOntvangerMedewerker } = await planning();
+    const johan = { id: "c1", naam: "Johan de Vries", email: "johan@alfa.nl", rol: "Inkoop" };
+    const jan = { id: "c2", naam: "Jan de Vries", email: "jan@alfa.nl", rol: null };
+    expect(kiesOntvangerMedewerker({ enqueteContact: null, inzetContact: null, leidinggevende: "Jan de Vries", klantContacten: [johan, jan] })?.contactpersoonId).toBe("c2");
+    // Alleen een treffer op achternaam+initiaal bij een inkoper: niet.
+    expect(kiesOntvangerMedewerker({ enqueteContact: null, inzetContact: null, leidinggevende: "J. de Vries", klantContacten: [johan] })).toBeNull();
+  });
+
+  it("B-012: een reactie zonder uitnodiging leert niets (geen contact, geen projectleider, geen vinkje)", async () => {
+    const k = await klant("Van Hattum en Blankevoort", [
+      { naam: "Sanne de Vries", email: "s.devries@vhb.nl", rol: "Projectleider" },
+      { naam: "Erik Smit", email: "e.smit@vhb.nl", rol: "Projectleider" },
+      { naam: "Nancy Hage", email: "n.hage@vhb.nl", enqueteJaarlijks: true },
+    ], ["VHB"]);
+    const sanne = k.contacten.find((c) => c.naam === "Sanne de Vries")!;
+    const boris = await medewerker("Boris Prins");
+    const i = await inzet(boris.id, k.id, { project: "A10" });
+    await db.update(inzetten).set({ enqueteContactpersoonId: sanne.id }).where(eq(inzetten.id, i.id));
+    const aantal = (await db.query.contactpersonen.findMany()).length;
+    const mRuw = { formId: M.id, externId: "x1", ingediendOp: new Date("2025-03-01T10:00:00Z"), waarden: { [vraag("Uw naam")]: "Erik Smit", [vraag("Uw organisatie")]: "VHB", [vraag("Medewerker die u beoordeelt")]: "Boris Prins" } };
+    expect((await service.verwerkReactie(reacties.bouwReactie(M, mRuw), "medewerker", "excel", { database: db })).enqueteId).toBeNull();
+    const jRuw = { formId: J.id, externId: "x2", ingediendOp: new Date("2025-01-20T10:00:00Z"), waarden: { [vraag("Uw naam", J)]: "Erik Smit", [vraag("Uw bedrijf", J)]: "VHB" } };
+    const jRuw2 = { formId: J.id, externId: "x3", ingediendOp: new Date("2025-01-21T10:00:00Z"), waarden: { [vraag("Uw naam", J)]: "Piet Nieuw", [vraag("Uw bedrijf", J)]: "VHB" } };
+    await service.verwerkReactie(reacties.bouwReactie(J, jRuw), "jaarlijks", "excel", { database: db });
+    await service.verwerkReactie(reacties.bouwReactie(J, jRuw2), "jaarlijks", "excel", { database: db });
+    expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, i.id) }))!.enqueteContactpersoonId).toBe(sanne.id);
+    expect((await contactMet("n.hage@vhb.nl"))!.enqueteJaarlijks).toBe(true);
+    expect((await contactMet("e.smit@vhb.nl"))!.enqueteJaarlijks).toBe(false);
+    expect((await db.query.contactpersonen.findMany()).length).toBe(aantal);
+  });
+
+  it("B-019: 'Als concept in mijn Outlook' verzet de projectleider van de inzet niet; echt versturen wel", async () => {
+    const k = await klant("Alfa Bouw", [
+      { naam: "Anna Alfa", email: "anna@alfa.nl", rol: "Projectleider" },
+      { naam: "Bert Alfa", email: "bert@alfa.nl", rol: "Projectleider" },
+    ]);
+    const jan = await medewerker("Jan Smit");
+    const i = await inzet(jan.id, k.id, { project: "Brug" });
+    await db.update(inzetten).set({ enqueteContactpersoonId: k.contacten[0].id }).where(eq(inzetten.id, i.id));
+    const e = await uitnodiging({ klantId: k.id, inzetId: i.id, medewerkerId: jan.id, onderwerp: null, status: "klaar", actieStatus: "conceptmail_klaar", ontvangerNaam: "Anna Alfa", ontvangerEmail: "anna@alfa.nl" });
+    await service.enqueteNaVersturen(e.actie.id, { aan: ["bert@alfa.nl"], onderwerp: "Hoe bevalt Jan Smit? (Brug)", verstuurd: false }, db);
+    expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, i.id) }))!.enqueteContactpersoonId).toBe(k.contacten[0].id);
+    await service.enqueteNaVersturen(e.actie.id, { aan: ["bert@alfa.nl"], onderwerp: "Hoe bevalt Jan Smit? (Brug)", verstuurd: true }, db);
+    expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, i.id) }))!.enqueteContactpersoonId).toBe(k.contacten[1].id);
+  });
+
+  it("B-029: een inzetcontact zonder rol is geen automatische ontvanger", async () => {
+    const { kiesOntvangerMedewerker } = await planning();
+    const petra = { id: "c1", naam: "Petra Uren", email: "petra@alfa.nl", rol: null };
+    expect(kiesOntvangerMedewerker({ enqueteContact: null, inzetContact: petra, leidinggevende: null, klantContacten: [petra] })).toBeNull();
+    expect(kiesOntvangerMedewerker({ enqueteContact: null, inzetContact: { ...petra, rol: "Projectleider" }, leidinggevende: null, klantContacten: [] })?.contactpersoonId).toBe("c1");
+    // De enige projectleider bij de klant mag wel.
+    const pl = { id: "c2", naam: "Erik Smit", email: "erik@alfa.nl", rol: "Projectleider" };
+    expect(kiesOntvangerMedewerker({ enqueteContact: null, inzetContact: petra, leidinggevende: null, klantContacten: [petra, pl] })?.contactpersoonId).toBe("c2");
+  });
+
+  it("B-034: rolherkenning projectleider/leidinggevende", async () => {
+    const { isLeidinggevendeRol } = await planning();
+    for (const rol of ["Office manager", "Manager inkoop", "HR-manager", "Contractmanager", "Facility manager", "Inkoper", "", null]) expect(isLeidinggevendeRol(rol), String(rol)).toBe(false);
+    for (const rol of ["Directeur", "Projectdirecteur", "Projectleider", "Projectmanager", "Senior projectleider", "Uitvoerder", "Teamleider", "Bouwmanager", "Ontwerpleider"])
+      expect(isLeidinggevendeRol(rol), rol).toBe(true);
+  });
+
+  it("B-033: een handmatig ingevuld nieuw adres wordt bij echt versturen een contact en de projectleider", async () => {
+    const k = await klant("Alfa Bouw");
+    const jan = await medewerker("Jan Smit");
+    const i = await inzet(jan.id, k.id, { project: "Brug" });
+    const e = await uitnodiging({ klantId: k.id, inzetId: i.id, medewerkerId: jan.id, onderwerp: null, status: "klaar", actieStatus: "conceptmail_klaar" });
+    await service.enqueteNaVersturen(e.actie.id, { aan: ["karin.bos@alfa.nl"], onderwerp: "Hoe bevalt Jan Smit? (Brug)", verstuurd: false }, db);
+    expect(await contactMet("karin.bos@alfa.nl")).toBeUndefined();
+    await service.enqueteNaVersturen(e.actie.id, { aan: ["karin.bos@alfa.nl"], onderwerp: "Hoe bevalt Jan Smit? (Brug)", verstuurd: true }, db);
+    const karin = await contactMet("karin.bos@alfa.nl");
+    expect(karin).toMatchObject({ klantId: k.id, naam: "karin.bos" });
+    expect((await enquete(e.id))!.contactpersoonId).toBe(karin!.id);
+    expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, i.id) }))!.enqueteContactpersoonId).toBe(karin!.id);
+
+    // Is de naam bekend (ontvanger van de uitnodiging), dan die naam.
+    const k2 = await klant("Beta Bouw");
+    const e2 = await uitnodiging({ soort: "jaarlijks", klantId: k2.id, onderwerp: null, status: "klaar", actieStatus: "conceptmail_klaar", ontvangerNaam: "Bea Beta", ontvangerEmail: "bea@beta.nl" });
+    await service.enqueteNaVersturen(e2.actie.id, { aan: ["bea@beta.nl"], onderwerp: "Klanttevredenheid CI-Engineers 2027", verstuurd: true }, db);
+    expect(await contactMet("bea@beta.nl")).toMatchObject({ klantId: k2.id, naam: "Bea Beta", enqueteJaarlijks: true });
+  });
+});

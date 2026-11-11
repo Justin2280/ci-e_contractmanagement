@@ -7,7 +7,7 @@ import { toIsoDate, todayIso } from "@/lib/format";
 import { scoreKlant } from "@/lib/review/proposal";
 import { formIdUitUrl, haalFormDefinitie, prefillUrl, type FormDefinitie } from "./forms";
 import { STANDAARD_FORM_JAARLIJKS, STANDAARD_FORM_MEDEWERKER } from "./standaard-formulieren";
-import { kiesOntvangerJaarlijks, kiesOntvangerMedewerker, planEnquetes, type Ontvanger, type PlanContact } from "./planning";
+import { kiesOntvangerJaarlijks, kiesOntvangerMedewerker, planEnquetes, volledigeNaam, type Ontvanger, type PlanContact } from "./planning";
 import { enqueteMail, isAutomatischAntwoord, kaalOnderwerp, projectleiderVraagMail, projectleiderVraagOnderwerp, type Dagdeel } from "./mail";
 import { bouwReactie, isFlowMail, kiesEnquete, KLANT_DREMPEL, parseFlowMail, parseFormsExcel, zelfdePersoon, type Reactie } from "./reacties";
 import type { EnqueteAntwoord } from "@/lib/llm/enquete-antwoord";
@@ -76,7 +76,12 @@ async function alleDefinities(settings: Settings, database: Db) {
 // Contactpersonen
 // ---------------------------------------------------------------------------
 
-/** Zoekt een contactpersoon van de klant op e-mail of naam, of maakt hem aan; vult ontbrekend e-mailadres/rol aan. */
+/**
+ * Zoekt een contactpersoon van de klant, of maakt hem aan. Het e-mailadres gaat vóór de naam: een opgegeven adres dat
+ * bij geen contact hoort, wordt een nieuw contact (ook als de naam op een bestaand contact lijkt). Zonder e-mailadres
+ * telt alleen een gelijke volledige naam. Van een bestaand contact wordt hooguit een lege rol aangevuld; e-mail en
+ * rol van een ander worden nooit overgenomen.
+ */
 export async function vindOfMaakContact(
   klantId: string,
   persoon: { naam: string | null; email: string | null; functie: string | null },
@@ -86,10 +91,9 @@ export async function vindOfMaakContact(
   const email = persoon.email?.trim().toLowerCase() || null;
   if (!naam && !email) return null;
   const lijst = await database.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, klantId) });
-  const hit = (email && lijst.find((c) => c.email?.toLowerCase() === email)) || (naam && lijst.find((c) => zelfdePersoon(c.naam, naam))) || null;
+  const hit = email ? lijst.find((c) => c.email?.trim().toLowerCase() === email) : lijst.find((c) => volledigeNaam(c.naam) === volledigeNaam(naam));
   if (hit) {
     const patch: Partial<typeof contactpersonen.$inferInsert> = {};
-    if (email && !hit.email) patch.email = email;
     if (persoon.functie && !hit.rol) patch.rol = persoon.functie;
     if (Object.keys(patch).length) {
       const [u] = await database.update(contactpersonen).set(patch).where(eq(contactpersonen.id, hit.id)).returning();
@@ -316,15 +320,21 @@ export async function maakEnqueteConcept(
 /** Na het versturen (of klaarzetten in Outlook): onderwerp en ontvanger vastleggen zodat antwoorden herkend worden. */
 export async function enqueteNaVersturen(
   actieId: string,
-  mail: { aan: string[]; onderwerp: string; verstuurd: boolean },
+  mail: { aan: string[]; onderwerp: string; verstuurd: boolean; internDomein?: string | null },
   database: Db = defaultDb,
 ): Promise<void> {
   const e = await enqueteVanActie(actieId, database);
   if (!e) return;
-  const email = mail.aan[0]?.toLowerCase() ?? null;
+  const email = mail.aan[0]?.trim().toLowerCase() ?? null;
   const klantId = e.inzet?.klantId ?? e.klantId;
-  const contact =
-    email && klantId ? ((await database.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, klantId) })).find((c) => c.email?.toLowerCase() === email) ?? null) : null;
+  const klantContacten = klantId ? await database.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, klantId) }) : [];
+  let contact = email ? (klantContacten.find((c) => c.email?.trim().toLowerCase() === email) ?? null) : null;
+  // Echt verstuurd naar een nieuw adres: onthouden als contact van de klant (niet voor een eigen collega).
+  const intern = Boolean(mail.internDomein && domein(email) === mail.internDomein.trim().toLowerCase());
+  if (!contact && email && klantId && mail.verstuurd && !intern) {
+    const naam = email === e.ontvangerEmail?.trim().toLowerCase() ? e.ontvangerNaam : null;
+    contact = await vindOfMaakContact(klantId, { naam, email, functie: null }, database);
+  }
   const herinnering = e.status === "verstuurd";
   await database
     .update(enquetes)
@@ -339,9 +349,13 @@ export async function enqueteNaVersturen(
     .where(eq(enquetes.id, e.id));
   // Uitnodiging aan een doorverwezen persoon telt niet als herinnering.
   if (mail.verstuurd && e.status === "andere_persoon") await database.update(acties).set({ herinneringen: 0 }).where(eq(acties.id, actieId));
-  // De gekozen ontvanger wordt de projectleider van de inzet.
-  if (contact && e.soort === "medewerker" && e.inzetId) {
+  // De ontvanger wordt (pas bij echt versturen) de projectleider van de inzet, of bij het jaarlijkse formulier het
+  // vaste contact als de klant er nog geen heeft.
+  if (contact && mail.verstuurd && e.soort === "medewerker" && e.inzetId) {
     await database.update(inzetten).set({ enqueteContactpersoonId: contact.id }).where(eq(inzetten.id, e.inzetId));
+  }
+  if (contact && mail.verstuurd && e.soort === "jaarlijks" && !klantContacten.some((c) => c.enqueteJaarlijks)) {
+    await database.update(contactpersonen).set({ enqueteJaarlijks: true }).where(eq(contactpersonen.id, contact.id));
   }
 }
 
@@ -440,9 +454,10 @@ export async function verwerkReactie(
   const andereInvuller = enquete ? await markeerIngevuld(database, enquete, reactie) : false;
 
   // Leren wie de juiste persoon is: de invuller wordt (of blijft) contactpersoon; met e-mailadres ook de vaste ontvanger.
-  if (klantId && reactie.naam) {
-    const zelfde = enquete?.ontvangerNaam && zelfdePersoon(reactie.naam, enquete.ontvangerNaam);
-    const contact = await vindOfMaakContact(klantId, { naam: reactie.naam, email: zelfde ? enquete?.ontvangerEmail ?? null : null, functie: reactie.functie }, database);
+  // Alleen bij een gekoppelde uitnodiging: uit losse (oude) reacties wordt niets geleerd.
+  if (enquete && klantId && reactie.naam) {
+    const zelfde = enquete.ontvangerNaam && zelfdePersoon(reactie.naam, enquete.ontvangerNaam);
+    const contact = await vindOfMaakContact(klantId, { naam: reactie.naam, email: zelfde ? enquete.ontvangerEmail ?? null : null, functie: reactie.functie }, database);
     if (contact?.email) {
       if (soort === "medewerker" && inzetId) await database.update(inzetten).set({ enqueteContactpersoonId: contact.id }).where(eq(inzetten.id, inzetId));
       if (soort === "jaarlijks" && !contact.enqueteJaarlijks) {

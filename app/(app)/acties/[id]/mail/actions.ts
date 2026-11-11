@@ -37,6 +37,11 @@ function stijlSoort(soort: string): StijlSoort {
   return "algemeen";
 }
 
+/** Eigen maildomein (van de gedeelde mailbox); adressen daarin worden nooit klantcontact. */
+function internDomein(): string | null {
+  return process.env.GRAPH_SHARED_MAILBOX?.split("@")[1] ?? null;
+}
+
 function revalidate(actieId: string) {
   revalidatePath(`/acties/${actieId}/mail`);
   revalidatePath("/acties");
@@ -222,7 +227,7 @@ export async function saveConcept(_prev: ActionState, formData: FormData): Promi
   try {
     if (d.mode === "outlook") {
       const draft = await createDraft(mailbox, { to, cc: splitAddresses(d.cc), subject: d.onderwerp, bodyText: d.body, replyTo });
-      if (isTevredenheid) await enqueteNaVersturen(d.actieId, { aan: to, onderwerp: d.onderwerp, verstuurd: false });
+      if (isTevredenheid) await enqueteNaVersturen(d.actieId, { aan: to, onderwerp: d.onderwerp, verstuurd: false, internDomein: internDomein() });
       await db.update(emailsUit).set({ status: "in_outlook", outlookDraftId: draft.id, outlookMailbox: mailbox, definitieveBody: d.body }).where(eq(emailsUit.id, d.id));
       await db.insert(auditLog).values({ userId: user.id, actie: "mail.outlook_concept", entiteit: "email_uit", entiteitId: d.id, details: { mailbox } });
       revalidate(d.actieId);
@@ -243,7 +248,7 @@ export async function saveConcept(_prev: ActionState, formData: FormData): Promi
         herinneringen: isHerinnering ? (huidig?.herinneringen ?? 0) + 1 : (huidig?.herinneringen ?? 0),
       })
       .where(eq(acties.id, d.actieId));
-    if (isTevredenheid) await enqueteNaVersturen(d.actieId, { aan: to, onderwerp: d.onderwerp, verstuurd: true });
+    if (isTevredenheid) await enqueteNaVersturen(d.actieId, { aan: to, onderwerp: d.onderwerp, verstuurd: true, internDomein: internDomein() });
     await db.insert(auditLog).values({ userId: user.id, actie: "mail.verstuurd", entiteit: "email_uit", entiteitId: d.id, details: { to, mailbox } });
     revalidate(d.actieId);
     return { ok: true, message: `Verstuurd vanuit ${mailbox}` };
