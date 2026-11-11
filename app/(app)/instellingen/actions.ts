@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { stijlVoorbeelden, stijlSoort, users, userRole } from "@/lib/db/schema";
@@ -170,6 +170,19 @@ export async function updateUser(_prev: ActionState, formData: FormData): Promis
   const parsed = UserSchema.safeParse(Object.fromEntries(formData.entries()));
   if (!parsed.success) return { ok: false, message: parsed.error.issues.map((i) => i.message).join("; ") };
   const d = parsed.data;
+  const blijftActieveAdmin = d.role === "admin" && d.actief === "on";
+  if (!blijftActieveAdmin) {
+    const andereAdmins = await db.query.users.findFirst({ where: and(eq(users.role, "admin"), eq(users.actief, true), ne(users.id, d.id)) });
+    if (!andereAdmins) {
+      return {
+        ok: false,
+        message:
+          d.id === me.id
+            ? "Je bent de enige actieve beheerder: maak eerst iemand anders beheerder voordat je jezelf op inactief zet of je beheerrol afneemt"
+            : "Dit is de enige actieve beheerder: maak eerst iemand anders beheerder",
+      };
+    }
+  }
   await db
     .update(users)
     .set({ naam: d.naam, email: d.email.toLowerCase(), mailboxUpn: d.mailboxUpn?.toLowerCase() ?? d.email.toLowerCase(), role: d.role, actief: d.actief === "on" })

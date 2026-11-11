@@ -2,10 +2,15 @@ import { eq } from "drizzle-orm";
 import { auth } from "@/auth";
 import { db } from "@/lib/db";
 import { users, type User } from "@/lib/db/schema";
+import { emailToegestaan } from "./allowlist";
 
 /**
  * Returns the signed-in user, creating/updating the users row on first sight.
  * Supports AUTH_DEV_BYPASS_EMAIL for local development without Entra ID.
+ *
+ * Toegang wordt per verzoek getoetst, niet alleen bij het inloggen: wie in het beheerscherm
+ * op niet-actief staat of niet (meer) in `ALLOWED_EMAILS` voorkomt, is niet ingelogd, ook
+ * met een nog geldige sessiecookie.
  */
 export async function getCurrentUser(): Promise<User | null> {
   let email: string | undefined;
@@ -21,10 +26,12 @@ export async function getCurrentUser(): Promise<User | null> {
     email = session.user.email.toLowerCase();
     naam = session.user.name;
     oid = session.user.oid;
+    if (!emailToegestaan(email)) return null;
   }
 
   const existing = await db.query.users.findFirst({ where: eq(users.email, email) });
   if (existing) {
+    if (!existing.actief) return null;
     if (existing.naam !== naam || (oid && existing.entraOid !== oid)) {
       await db
         .update(users)

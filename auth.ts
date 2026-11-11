@@ -1,5 +1,6 @@
 import NextAuth, { type DefaultSession } from "next-auth";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
+import { emailToegestaan } from "@/lib/auth/allowlist";
 
 declare module "next-auth" {
   interface Session {
@@ -10,15 +11,6 @@ declare module "next-auth" {
       oid?: string;
     } & DefaultSession["user"];
   }
-}
-
-function allowedEmails(): Set<string> {
-  return new Set(
-    (process.env.ALLOWED_EMAILS ?? "")
-      .split(",")
-      .map((e) => e.trim().toLowerCase())
-      .filter(Boolean),
-  );
 }
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -41,9 +33,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         (profile as { preferred_username?: string } | undefined)?.preferred_username ??
         ""
       ).toLowerCase();
-      const allow = allowedEmails();
-      if (allow.size > 0 && !allow.has(email)) return false;
-      return true;
+      return emailToegestaan(email);
     },
     async jwt({ token, profile }) {
       if (profile) {
