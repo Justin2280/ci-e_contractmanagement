@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { bijlagen, emailsIn } from "@/lib/db/schema";
 import { getMessage, listAttachments, downloadAttachment } from "@/lib/graph/mail";
 import { storeFile } from "@/lib/storage/blob";
+import { mimeUitInhoud, PDF_MIME } from "@/lib/storage/bestandstype";
 import { flattenFiles, isEmlFile, isMsgFile, nestedText, parseMime, parseMsg, type NestedMessage } from "./nested-mail";
 
 const MAX_BODY_CHARS = 60_000;
@@ -80,9 +81,12 @@ export async function ingestAttachments(emailId: string, graphMessageId: string,
   const extraTekst: string[] = [];
   let ingesloten = 0;
 
-  const bewaar = async (attachmentId: string, naam: string, mime: string | null, buffer: Buffer, grootte?: number) => {
+  // Het type komt uit de inhoud (magic bytes), niet van de afzender: een `.pdf` met HTML erin
+  // wordt `application/octet-stream` en geen contract-PDF.
+  const bewaar = async (attachmentId: string, naam: string, buffer: Buffer, grootte?: number) => {
     if (bestaand.has(attachmentId)) return;
-    const stored = await storeFile(`contracten/${emailId}/${safeName(naam)}`, buffer, mime ?? undefined);
+    const mime = mimeUitInhoud(buffer, naam);
+    const stored = await storeFile(`contracten/${emailId}/${safeName(naam)}`, buffer, mime);
     await db.insert(bijlagen).values({
       emailInId: emailId,
       graphAttachmentId: attachmentId,
@@ -91,7 +95,7 @@ export async function ingestAttachments(emailId: string, graphMessageId: string,
       grootte: grootte ?? buffer.length,
       blobPathname: stored.pathname,
       blobUrl: stored.url,
-      isContract: /\.pdf$/i.test(naam),
+      isContract: mime === PDF_MIME,
     });
     bestaand.add(attachmentId);
     aantal++;
@@ -105,7 +109,7 @@ export async function ingestAttachments(emailId: string, graphMessageId: string,
       if (!isSupported(f.naam, f.mime ?? undefined)) continue;
       if (f.buffer.length > MAX_ATTACHMENT_BYTES) continue;
       const label = `${f.pad[f.pad.length - 1] ?? "ingesloten bericht"} › ${f.naam}`;
-      await bewaar(`${attachmentId}#${i}`, label, f.mime ?? (/\.pdf$/i.test(f.naam) ? "application/pdf" : null), f.buffer);
+      await bewaar(`${attachmentId}#${i}`, label, f.buffer);
     }
   };
 
@@ -136,8 +140,8 @@ export async function ingestAttachments(emailId: string, graphMessageId: string,
     }
     if (!isSupported(meta.name, meta.contentType)) continue;
     if (bestaand.has(meta.id)) continue;
-    const { buffer, contentType } = await downloadAttachment(graphMessageId, meta.id);
-    await bewaar(meta.id, meta.name, meta.contentType ?? contentType ?? null, buffer, meta.size ?? buffer.length);
+    const { buffer } = await downloadAttachment(graphMessageId, meta.id);
+    await bewaar(meta.id, meta.name, buffer, meta.size ?? buffer.length);
   }
 
   if (extraTekst.length) {

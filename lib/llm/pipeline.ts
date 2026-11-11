@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Bijlage, EmailIn } from "@/lib/db/schema";
 import { readFileBuffer } from "@/lib/storage/blob";
+import { isPdf } from "@/lib/storage/bestandstype";
 import { getAnthropic, LLM_MODEL, llmConfigured } from "./client";
 import {
   MailClassificationSchema,
@@ -39,7 +40,8 @@ async function buildContent(email: EmailWithBijlagen): Promise<ContentBlock[]> {
     if (!b.blobPathname) continue;
     if (!(b.mime === "application/pdf" || /\.pdf$/i.test(b.naam))) continue;
     const buf = await readFileBuffer(b.blobPathname);
-    if (!buf || buf.length > MAX_PDF_BYTES) continue;
+    // Alleen een echte PDF (magic bytes) gaat als document mee; naam en opgegeven type zijn van de afzender.
+    if (!buf || buf.length > MAX_PDF_BYTES || !isPdf(buf)) continue;
     blocks.push({
       type: "document",
       source: { type: "base64", media_type: "application/pdf", data: buf.toString("base64") },
