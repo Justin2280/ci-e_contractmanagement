@@ -301,3 +301,117 @@ describe("blok 1: herkenning van mails", () => {
     expect(await emailRij(m.id)).toMatchObject({ verwerkstatus: "verwerkt", classificatie: "klanttevredenheid" });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Blok 2: reacties koppelen aan uitnodigingen
+// ---------------------------------------------------------------------------
+
+describe("blok 2: koppelen van reacties", () => {
+  type K = import("@/lib/tevredenheid/reacties").KoppelKandidaat;
+  const vhb = { naam: "Van Hattum en Blankevoort b.v.", aliassen: ["VHB"] };
+  const nieuwZuid = { naam: "Bouwcombinatie Nieuw-Zuid", aliassen: ["Mobilis"] };
+  const heijmans = { naam: "Heijmans Infra", aliassen: [] };
+  const kand = (o: Partial<K> & { id: string }): K => ({
+    soort: "medewerker",
+    status: "verstuurd",
+    medewerkerNaam: "Jan Smit",
+    klant: vhb,
+    projectNaam: null,
+    verstuurdOp: new Date("2026-11-02"),
+    ronde: "2026-11-01",
+    ...o,
+  });
+  const reactie = (o: { medewerkerTekst?: string | null; organisatie?: string | null; projectTekst?: string | null }) => ({
+    medewerkerTekst: null,
+    organisatie: null,
+    projectTekst: null,
+    ingediendOp: new Date("2026-11-20"),
+    ...o,
+  });
+
+  it("B-026: klant telt pas bij een score van minstens 4 (niet op één gedeeld woord)", () => {
+    expect(reacties.klantPast("Gemeente Amsterdam", { naam: "Gemeente Rotterdam", aliassen: [] })).toBe(false);
+    expect(reacties.klantPast("Provincie Utrecht", { naam: "Provincie Noord-Holland", aliassen: [] })).toBe(false);
+    expect(reacties.klantPast("VHB", vhb)).toBe(true);
+    expect(reacties.klantPast("Van Hattum & Blankevoort", vhb)).toBe(true);
+    expect(reacties.klantPast("Mobilis", nieuwZuid)).toBe(true);
+    const k = [kand({ id: "j", soort: "jaarlijks", medewerkerNaam: null, klant: { naam: "Gemeente Rotterdam", aliassen: [] } })];
+    expect(reacties.kiesEnquete(reactie({ organisatie: "Gemeente Amsterdam" }), "jaarlijks", k)).toBeNull();
+    expect(reacties.kiesEnquete(reactie({ organisatie: "Gemeente Rotterdam" }), "jaarlijks", k)?.id).toBe("j");
+  });
+
+  it("B-027: zelfde medewerker bij twee klanten zonder passende organisatie of project: niet koppelen", () => {
+    const k = [kand({ id: "mob", klant: nieuwZuid, projectNaam: "Nieuw-Zuid", verstuurdOp: new Date("2026-11-01") }), kand({ id: "hei", klant: heijmans, projectNaam: "A2 Maasbracht", verstuurdOp: new Date("2026-11-03") })];
+    expect(reacties.kiesEnquete(reactie({ medewerkerTekst: "Jan Smit", organisatie: "Onbekend Bouw" }), "medewerker", k)).toBeNull();
+    expect(reacties.kiesEnquete(reactie({ medewerkerTekst: "Jan Smit", organisatie: "Mobilis" }), "medewerker", k)?.id).toBe("mob");
+    expect(reacties.kiesEnquete(reactie({ medewerkerTekst: "Jan Smit", organisatie: null, projectTekst: "Maasbracht" }), "medewerker", k)?.id).toBe("hei");
+  });
+
+  it("B-027/B-015: een losse voornaam die op meerdere medewerkers past koppelt niet", () => {
+    const k = [kand({ id: "pa", medewerkerNaam: "Paul van Apeldoorn" }), kand({ id: "pg", medewerkerNaam: "Paul de Groot", verstuurdOp: new Date("2026-11-03") })];
+    expect(reacties.kiesEnquete(reactie({ medewerkerTekst: "Paul", organisatie: "VHB" }), "medewerker", k)).toBeNull();
+    // Ook als er maar één Paul een uitnodiging heeft, maar er meer Pauls werken.
+    const een = [kand({ id: "pg", medewerkerNaam: "Paul de Groot" })];
+    expect(reacties.kiesEnquete(reactie({ medewerkerTekst: "Paul", organisatie: "VHB" }), "medewerker", een, { medewerkers: ["Paul van Apeldoorn", "Paul de Groot"] })).toBeNull();
+    expect(reacties.kiesEnquete(reactie({ medewerkerTekst: "Paul", organisatie: "VHB" }), "medewerker", een, { medewerkers: ["Paul de Groot", "Erik Smit"] })?.id).toBe("pg");
+  });
+
+  it("B-028: één tikfout in de achternaam of een koppelteken-variant koppelt als de klant past", () => {
+    const k = [kand({ id: "jj", medewerkerNaam: "Jan Jansen" }), kand({ id: "me", medewerkerNaam: "Mohamed el Amrani" })];
+    expect(reacties.kiesEnquete(reactie({ medewerkerTekst: "Jan Janssen", organisatie: "VHB" }), "medewerker", k)?.id).toBe("jj");
+    expect(reacties.kiesEnquete(reactie({ medewerkerTekst: "Mohamed El-Amrani", organisatie: "Van Hattum en Blankevoort" }), "medewerker", k)?.id).toBe("me");
+    // Zonder passende klant: niet gokken.
+    expect(reacties.kiesEnquete(reactie({ medewerkerTekst: "Jan Janssen", organisatie: "Heijmans" }), "medewerker", k)).toBeNull();
+  });
+
+  it("B-028: leeg medewerkerveld, organisatie past bij precies één klant met precies één verstuurde uitnodiging: koppelen", () => {
+    const een = [kand({ id: "a", medewerkerNaam: "Boris Prins" }), kand({ id: "b", medewerkerNaam: "Kees Dam", klant: heijmans })];
+    const klantenLijst = [vhb, heijmans, nieuwZuid];
+    expect(reacties.kiesEnquete(reactie({ organisatie: "VHB" }), "medewerker", een, { klanten: klantenLijst })?.id).toBe("a");
+    expect(reacties.kiesEnquete(reactie({ medewerkerTekst: "xyz", organisatie: "VHB" }), "medewerker", een, { klanten: klantenLijst, medewerkers: ["Boris Prins", "Kees Dam"] })?.id).toBe("a");
+    // Twee open uitnodigingen bij die klant: niet koppelen.
+    const twee = [...een, kand({ id: "c", medewerkerNaam: "Frans Bakker" })];
+    expect(reacties.kiesEnquete(reactie({ organisatie: "VHB" }), "medewerker", twee, { klanten: klantenLijst })).toBeNull();
+    // Een herkende medewerker zonder uitnodiging is niet "onherkenbaar".
+    expect(reacties.kiesEnquete(reactie({ medewerkerTekst: "Frans Bakker", organisatie: "VHB" }), "medewerker", een, { klanten: klantenLijst, medewerkers: ["Boris Prins", "Kees Dam", "Frans Bakker"] })).toBeNull();
+  });
+
+  it("B-026: een reactie zonder uitnodiging wordt niet aan een klant gekoppeld op één gedeeld woord", async () => {
+    await klant("Gemeente Rotterdam");
+    const ruw = { formId: J.id, externId: "g1", ingediendOp: new Date("2027-01-20T10:00:00Z"), waarden: { [vraag("Uw naam", J)]: "Nancy", [vraag("Uw bedrijf", J)]: "Gemeente Amsterdam" } };
+    const uit = await service.verwerkReactie(reacties.bouwReactie(J, ruw), "jaarlijks", "excel", { database: db });
+    expect(uit.enqueteId).toBeNull();
+    const r = await db.query.enqueteReacties.findFirst({ where: eq(enqueteReacties.externId, "g1") });
+    expect(r?.klantId).toBeNull();
+  });
+
+  it("B-023: koppelen werkt ook met meer dan 500 (afgesloten) uitnodigingen van die soort", async () => {
+    const k = await klant("Van Hattum en Blankevoort", [], ["VHB"]);
+    const boris = await medewerker("Boris Prins");
+    const i = await inzet(boris.id, k.id, { project: "A10" });
+    const doel = await uitnodiging({ klantId: k.id, inzetId: i.id, medewerkerId: boris.id, onderwerp: "Hoe bevalt Boris Prins? (A10)", ronde: "2026-11-01" });
+    await db.insert(enquetes).values(
+      Array.from({ length: 510 }, (_, n) => ({ soort: "medewerker" as const, dedupeKey: `oud:${n}`, ronde: "2026-12-01", klantId: k.id, status: "overgeslagen" as const })),
+    );
+    const ruw = { formId: M.id, externId: "b1", ingediendOp: new Date("2026-11-20T10:00:00Z"), waarden: { [vraag("Uw naam")]: "Erik", [vraag("Uw organisatie")]: "VHB", [vraag("Medewerker die u beoordeelt")]: "Boris Prins" } };
+    const uit = await service.verwerkReactie(reacties.bouwReactie(M, ruw), "medewerker", "flow", { database: db });
+    expect(uit.enqueteId).toBe(doel.id);
+  });
+
+  it("B-028: een losse reactie is met één klik aan een uitnodiging te koppelen", async () => {
+    const k = await klant("Van Hattum en Blankevoort", [], ["VHB"]);
+    const boris = await medewerker("Boris Prins");
+    const i = await inzet(boris.id, k.id, { project: "A10" });
+    const e = await uitnodiging({ klantId: k.id, inzetId: i.id, medewerkerId: boris.id, onderwerp: "Hoe bevalt Boris Prins? (A10)" });
+    const ruw = { formId: M.id, externId: "los1", ingediendOp: new Date("2026-11-20T10:00:00Z"), waarden: { [vraag("Uw naam")]: "Sanne", [vraag("Uw organisatie")]: "Iets anders", [vraag("Medewerker die u beoordeelt")]: "B. Prinz" } };
+    const uit = await service.verwerkReactie(reacties.bouwReactie(M, ruw), "medewerker", "flow", { database: db });
+    expect(uit.enqueteId).toBeNull();
+    expect((await enquete(e.id))!.status).toBe("verstuurd");
+    await service.koppelReactie(uit.reactieId!, e.id, db);
+    const na = await enquete(e.id);
+    expect(na).toMatchObject({ status: "ingevuld", ingevuldDoorNaam: "Sanne" });
+    expect(na!.actie!.status).toBe("afgerond");
+    expect(await db.query.enqueteReacties.findFirst({ where: eq(enqueteReacties.id, uit.reactieId!) })).toMatchObject({ enqueteId: e.id, klantId: k.id, inzetId: i.id, medewerkerId: boris.id });
+    await expect(service.koppelReactie(uit.reactieId!, e.id, db)).rejects.toThrow();
+  });
+});

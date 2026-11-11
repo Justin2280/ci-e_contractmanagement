@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { PageHeader } from "@/components/app/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/lib/db";
-import { enqueteReacties } from "@/lib/db/schema";
+import { enqueteReacties, enquetes } from "@/lib/db/schema";
+import { Button } from "@/components/ui/button";
+import { koppelAanUitnodiging } from "../actions";
 import { fmtDate } from "@/lib/format";
 import { ENQUETE_SOORT_LABELS, ENQUETE_STATUS_LABELS } from "@/lib/labels";
 
@@ -17,6 +19,14 @@ export default async function ReactiePage({ params }: PageProps<"/tevredenheid/[
     with: { medewerker: true, klant: true, enquete: true, inzet: { with: { project: true } } },
   });
   if (!r) notFound();
+  // Losse reactie: openstaande uitnodigingen van dezelfde soort om hem handmatig aan te koppelen.
+  const openUitnodigingen = r.enquete
+    ? []
+    : await db.query.enquetes.findMany({
+        where: and(eq(enquetes.soort, r.soort), inArray(enquetes.status, ["klaar", "verstuurd", "andere_persoon"])),
+        with: { medewerker: true, klant: true, inzet: { with: { project: true } } },
+        orderBy: [desc(enquetes.ronde)],
+      });
   const over = r.soort === "medewerker" ? `${r.medewerker?.naam ?? r.medewerkerTekst ?? "?"} bij ${r.klant?.naam ?? r.organisatie ?? "?"}` : (r.klant?.naam ?? r.organisatie ?? "?");
 
   return (
@@ -71,8 +81,26 @@ export default async function ReactiePage({ params }: PageProps<"/tevredenheid/[
             ) : null}
             <div>
               Uitnodiging:{" "}
-              {r.enquete ? `${ENQUETE_STATUS_LABELS[r.enquete.status]}, aangeschreven ${r.enquete.ontvangerNaam ?? r.enquete.ontvangerEmail ?? "?"}` : <span className="text-muted-foreground">geen (bv. handmatig verstuurd)</span>}
+              {r.enquete ? `${ENQUETE_STATUS_LABELS[r.enquete.status]}, aangeschreven ${r.enquete.ontvangerNaam ?? r.enquete.ontvangerEmail ?? "?"}` : <span className="text-muted-foreground">geen (niet automatisch te koppelen, of handmatig verstuurd)</span>}
             </div>
+            {!r.enquete && openUitnodigingen.length ? (
+              <form action={koppelAanUitnodiging} className="space-y-1 pt-2">
+                <input type="hidden" name="reactieId" value={r.id} />
+                <select name="enqueteId" required defaultValue="" className="h-8 w-full rounded-md border bg-background px-2 text-xs">
+                  <option value="" disabled>
+                    Kies de uitnodiging…
+                  </option>
+                  {openUitnodigingen.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {[u.medewerker?.naam, u.klant?.naam, u.inzet?.project?.naam].filter(Boolean).join(" · ")} · ronde {fmtDate(u.ronde, "d MMM yyyy")} · {ENQUETE_STATUS_LABELS[u.status]}
+                    </option>
+                  ))}
+                </select>
+                <Button type="submit" size="sm" variant="outline">
+                  Koppel aan uitnodiging
+                </Button>
+              </form>
+            ) : null}
             <div className="pt-2 text-xs text-muted-foreground">Bron: {r.bron === "flow" ? "Power Automate-mail" : "Excel-export"}</div>
             {r.enquete?.logboek.length ? (
               <ul className="space-y-0.5 pt-2 text-xs text-muted-foreground">

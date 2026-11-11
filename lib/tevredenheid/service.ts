@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
 import { addDays, addMonths, parseISO } from "date-fns";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, contactpersonen, emailsIn, enqueteReacties, enquetes, instellingen, inzetten, klanten, type EmailIn } from "@/lib/db/schema";
@@ -9,7 +9,7 @@ import { formIdUitUrl, haalFormDefinitie, prefillUrl, type FormDefinitie } from 
 import { STANDAARD_FORM_JAARLIJKS, STANDAARD_FORM_MEDEWERKER } from "./standaard-formulieren";
 import { kiesOntvangerJaarlijks, kiesOntvangerMedewerker, planEnquetes, type Ontvanger, type PlanContact } from "./planning";
 import { enqueteMail, isAutomatischAntwoord, kaalOnderwerp, projectleiderVraagMail, projectleiderVraagOnderwerp, type Dagdeel } from "./mail";
-import { bouwReactie, isFlowMail, kiesEnquete, parseFlowMail, parseFormsExcel, zelfdePersoon, type Reactie } from "./reacties";
+import { bouwReactie, isFlowMail, kiesEnquete, KLANT_DREMPEL, parseFlowMail, parseFormsExcel, zelfdePersoon, type Reactie } from "./reacties";
 import type { EnqueteAntwoord } from "@/lib/llm/enquete-antwoord";
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type { NeonQueryResultHKT } from "drizzle-orm/neon-serverless";
@@ -385,12 +385,17 @@ export async function verwerkReactie(
     .returning();
   if (!rij) return { reactieId: null, dubbel: true, enqueteId: null, andereInvuller: false };
 
-  const kandidaten = await database.query.enquetes.findMany({
-    where: eq(enquetes.soort, soort),
-    with: { medewerker: true, klant: true, inzet: { with: { project: true, klant: true } } },
-    orderBy: [desc(enquetes.ronde)],
-    limit: 500,
-  });
+  // Alleen kandidaten die ertoe doen: open uitnodigingen en ingevulde van de laatste 400 dagen.
+  const grens = toIsoDate(addDays(new Date(), -400));
+  const [kandidaten, alleMedewerkers, alleKlanten] = await Promise.all([
+    database.query.enquetes.findMany({
+      where: and(eq(enquetes.soort, soort), or(inArray(enquetes.status, [...OPEN_STATUSSEN]), and(eq(enquetes.status, "ingevuld"), gte(enquetes.ronde, grens)))),
+      with: { medewerker: true, klant: true, inzet: { with: { project: true, klant: true } } },
+      orderBy: [desc(enquetes.ronde)],
+    }),
+    database.query.medewerkers.findMany({ columns: { id: true, naam: true } }),
+    database.query.klanten.findMany({ columns: { id: true, naam: true, aliassen: true } }),
+  ]);
   const gekozen = kiesEnquete(
     reactie,
     soort,
@@ -403,7 +408,9 @@ export async function verwerkReactie(
       projectNaam: k.inzet?.project?.naam ?? null,
       verstuurdOp: k.verstuurdOp,
       ronde: k.ronde,
+      inzetId: k.inzetId,
     })),
+    { medewerkers: alleMedewerkers.map((m) => m.naam), klanten: alleKlanten },
   );
   const enquete = gekozen ? kandidaten.find((k) => k.id === gekozen.id)! : null;
 
@@ -413,13 +420,12 @@ export async function verwerkReactie(
   if (!enquete) {
     // Geen uitnodiging (bv. oude reacties uit de Excel-export): zo goed mogelijk aan medewerker/klant/inzet koppelen.
     if (reactie.organisatie) {
-      const alle = await database.query.klanten.findMany({ columns: { id: true, naam: true, aliassen: true } });
-      const best = alle.map((k) => ({ k, s: scoreKlant(reactie.organisatie, k) })).sort((a, b) => b.s - a.s)[0];
-      if (best && best.s >= 2) klantId = best.k.id;
+      // Alleen een duidelijke klant (score ≥ 4, en niet gelijk met een andere klant).
+      const scores = alleKlanten.map((k) => ({ k, s: scoreKlant(reactie.organisatie, k) })).sort((a, b) => b.s - a.s);
+      if (scores[0] && scores[0].s >= KLANT_DREMPEL && !(scores[1] && scores[1].s === scores[0].s)) klantId = scores[0].k.id;
     }
     if (soort === "medewerker" && reactie.medewerkerTekst) {
-      const mws = await database.query.medewerkers.findMany({ columns: { id: true, naam: true } });
-      const treffers = mws.filter((m) => zelfdePersoon(reactie.medewerkerTekst, m.naam));
+      const treffers = alleMedewerkers.filter((m) => zelfdePersoon(reactie.medewerkerTekst, m.naam));
       if (treffers.length === 1) medewerkerId = treffers[0].id;
       if (medewerkerId) {
         const zijnInzetten = await database.query.inzetten.findMany({ where: eq(inzetten.medewerkerId, medewerkerId), orderBy: [desc(inzetten.startdatum)] });
@@ -431,28 +437,7 @@ export async function verwerkReactie(
     }
   }
 
-  let andereInvuller = false;
-  if (enquete?.status === "ingevuld") {
-    // Tweede reactie op dezelfde uitnodiging (bv. twee collega's): koppelen, de eerste invuller blijft staan.
-    await database
-      .update(enquetes)
-      .set({ logboek: metLog(enquete.logboek, `Nog een reactie, van ${[reactie.naam, reactie.functie].filter(Boolean).join(", ") || "onbekend"}`) })
-      .where(eq(enquetes.id, enquete.id));
-  } else if (enquete) {
-    andereInvuller = Boolean(reactie.naam && enquete.ontvangerNaam && !zelfdePersoon(reactie.naam, enquete.ontvangerNaam));
-    const wie = [reactie.naam, reactie.functie].filter(Boolean).join(", ") || "onbekend";
-    await database
-      .update(enquetes)
-      .set({
-        status: "ingevuld",
-        ingevuldDoorNaam: reactie.naam,
-        ingevuldDoorFunctie: reactie.functie,
-        ingevuldOp: reactie.ingediendOp ?? new Date(),
-        logboek: metLog(enquete.logboek, andereInvuller ? `Ingevuld door ${wie} (aangeschreven: ${enquete.ontvangerNaam})` : `Ingevuld door ${wie}`),
-      })
-      .where(eq(enquetes.id, enquete.id));
-    if (enquete.actieId) await database.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, enquete.actieId));
-  }
+  const andereInvuller = enquete ? await markeerIngevuld(database, enquete, reactie) : false;
 
   // Leren wie de juiste persoon is: de invuller wordt (of blijft) contactpersoon; met e-mailadres ook de vaste ontvanger.
   if (klantId && reactie.naam) {
@@ -469,6 +454,61 @@ export async function verwerkReactie(
 
   await database.update(enqueteReacties).set({ enqueteId: enquete?.id ?? null, klantId, inzetId, medewerkerId }).where(eq(enqueteReacties.id, rij.id));
   return { reactieId: rij.id, dubbel: false, enqueteId: enquete?.id ?? null, andereInvuller };
+}
+
+/**
+ * Zet een uitnodiging op ingevuld door deze reactie en rondt de actie af. Was hij al ingevuld (tweede reactie, bv.
+ * twee collega's), dan alleen een regel in het logboek; de eerste invuller blijft staan. Geeft terug of iemand anders
+ * dan de aangeschrevene invulde.
+ */
+async function markeerIngevuld(
+  database: Conn,
+  enquete: typeof enquetes.$inferSelect,
+  reactie: Pick<Reactie, "naam" | "functie" | "ingediendOp">,
+  extra = "",
+): Promise<boolean> {
+  const wie = [reactie.naam, reactie.functie].filter(Boolean).join(", ") || "onbekend";
+  if (enquete.status === "ingevuld") {
+    await database
+      .update(enquetes)
+      .set({ logboek: metLog(enquete.logboek, `Nog een reactie, van ${wie}${extra}`) })
+      .where(eq(enquetes.id, enquete.id));
+    return false;
+  }
+  const andereInvuller = Boolean(reactie.naam && enquete.ontvangerNaam && !zelfdePersoon(reactie.naam, enquete.ontvangerNaam));
+  await database
+    .update(enquetes)
+    .set({
+      status: "ingevuld",
+      ingevuldDoorNaam: reactie.naam,
+      ingevuldDoorFunctie: reactie.functie,
+      ingevuldOp: reactie.ingediendOp ?? new Date(),
+      logboek: metLog(enquete.logboek, `${andereInvuller ? `Ingevuld door ${wie} (aangeschreven: ${enquete.ontvangerNaam})` : `Ingevuld door ${wie}`}${extra}`),
+    })
+    .where(eq(enquetes.id, enquete.id));
+  if (enquete.actieId) await database.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, enquete.actieId));
+  return andereInvuller;
+}
+
+/**
+ * Handmatig koppelen van een losse reactie (die niet automatisch te koppelen was) aan een openstaande uitnodiging van
+ * dezelfde soort: de uitnodiging wordt ingevuld en de actie afgerond, zoals bij automatisch koppelen.
+ */
+export async function koppelReactie(reactieId: string, enqueteId: string, database: Db = defaultDb): Promise<void> {
+  await database.transaction(async (tx) => {
+    const r = await tx.query.enqueteReacties.findFirst({ where: eq(enqueteReacties.id, reactieId) });
+    if (!r) throw new Error("Reactie niet gevonden");
+    if (r.enqueteId) throw new Error("Deze reactie hoort al bij een uitnodiging");
+    const e = await tx.query.enquetes.findFirst({ where: eq(enquetes.id, enqueteId), with: { inzet: { columns: { klantId: true } } } });
+    if (!e) throw new Error("Uitnodiging niet gevonden");
+    if (e.soort !== r.soort) throw new Error("Deze uitnodiging is voor een ander formulier");
+    if (!(OPEN_STATUSSEN as readonly string[]).includes(e.status)) throw new Error("Deze uitnodiging staat niet meer open");
+    await markeerIngevuld(tx, e, r, " (handmatig gekoppeld)");
+    await tx
+      .update(enqueteReacties)
+      .set({ enqueteId: e.id, klantId: e.inzet?.klantId ?? e.klantId, inzetId: e.inzetId, medewerkerId: e.medewerkerId ?? r.medewerkerId })
+      .where(eq(enqueteReacties.id, r.id));
+  });
 }
 
 /** Excel-export uit Forms inlezen (oude reacties of als terugval voor de flow). */

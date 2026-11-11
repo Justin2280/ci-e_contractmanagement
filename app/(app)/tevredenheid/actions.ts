@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { acties, auditLog, enquetes } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth/current-user";
 import { getSettings } from "@/lib/settings";
-import { formDefinitie, importeerExcel } from "@/lib/tevredenheid/service";
+import { formDefinitie, importeerExcel, koppelReactie } from "@/lib/tevredenheid/service";
 import type { ActionState } from "../inzetten/actions";
 
 function rev() {
@@ -41,6 +41,18 @@ export async function vernieuwFormulieren(): Promise<ActionState> {
   rev();
   const status = (d: typeof m) => `${d.vragen.length} vragen, vooraf invullen ${d.prefillAan ? "aan" : "uit"}${d.bron === "forms" ? "" : " (Forms niet bereikbaar, opgeslagen versie gebruikt)"}`;
   return { ok: true, message: `Medewerkerformulier: ${status(m)} · Jaarlijks: ${status(j)}` };
+}
+
+/** Een losse reactie (niet automatisch te koppelen) aan een openstaande uitnodiging koppelen. */
+export async function koppelAanUitnodiging(formData: FormData) {
+  const user = await requireUser();
+  const reactieId = String(formData.get("reactieId") ?? "");
+  const enqueteId = String(formData.get("enqueteId") ?? "");
+  if (!reactieId || !enqueteId) return;
+  await koppelReactie(reactieId, enqueteId);
+  await db.insert(auditLog).values({ userId: user.id, actie: "tevredenheid.reactie_gekoppeld", entiteit: "enquete_reacties", entiteitId: reactieId, details: { enqueteId } });
+  rev();
+  revalidatePath(`/tevredenheid/${reactieId}`);
 }
 
 /** Uitnodiging overslaan (bv. inzet te kort of klant vraagt geen formulieren). */

@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx";
 import { createHash } from "node:crypto";
-import { normalizeText, normalizePersonName, personMatchKey, tokenOverlap } from "@/lib/normalize";
+import { levenshtein, normalizeText, normalizePersonName, personMatchKey, tokenOverlap } from "@/lib/normalize";
 import { scoreKlant } from "@/lib/review/proposal";
 import { rolVragen, type FormDefinitie } from "./forms";
 import { kaalOnderwerp } from "./mail";
@@ -231,6 +231,49 @@ export interface KoppelKandidaat {
   projectNaam: string | null;
   verstuurdOp: Date | null;
   ronde: string;
+  /** Inzet van de uitnodiging; uitnodigingen van dezelfde inzet gelden als één kandidaat. */
+  inzetId?: string | null;
+}
+
+/** Extra context voor het koppelen: alle medewerkers (namen) en alle klanten, niet alleen die met een uitnodiging. */
+export interface KoppelContext {
+  medewerkers?: string[];
+  klanten?: Array<{ naam: string; aliassen: string[] }>;
+}
+
+/**
+ * Klant-score vanaf waar de organisatie uit een formulier als "deze klant" telt. Eén gedeeld woord ("Gemeente",
+ * "Provincie") geeft 2 en is dus niet genoeg; een exacte naam of alias geeft 100.
+ */
+export const KLANT_DREMPEL = 4;
+
+export function klantPast(organisatie: string | null | undefined, klant: { naam: string; aliassen: string[] } | null | undefined): boolean {
+  return Boolean(organisatie && klant && scoreKlant(organisatie, klant) >= KLANT_DREMPEL);
+}
+
+const OPEN = ["klaar", "verstuurd", "andere_persoon"];
+
+function naamDelen(s: string): string[] {
+  return normalizeText(s)
+    .replace(/[-‐‑]/g, " ")
+    .replace(/[^a-z. ]/g, "")
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/**
+ * Bijna dezelfde naam: zelfde eerste letter van de voornaam en een achternaam (alles na de voornaam, met
+ * tussenvoegsels, zonder spaties en koppeltekens) van minstens 5 letters die op hooguit één letter verschilt
+ * ("Jan Janssen" ~ "Jan Jansen", "Mohamed El-Amrani" ~ "Mohamed el Amrani").
+ */
+export function bijnaZelfdePersoon(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  const pa = naamDelen(a);
+  const pb = naamDelen(b);
+  if (pa.length < 2 || pb.length < 2 || pa[0][0] !== pb[0][0]) return false;
+  const ra = pa.slice(1).join("").replace(/\./g, "");
+  const rb = pb.slice(1).join("").replace(/\./g, "");
+  return ra.length >= 5 && rb.length >= 5 && levenshtein(ra, rb) <= 1;
 }
 
 /** Komt de ingevulde medewerkernaam overeen met de medewerker van de uitnodiging? */
@@ -243,31 +286,94 @@ export function zelfdePersoon(a: string | null | undefined, b: string | null | u
   return ta.length === 1 ? tb.includes(ta[0]) : tb.length === 1 ? ta.includes(tb[0]) : false;
 }
 
+type Gescoord = { k: KoppelKandidaat; score: number; recent: number; klantOk: boolean; projectOk: boolean; groep: string };
+
 /**
- * Kiest de uitnodiging waar een reactie bij hoort. Medewerkerformulier: de medewerker moet overeenkomen; de klant
- * (organisatie) en het project wegen mee. Jaarlijks formulier: de organisatie moet bij de klant passen. Bij gelijke
- * score wint een openstaande uitnodiging die vóór het invullen is verstuurd, en daarvan de meest recente. Uitnodigingen
- * die pas ná het invullen zijn verstuurd vallen af.
+ * Kiest de uitnodiging waar een reactie bij hoort. Bij twijfel geen koppeling: de reactie blijft dan los staan
+ * ("zonder uitnodiging") en is op de reactiepagina met één klik te koppelen.
+ *
+ * Medewerkerformulier: de medewerker moet overeenkomen. Horen de passende uitnodigingen bij meer dan één inzet
+ * (zelfde medewerker bij twee klanten, of naamgenoten), dan alleen koppelen als de organisatie bij de klant past
+ * (score ≥ 4) of het project overeenkomt, en alleen als dat precies één inzet aanwijst. Een losse voor- of achternaam
+ * die op meerdere medewerkers past, koppelt niet. Eén tikfout in de achternaam mag als de klant past. Is het
+ * medewerkerveld leeg of onherkenbaar, dan telt een organisatie die bij precies één klant past met precies één
+ * verstuurde uitnodiging.
+ *
+ * Jaarlijks formulier: de organisatie moet bij de klant passen (score ≥ 4).
+ *
+ * Binnen dezelfde inzet wint een openstaande uitnodiging die vóór het invullen is verstuurd, en daarvan de meest
+ * recente. Uitnodigingen die pas ná het invullen zijn verstuurd vallen af.
  */
-export function kiesEnquete(r: Pick<Reactie, "medewerkerTekst" | "organisatie" | "projectTekst" | "ingediendOp">, soort: "medewerker" | "jaarlijks", kandidaten: KoppelKandidaat[]): KoppelKandidaat | null {
+export function kiesEnquete(
+  r: Pick<Reactie, "medewerkerTekst" | "organisatie" | "projectTekst" | "ingediendOp">,
+  soort: "medewerker" | "jaarlijks",
+  kandidaten: KoppelKandidaat[],
+  ctx: KoppelContext = {},
+): KoppelKandidaat | null {
   const ingediend = r.ingediendOp?.getTime() ?? Date.now();
-  const gescoord = kandidaten
+  const inVenster = kandidaten
     .filter((k) => k.soort === soort)
     // Een reactie van vóór het versturen (of ruim vóór de ronde) hoort niet bij die uitnodiging.
-    .filter((k) => (k.verstuurdOp ? k.verstuurdOp.getTime() <= ingediend + 86_400_000 : Date.parse(k.ronde) <= ingediend + 30 * 86_400_000))
-    .map((k) => {
-      const klantScore = k.klant && r.organisatie ? scoreKlant(r.organisatie, k.klant) : 0;
-      if (soort === "medewerker" && !zelfdePersoon(r.medewerkerTekst, k.medewerkerNaam)) return null;
-      if (soort === "jaarlijks" && klantScore < 2) return null;
-      // Medewerker klopt maar organisatie duidelijk niet (zelfde medewerker bij twee klanten): alleen met projecttreffer.
-      const projectScore = r.projectTekst && k.projectNaam ? tokenOverlap(r.projectTekst, k.projectNaam) : 0;
-      let score = (klantScore >= 2 ? 10 : 0) + Math.min(klantScore, 100) / 20 + 3 * projectScore;
-      if (["klaar", "verstuurd", "andere_persoon"].includes(k.status)) score += 5;
-      const verstuurd = k.verstuurdOp?.getTime() ?? null;
-      if (verstuurd !== null && verstuurd <= ingediend + 60_000) score += 3;
-      return { k, score, recent: verstuurd ?? Date.parse(k.ronde) };
-    })
-    .filter((x): x is { k: KoppelKandidaat; score: number; recent: number } => x !== null)
-    .sort((a, b) => b.score - a.score || b.recent - a.recent);
-  return gescoord[0]?.k ?? null;
+    .filter((k) => (k.verstuurdOp ? k.verstuurdOp.getTime() <= ingediend + 86_400_000 : Date.parse(k.ronde) <= ingediend + 30 * 86_400_000));
+
+  const scoor = (k: KoppelKandidaat): Gescoord => {
+    const klantScore = k.klant && r.organisatie ? scoreKlant(r.organisatie, k.klant) : 0;
+    const klantOk = klantScore >= KLANT_DREMPEL;
+    const projectScore = r.projectTekst && k.projectNaam ? tokenOverlap(r.projectTekst, k.projectNaam) : 0;
+    let score = (klantOk ? 10 : 0) + Math.min(klantScore, 100) / 20 + 3 * projectScore;
+    if (OPEN.includes(k.status)) score += 5;
+    const verstuurd = k.verstuurdOp?.getTime() ?? null;
+    if (verstuurd !== null && verstuurd <= ingediend + 60_000) score += 3;
+    const groep = k.inzetId ?? `${normalizeText(k.medewerkerNaam)}|${normalizeText(k.klant?.naam)}|${normalizeText(k.projectNaam)}`;
+    return { k, score, recent: verstuurd ?? Date.parse(k.ronde), klantOk, projectOk: projectScore > 0, groep };
+  };
+  const beste = (lijst: Gescoord[]) => [...lijst].sort((a, b) => b.score - a.score || b.recent - a.recent)[0]?.k ?? null;
+
+  if (soort === "jaarlijks") {
+    const passend = inVenster.map(scoor).filter((g) => g.klantOk);
+    // Organisatie past bij meer dan één klant: niet gokken.
+    if (new Set(passend.map((g) => normalizeText(g.k.klant?.naam))).size > 1) return null;
+    return beste(passend);
+  }
+
+  const tekst = r.medewerkerTekst?.trim() || null;
+  const losseNaam = Boolean(tekst && naamDelen(tekst).length === 1);
+  const uniekeNamen = (namen: Array<string | null>) => new Set(namen.filter(Boolean).map((n) => normalizeText(n))).size;
+
+  if (tekst && losseNaam && ctx.medewerkers && uniekeNamen(ctx.medewerkers.filter((m) => zelfdePersoon(tekst, m))) > 1) return null;
+  let treffers = tekst ? inVenster.filter((k) => zelfdePersoon(tekst, k.medewerkerNaam)) : [];
+  if (losseNaam && uniekeNamen(treffers.map((k) => k.medewerkerNaam)) > 1) return null;
+  if (!treffers.length && tekst) {
+    // Eén tikfout of koppelteken-variant, alleen als de klant ook past.
+    treffers = inVenster.filter((k) => bijnaZelfdePersoon(tekst, k.medewerkerNaam) && klantPast(r.organisatie, k.klant));
+    if (uniekeNamen(treffers.map((k) => k.medewerkerNaam)) > 1) return null;
+  }
+
+  if (!treffers.length) {
+    // Medewerker leeg of onherkenbaar: alleen koppelen via de organisatie (precies één klant, precies één verstuurde uitnodiging).
+    const herkend =
+      tekst &&
+      ([...(ctx.medewerkers ?? []), ...inVenster.map((k) => k.medewerkerNaam)] as Array<string | null>).some((m) => zelfdePersoon(tekst, m) || bijnaZelfdePersoon(tekst, m));
+    if (herkend || !r.organisatie) return null;
+    const klantenLijst = ctx.klanten ?? [...new Map(inVenster.filter((k) => k.klant).map((k) => [normalizeText(k.klant!.naam), k.klant!])).values()];
+    const passendeKlanten = klantenLijst.filter((k) => klantPast(r.organisatie, k));
+    if (passendeKlanten.length !== 1) return null;
+    const klantNaam = normalizeText(passendeKlanten[0].naam);
+    const open = inVenster.filter((k) => k.status === "verstuurd" && normalizeText(k.klant?.naam) === klantNaam);
+    return open.length === 1 ? open[0] : null;
+  }
+
+  const gescoord = treffers.map(scoor);
+  if (new Set(gescoord.map((g) => g.groep)).size === 1) return beste(gescoord);
+  // Meer dan één inzet: klant of project moet de doorslag geven.
+  const bewijs = (g: Gescoord) => (g.klantOk ? 1 : 0) + (g.projectOk ? 1 : 0);
+  const max = Math.max(...gescoord.map(bewijs));
+  if (max === 0) return null;
+  let top = gescoord.filter((g) => bewijs(g) === max);
+  if (new Set(top.map((g) => g.groep)).size > 1) {
+    const open = top.filter((g) => OPEN.includes(g.k.status));
+    if (new Set(open.map((g) => g.groep)).size !== 1) return null;
+    top = open;
+  }
+  return beste(top);
 }
