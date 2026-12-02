@@ -11,6 +11,7 @@ import { DienstForm } from "./dienst-form";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { enqueteReacties } from "@/lib/db/schema";
+import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 
 export default async function MedewerkerPage({ params }: PageProps<"/medewerkers/[id]">) {
   const { id } = await params;
@@ -21,12 +22,21 @@ export default async function MedewerkerPage({ params }: PageProps<"/medewerkers
     with: { klant: true, inzet: { with: { project: true } } },
     orderBy: [desc(enqueteReacties.ingediendOp)],
   });
+  const lopend = m.inzetten
+    .filter((i) => LOPENDE_STATUSSEN.includes(i.status))
+    .map((i) => ({
+      id: i.id,
+      label: `${i.klant?.naam ?? "?"}${i.project ? ` · ${i.project.naam}` : ""}`,
+      startdatum: i.startdatum,
+      einddatum: i.einddatum,
+      einddatumType: i.einddatumType,
+    }));
   return (
     <div>
       <PageHeader
         title={m.naam}
         description={[m.functie, m.email, m.actief ? null : `uit dienst${m.uitDienstOp ? ` per ${fmtDateShort(m.uitDienstOp)}` : ""}`].filter(Boolean).join(" · ") || undefined}
-        actions={<DienstForm id={m.id} actief={m.actief} uitDienstOp={m.uitDienstOp} today={todayIso()} />}
+        actions={<DienstForm id={m.id} naam={m.naam} actief={m.actief} uitDienstOp={m.uitDienstOp} today={todayIso()} inzetten={lopend} />}
       />
       <div className="rounded-lg border">
         <Table>

@@ -51,7 +51,7 @@ export async function zetUitDienst(_prev: ActionState, formData: FormData): Prom
   revalidatePath("/");
   return {
     ok: true,
-    message: `Uit dienst per ${datumNl(uitDienstOp)}; ${aangepast.length} inzet(ten) aangepast${aangepast.length ? `: ${aangepast.map((a) => `${a.label} (${a.naar})`).join("; ")}` : ""}.`,
+    message: `Uit dienst per ${datumNl(uitDienstOp)}; ${aangepast.length === 1 ? "1 inzet" : `${aangepast.length} inzetten`} aangepast${aangepast.length ? `: ${aangepast.map((a) => `${a.label} (${a.naar})`).join("; ")}` : ""}.`,
     aangepast,
   };
 }
@@ -71,6 +71,6 @@ export async function herstelInDienst(_prev: ActionState, formData: FormData): P
   revalidatePath("/inzetten");
   return {
     ok: true,
-    message: `Medewerker staat weer op actief${hersteld.length ? `; ${hersteld.length} inzet(ten) hersteld naar de stand van vóór het uit dienst melden` : "; er waren geen inzetten te herstellen"}.`,
+    message: `Medewerker staat weer op actief${hersteld.length ? `; ${hersteld.length === 1 ? "1 inzet" : `${hersteld.length} inzetten`} hersteld naar de stand van vóór het uit dienst melden` : "; er waren geen inzetten te herstellen"}.`,
   };
 }
