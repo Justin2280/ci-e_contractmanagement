@@ -26,6 +26,16 @@ function isAdmin(user: { role: string }): boolean {
   return user.role === "admin";
 }
 
+/**
+ * Valideert alleen de opgegeven instellingen. Niet `SettingsSchema.partial()`: zod 4 vult daarin de standaardwaarden van
+ * alle overige velden in, waardoor het opslaan van één formulier de andere instellingen (handtekening, stijl, links…)
+ * terugzette op de standaard.
+ */
+function valideerDeel(velden: Record<string, unknown>): z.ZodSafeParseResult<Partial<Settings>> {
+  const masker = Object.fromEntries(Object.keys(velden).map((k) => [k, true as const])) as Partial<Record<keyof Settings, true>>;
+  return SettingsSchema.pick(masker).safeParse(velden) as z.ZodSafeParseResult<Partial<Settings>>;
+}
+
 function zodMelding(error: z.ZodError): string {
   return error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
 }
@@ -47,10 +57,15 @@ const MAANDOVERZICHT_VELDEN = ["maandoverzichtActief", "maandoverzichtOntvangers
 export async function updateRegels(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const me = await requireUser();
   const raw = Object.fromEntries(formData.entries());
-  const parsed = SettingsSchema.partial().safeParse({
+  // Dag en maand als twee velden; opgeslagen als "MM-DD".
+  const aanvraag = maandDagUitInvoer(String(raw.indexatieAchterafAanvraagMomentDag ?? ""), String(raw.indexatieAchterafAanvraagMomentMaand ?? ""), {
+    veld: "Aanvraagmoment indexatie achteraf",
+  });
+  if (!aanvraag.ok) return { ok: false, message: aanvraag.fout };
+  const parsed = valideerDeel({
     verlengingDagenVooraf: Number(raw.verlengingDagenVooraf),
     indexatieWekenVooraf: Number(raw.indexatieWekenVooraf),
-    indexatieAchterafAanvraagMoment: String(raw.indexatieAchterafAanvraagMoment ?? "09-15").trim(),
+    indexatieAchterafAanvraagMoment: aanvraag.waarde,
     opvolgenNaDagen: Number(raw.opvolgenNaDagen),
     indexatieVoorstelNaMaanden: Number(raw.indexatieVoorstelNaMaanden),
     contractOpvragenDagenNaStart: Number(raw.contractOpvragenDagenNaStart),
@@ -65,7 +80,7 @@ export async function updateRegels(_prev: ActionState, formData: FormData): Prom
   // Komen ze toch binnen, dan negeren we ze en zeggen dat erbij.
   let melding = "Opgeslagen";
   if (isAdmin(me)) {
-    const maand = SettingsSchema.partial().safeParse({
+    const maand = valideerDeel({
       maandoverzichtActief: raw.maandoverzichtActief === "on",
       maandoverzichtOntvangers: String(raw.maandoverzichtOntvangers ?? "").trim(),
       maandoverzichtDag: Number(raw.maandoverzichtDag),
@@ -89,7 +104,7 @@ export async function updateTevredenheid(_prev: ActionState, formData: FormData)
   // Dag en maand als twee velden; opgeslagen als "MM-DD".
   const datum = maandDagUitInvoer(String(raw.tevredenheidJaarlijksDag ?? ""), String(raw.tevredenheidJaarlijksMaand ?? ""));
   if (!datum.ok) return { ok: false, message: datum.fout };
-  const parsed = SettingsSchema.partial().safeParse({
+  const parsed = valideerDeel({
     tevredenheidActief: raw.tevredenheidActief === "on",
     tevredenheidFormMedewerker: String(raw.tevredenheidFormMedewerker ?? "").trim(),
     tevredenheidFormJaarlijks: String(raw.tevredenheidFormJaarlijks ?? "").trim(),

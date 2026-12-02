@@ -5,7 +5,7 @@ import { getSettings } from "@/lib/settings";
 import { todayIso, toIsoDate } from "@/lib/format";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { ensurePeriodesEnRegels } from "@/lib/facturatie/periodes";
-import { evalueerRegels, type RegelInzet } from "./engine";
+import { evalueerRegels, indexatieMomentOngeldig, type ActieVoorstel, type RegelInzet } from "./engine";
 import { effectiveContract } from "@/lib/contracts/effective";
 import { activeerGeplandeTarieven, tariefStanden } from "@/lib/inzetten/tarieven";
 import { cbsIndexcijfer, cbsPercentage, cbsTekst } from "@/lib/indexatie/cbs";
@@ -68,6 +68,18 @@ async function bepaalVoorstellen(today: string) {
       : null,
   }));
 
+  // Een ongeldig "MM-DD" (bv. dag-maand ingetypt) wordt niet geraden: de engine valt terug op 1 januari of de
+  // instelling, en de run meldt het, zodat iemand op de contractpagina dag en maand opnieuw kiest.
+  const gemeld = new Set<string>();
+  for (const i of rows) {
+    for (const c of [i.contract, i.contract?.parent]) {
+      if (!c || gemeld.has(c.id)) continue;
+      gemeld.add(c.id);
+      if (indexatieMomentOngeldig(c.indexatieMoment)) console.error(`Contract ${c.nummer}: indexatiemoment "${c.indexatieMoment}" is ongeldig; 01-01 gebruikt. Kies dag en maand opnieuw op de contractpagina.`);
+      if (indexatieMomentOngeldig(c.indexatieAanvraagMoment)) console.error(`Contract ${c.nummer}: aanvraagmoment indexatie "${c.indexatieAanvraagMoment}" is ongeldig; de instelling gebruikt.`);
+    }
+  }
+
   // CBS-cijfer (reeks 7112) van het 2e kwartaal; gecachet, zodat de omschrijvingen een percentage kunnen noemen.
   const cbsCijfer = await cbsIndexcijfer(Number(today.slice(0, 4)), 2, { today });
   const cbsTxt = cbsTekst(cbsCijfer);
@@ -102,6 +114,60 @@ export async function ververseIndexatieAanvraag(actieId: string, opts: { today?:
   return true;
 }
 
+/** Slaat één voorstel van de engine op (nieuw op dedupe-sleutel, of een bestaande indexatie-aanvraag bijwerken/heropenen). */
+async function bewaarVoorstel(v: ActieVoorstel): Promise<{ aangemaakt: number; heropend: number }> {
+  let heropend = 0;
+  // Einde beoordelen: loopt er nog een verlengingsverzoek voor dezelfde einddatum, dan wordt daar beslist
+  // (de besluitvorm staat op die actie) en komt er geen tweede actie bij.
+  if (v.soort === "einde_beoordelen" && v.inzetId) {
+    const verlenging = await db.query.acties.findFirst({
+      where: and(eq(acties.dedupeKey, v.dedupeKey.replace(/^einde_beoordelen:/, "verlenging_uitvragen:")), inArray(acties.status, ["open", "conceptmail_klaar", "verstuurd"])),
+      columns: { id: true },
+    });
+    if (verlenging) return { aangemaakt: 0, heropend };
+  }
+  // Een open indexatie-aanvraag krijgt de actuele omschrijving (CBS-cijfer, betrokken mensen, periode).
+  if (v.soort === "indexatie_aanvragen") {
+    // Open aanvraag: actuele omschrijving, uiterlijke datum (einde lopende periode) en een lopende ankerinzet.
+    await db
+      .update(acties)
+      .set({ omschrijving: v.omschrijving, vervaldatum: v.vervaldatum, inzetId: v.inzetId ?? null, medewerkerId: v.medewerkerId ?? null })
+      .where(and(eq(acties.dedupeKey, v.dedupeKey), inArray(acties.status, ["open", "conceptmail_klaar"])));
+    if (v.heropenen) {
+      // Afgerond terwijl er nog niets is verwerkt: weer openzetten. "Genegeerd" blijft een bewuste keuze, behalve
+      // wanneer de opruimronde hem sloot omdat de ankerinzet beëindigd werd (die actie hoort bij het contract).
+      const bestaand = await db.query.acties.findMany({
+        where: and(eq(acties.dedupeKey, v.dedupeKey), inArray(acties.status, ["afgerond", "genegeerd"])),
+        with: { inzet: { columns: { status: true } } },
+      });
+      for (const b of bestaand) {
+        if (b.status === "genegeerd" && b.inzet?.status !== "beeindigd") continue;
+        await db
+          .update(acties)
+          .set({ status: "open", afgerondOp: null, omschrijving: v.omschrijving, vervaldatum: v.vervaldatum, inzetId: v.inzetId ?? null, medewerkerId: v.medewerkerId ?? null })
+          .where(eq(acties.id, b.id));
+        heropend++;
+      }
+    }
+  }
+  const inserted = await db
+    .insert(acties)
+    .values({
+      soort: v.soort,
+      titel: v.titel,
+      omschrijving: v.omschrijving,
+      vervaldatum: v.vervaldatum,
+      dedupeKey: v.dedupeKey,
+      inzetId: v.inzetId ?? null,
+      contractId: v.contractId ?? null,
+      medewerkerId: v.medewerkerId ?? null,
+      toegewezenUserId: v.toegewezenUserId ?? null,
+    })
+    .onConflictDoNothing({ target: acties.dedupeKey })
+    .returning({ id: acties.id });
+  return { aangemaakt: inserted.length, heropend };
+}
+
 /**
  * Loads state, runs the pure rules engine and upserts acties on dedupe_key.
  * Also closes acties that are no longer relevant.
@@ -117,55 +183,14 @@ export async function runDailyRules(opts: { today?: string } = {}) {
   let aangemaakt = 0;
   let heropend = 0;
   for (const v of voorstellen) {
-    // Einde beoordelen: loopt er nog een verlengingsverzoek voor dezelfde einddatum, dan wordt daar beslist
-    // (de besluitvorm staat op die actie) en komt er geen tweede actie bij.
-    if (v.soort === "einde_beoordelen" && v.inzetId) {
-      const verlenging = await db.query.acties.findFirst({
-        where: and(eq(acties.dedupeKey, v.dedupeKey.replace(/^einde_beoordelen:/, "verlenging_uitvragen:")), inArray(acties.status, ["open", "conceptmail_klaar", "verstuurd"])),
-        columns: { id: true },
-      });
-      if (verlenging) continue;
+    try {
+      const r = await bewaarVoorstel(v);
+      aangemaakt += r.aangemaakt;
+      heropend += r.heropend;
+    } catch (err) {
+      // Eén actie die niet op te slaan is (bv. een onmogelijke datum uit oude data) houdt de rest niet tegen.
+      console.error(`Regels: actie ${v.dedupeKey} overgeslagen`, err);
     }
-    // Een open indexatie-aanvraag krijgt de actuele omschrijving (CBS-cijfer, betrokken mensen, periode).
-    if (v.soort === "indexatie_aanvragen") {
-      // Open aanvraag: actuele omschrijving, uiterlijke datum (einde lopende periode) en een lopende ankerinzet.
-      await db
-        .update(acties)
-        .set({ omschrijving: v.omschrijving, vervaldatum: v.vervaldatum, inzetId: v.inzetId ?? null, medewerkerId: v.medewerkerId ?? null })
-        .where(and(eq(acties.dedupeKey, v.dedupeKey), inArray(acties.status, ["open", "conceptmail_klaar"])));
-      if (v.heropenen) {
-        // Afgerond terwijl er nog niets is verwerkt: weer openzetten. "Genegeerd" blijft een bewuste keuze, behalve
-        // wanneer de opruimronde hem sloot omdat de ankerinzet beëindigd werd (die actie hoort bij het contract).
-        const bestaand = await db.query.acties.findMany({
-          where: and(eq(acties.dedupeKey, v.dedupeKey), inArray(acties.status, ["afgerond", "genegeerd"])),
-          with: { inzet: { columns: { status: true } } },
-        });
-        for (const b of bestaand) {
-          if (b.status === "genegeerd" && b.inzet?.status !== "beeindigd") continue;
-          await db
-            .update(acties)
-            .set({ status: "open", afgerondOp: null, omschrijving: v.omschrijving, vervaldatum: v.vervaldatum, inzetId: v.inzetId ?? null, medewerkerId: v.medewerkerId ?? null })
-            .where(eq(acties.id, b.id));
-          heropend++;
-        }
-      }
-    }
-    const inserted = await db
-      .insert(acties)
-      .values({
-        soort: v.soort,
-        titel: v.titel,
-        omschrijving: v.omschrijving,
-        vervaldatum: v.vervaldatum,
-        dedupeKey: v.dedupeKey,
-        inzetId: v.inzetId ?? null,
-        contractId: v.contractId ?? null,
-        medewerkerId: v.medewerkerId ?? null,
-        toegewezenUserId: v.toegewezenUserId ?? null,
-      })
-      .onConflictDoNothing({ target: acties.dedupeKey })
-      .returning({ id: acties.id });
-    aangemaakt += inserted.length;
   }
 
   // "Urenbon opvragen" bestaat niet meer als automatische actie (afvinken gebeurt op de facturatiepagina):

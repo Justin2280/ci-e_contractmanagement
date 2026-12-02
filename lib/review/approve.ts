@@ -21,8 +21,15 @@ import {
 import { normalizeCompanyName, normalizeContractNumber, normalizePersonName } from "@/lib/normalize";
 import { findByNumber, findChildrenByPrefix } from "@/lib/contracts/numbers";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { normaliseerMaandDag } from "@/lib/settings-schema";
 
 const optDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
+/** "MM-DD" dat echt bestaat (29 februari → 28 februari); anders een foutmelding in gewone taal. */
+const maandDag = (veld: string) =>
+  z
+    .string()
+    .refine((v) => normaliseerMaandDag(v) !== null, `${veld} is geen bestaande datum: gebruik maand-dag, bijvoorbeeld 07-01 voor 1 juli.`)
+    .transform((v) => normaliseerMaandDag(v)!);
 
 export const ApprovePayloadSchema = z.object({
   emailId: z.string().uuid(),
@@ -45,10 +52,10 @@ export const ApprovePayloadSchema = z.object({
     intermediair: z.string().nullable(),
     eindklant: z.string().nullable(),
     indexatie: z.enum(indexatieSoort.enumValues),
-    indexatieMoment: z.string().regex(/^\d{2}-\d{2}$/).nullable(),
+    indexatieMoment: maandDag("Indexatiemoment").nullable(),
     indexatieToelichting: z.string().nullable(),
     indexatieWijze: z.enum(indexatieWijze.enumValues).optional(),
-    indexatieAanvraagMoment: z.string().regex(/^\d{2}-\d{2}$/).nullable().optional(),
+    indexatieAanvraagMoment: maandDag("Aanvraagmoment indexatie").nullable().optional(),
     indexatieKwartaal: z.number().int().min(1).max(4).nullable().optional(),
     betalingstermijnDagen: z.number().int().nullable(),
     facturatieFrequentie: z.string().nullable(),

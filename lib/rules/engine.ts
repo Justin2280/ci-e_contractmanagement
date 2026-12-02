@@ -1,6 +1,6 @@
 import { addDays, addMonths, differenceInCalendarDays, parseISO } from "date-fns";
 import { correctieEindPeriode, periodeVoorDatum } from "@/lib/periods";
-import type { Settings } from "@/lib/settings-schema";
+import { normaliseerMaandDag, type Settings } from "@/lib/settings-schema";
 import { toIsoDate } from "@/lib/format";
 
 /**
@@ -115,9 +115,31 @@ function volgendeVerjaardag(datum: string, today: string, naMaanden: number): st
   return toIsoDate(kandidaat);
 }
 
+/** Een opgeslagen "MM-DD" dat niet leeg is maar ook geen bestaande datum (bv. "31-12" in dag-maand-volgorde). */
+export function indexatieMomentOngeldig(moment: string | null | undefined): boolean {
+  return Boolean(moment && moment.trim()) && normaliseerMaandDag(moment) === null;
+}
+
+/** Geldige "MM-DD" (29 februari → 28 februari), anders de terugvalwaarde; de engine gooit nooit op oude data. */
+export function geldigeMaandDag(moment: string | null | undefined, terugval: string): string {
+  return normaliseerMaandDag(moment) ?? normaliseerMaandDag(terugval) ?? "01-01";
+}
+
+/**
+ * Voert één stap van de engine uit voor één inzet of contract; een fout (bv. een onleesbare datum uit oude data) wordt
+ * gelogd en slaat alleen dat ene item over, zodat de rest van de acties gewoon ontstaat.
+ */
+function perItem(wat: string, stap: () => void) {
+  try {
+    stap();
+  } catch (err) {
+    console.error(`Regels-engine: ${wat} overgeslagen`, err);
+  }
+}
+
 /** Next indexation moment (MM-DD) on or after today. */
 export function volgendIndexatieMoment(today: string, moment: string | null): string {
-  const mmdd = /^\d{2}-\d{2}$/.test(moment ?? "") ? moment! : "01-01";
+  const mmdd = geldigeMaandDag(moment, "01-01");
   const year = Number(today.slice(0, 4));
   const thisYear = `${year}-${mmdd}`;
   return thisYear >= today ? thisYear : `${year + 1}-${mmdd}`;
@@ -131,10 +153,10 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
   const nogNietGestart = (i: RegelInzet) => Boolean(i.startdatumVoorlopig && i.startdatum && i.startdatum > today);
 
   // 1. Verlenging uitvragen (vaste einddatum nadert; een verstreken einddatum valt onder regel 6)
-  for (const i of lopend) {
-    if (i.einddatumType !== "vast" || !i.einddatum || nogNietGestart(i)) continue;
+  for (const i of lopend) perItem(`verlenging ${i.id}`, () => {
+    if (i.einddatumType !== "vast" || !i.einddatum || nogNietGestart(i)) return;
     const dagenTotEinde = daysBetween(today, i.einddatum);
-    if (dagenTotEinde > settings.verlengingDagenVooraf || dagenTotEinde < 0) continue;
+    if (dagenTotEinde > settings.verlengingDagenVooraf || dagenTotEinde < 0) return;
     const opzeg = i.contract?.opzegtermijnDagen ?? 0;
     const uiterlijk = toIsoDate(addDays(parseISO(i.einddatum), -Math.max(opzeg, 14)));
     const wie = `${i.medewerkerNaam} bij ${i.klantNaam ?? "?"}${i.projectNaam ? ` (${i.projectNaam})` : ""}`;
@@ -149,15 +171,15 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       medewerkerId: i.medewerkerId,
       toegewezenUserId: i.actiehouderUserId,
     });
-  }
+  });
 
   // 6. Einde beoordelen: de vaste einddatum is verstreken maar de inzet staat nog op lopend.
   // Er wordt nooit automatisch beëindigd; iemand beslist (beëindigen per einddatum / andere datum / verlengen).
   // Loopt er nog een verlengingsverzoek (regel 1) voor dezelfde einddatum, dan neemt de run dat als de plek
   // om te beslissen en wordt deze actie niet apart aangemaakt.
-  for (const i of lopend) {
-    if (i.einddatumType !== "vast" || !i.einddatum || nogNietGestart(i)) continue;
-    if (daysBetween(today, i.einddatum) >= 0) continue;
+  for (const i of lopend) perItem(`einde ${i.id}`, () => {
+    if (i.einddatumType !== "vast" || !i.einddatum || nogNietGestart(i)) return;
+    if (daysBetween(today, i.einddatum) >= 0) return;
     const wie = `${i.medewerkerNaam} bij ${i.klantNaam ?? "?"}${i.projectNaam ? ` (${i.projectNaam})` : ""}`;
     const contractVerlopen = i.contract?.einddatum && i.contract.einddatum < today ? ` Ook het contract ${i.contract.nummer} liep af op ${i.contract.einddatum}.` : "";
     out.push({
@@ -171,13 +193,13 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       medewerkerId: i.medewerkerId,
       toegewezenUserId: i.actiehouderUserId,
     });
-  }
+  });
 
   // 2. Einddatum controleren (onbepaald / n.t.b. / einde opdracht): elk kwartaal
   if (settings.einddatumControleKwartaal) {
     const { jaar, q, start } = quarterOf(today);
-    for (const i of lopend) {
-      if (i.einddatumType === "vast" || nogNietGestart(i)) continue;
+    for (const i of lopend) perItem(`kwartaalcheck ${i.id}`, () => {
+      if (i.einddatumType === "vast" || nogNietGestart(i)) return;
       out.push({
         soort: "einddatum_controleren",
         titel: `Einddatum controleren: ${i.medewerkerNaam} bij ${i.klantNaam ?? "?"}`,
@@ -189,7 +211,7 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
         medewerkerId: i.medewerkerId,
         toegewezenUserId: i.actiehouderUserId,
       });
-    }
+    });
   }
 
   // 3. Indexatie aanvragen (per contract met jaarlijkse indexatie)
@@ -200,7 +222,7 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
     const key = i.contract.indexatieContractId ?? i.contract.id;
     perContract.set(key, [...(perContract.get(key) ?? []), i]);
   }
-  for (const [contractId, lopendeList] of perContract) {
+  for (const [contractId, lopendeList] of perContract) perItem(`indexatie ${contractId}`, () => {
     const list = lopendeList;
     const c = { ...list[0].contract!, nummer: list[0].contract!.indexatieContractNummer ?? list[0].contract!.nummer };
     const namen = Array.from(new Set(list.map((i) => i.medewerkerNaam))).join(", ");
@@ -210,13 +232,13 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       // (aanvraagmoment), met terugwerkende kracht vanaf het indexatiemoment (meestal 1 januari).
       const jaar = Number(today.slice(0, 4));
       const startJaar = c.startdatum ? Number(c.startdatum.slice(0, 4)) : null;
-      if (startJaar !== null && jaar <= startJaar) continue; // eerste jaar: tarief staat vast
-      const mmdd = /^\d{2}-\d{2}$/.test(c.indexatieAanvraagMoment ?? "") ? c.indexatieAanvraagMoment! : settings.indexatieAchterafAanvraagMoment;
+      if (startJaar !== null && jaar <= startJaar) return; // eerste jaar: tarief staat vast
+      const mmdd = geldigeMaandDag(c.indexatieAanvraagMoment, geldigeMaandDag(settings.indexatieAchterafAanvraagMoment, "09-15"));
       const aanvraagdatum = `${jaar}-${mmdd}`;
       // Bij een CBS-reeks bepaalt de publicatie van het cijfer het moment (zie hieronder); alleen bij "in overleg"
       // (geen reeks om op te wachten) geldt de vaste aanvraagdatum.
-      if (c.indexatie !== "jaarlijks_cbs" && daysBetween(today, aanvraagdatum) > 7) continue;
-      const momentMmdd = /^\d{2}-\d{2}$/.test(c.indexatieMoment ?? "") ? c.indexatieMoment! : "01-01";
+      if (c.indexatie !== "jaarlijks_cbs" && daysBetween(today, aanvraagdatum) > 7) return;
+      const momentMmdd = geldigeMaandDag(c.indexatieMoment, "01-01");
       // Te indexeren: tarief op prijspeil van vóór het indexatiemoment (laatste tariefwijziging ervoor) én
       // gestart vóór dat moment. Wie in het jaar zelf startte heeft al het actuele prijspeil (Mobilis 2023:
       // Broek en Schenk niet geïndexeerd); wie al is geïndexeerd valt weg zodra het tarief is verwerkt.
@@ -224,7 +246,7 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       const ditJaarGestart = list.filter((i) => i.startdatum && i.startdatum >= indexatiemoment);
       const alGeindexeerd = list.filter((i) => !ditJaarGestart.includes(i) && i.laatsteTariefwijziging && i.laatsteTariefwijziging >= indexatiemoment);
       const teIndexeren = list.filter((i) => !ditJaarGestart.includes(i) && !alGeindexeerd.includes(i));
-      if (teIndexeren.length === 0) continue;
+      if (teIndexeren.length === 0) return;
       const anker = teIndexeren[0];
       const periode = correctieEindPeriode(today);
       const peilOud = `${momentMmdd.slice(3)}-${momentMmdd.slice(0, 2)}-${jaar - 1}`;
@@ -232,7 +254,7 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       const kwartaal = c.indexatieKwartaal && c.indexatieKwartaal >= 1 && c.indexatieKwartaal <= 4 ? c.indexatieKwartaal : 2;
       const cbs = input.cbsPerKwartaal?.[kwartaal] ?? (kwartaal === 2 ? (input.cbs ?? null) : null);
       // CBS-reeks: zonder gepubliceerd cijfer is er niets uit te vragen; de bewaking toont "wacht op CBS".
-      if (c.indexatie === "jaarlijks_cbs" && !cbs) continue;
+      if (c.indexatie === "jaarlijks_cbs" && !cbs) return;
       const eindeLopendePeriode = periodeVoorDatum(today).einddatum;
       const dmy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
       const naamMetTarief = (i: RegelInzet) =>
@@ -259,11 +281,11 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
         // (bv. per ongeluk gesloten door het verwerken van de bon van vorig jaar).
         heropenen: alGeindexeerd.length === 0,
       });
-      continue;
+      return;
     }
     const moment = volgendIndexatieMoment(today, c.indexatieMoment);
     const dagenTotMoment = daysBetween(today, moment);
-    if (dagenTotMoment > settings.indexatieWekenVooraf * 7) continue;
+    if (dagenTotMoment > settings.indexatieWekenVooraf * 7) return;
     out.push({
       soort: "indexatie_aanvragen",
       titel: `Indexatie aanvragen: ${c.nummer} (${list[0].klantNaam ?? "?"})`,
@@ -275,23 +297,23 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       medewerkerId: list[0].medewerkerId,
       toegewezenUserId: list[0].actiehouderUserId,
     });
-  }
+  });
 
   // 3b. Tariefverhoging voorstellen bij inzetten zonder indexatieclausule.
   // Het logische moment is de verjaardag van de laatste tariefwijziging, of eerder als er al een
   // verlenging/einde-beoordeling loopt: dan gaat de tariefvraag mee met die verlenging.
   const verlengingsInzetten = new Set(out.filter((a) => a.soort === "verlenging_uitvragen" || a.soort === "einde_beoordelen").map((a) => a.inzetId));
-  for (const i of lopend) {
-    if (nogNietGestart(i)) continue;
+  for (const i of lopend) perItem(`tariefvoorstel ${i.id}`, () => {
+    if (nogNietGestart(i)) return;
     const indexatie = i.contract?.indexatie ?? "onbekend";
-    if (!["onbekend", "geen"].includes(indexatie)) continue;
+    if (!["onbekend", "geen"].includes(indexatie)) return;
     const laatste = i.laatsteTariefwijziging ?? i.startdatum;
-    if (!laatste) continue;
+    if (!laatste) return;
     const maanden = maandenTussen(laatste, today);
     const verjaardag = volgendeVerjaardag(laatste, today, settings.indexatieVoorstelNaMaanden);
     // Zes weken vóór de verjaardag van de laatste wijziging, of meteen als er al een verlenging loopt.
     const bijVerlenging = verlengingsInzetten.has(i.id) && maanden >= settings.indexatieVoorstelNaMaanden;
-    if (!bijVerlenging && daysBetween(today, verjaardag) > 42) continue;
+    if (!bijVerlenging && daysBetween(today, verjaardag) > 42) return;
     const jaar = (bijVerlenging ? today : verjaardag).slice(0, 4);
     const voorstel = input.cbs && i.tarief ? Math.round(i.tarief * (1 + input.cbs.percentage / 100) * 100) / 100 : null;
     const details = [
@@ -311,16 +333,16 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       medewerkerId: i.medewerkerId,
       toegewezenUserId: i.actiehouderUserId,
     });
-  }
+  });
 
   // 4. Contract opvragen
-  for (const i of lopend) {
+  for (const i of lopend) perItem(`contract opvragen ${i.id}`, () => {
     const gestart = i.startdatum ? daysBetween(i.startdatum, today) >= settings.contractOpvragenDagenNaStart : false;
     const geenContract = !i.contractId && !i.contractnummerTekst;
-    if (!(i.status === "contract_wachten" || (gestart && geenContract))) continue;
+    if (!(i.status === "contract_wachten" || (gestart && geenContract))) return;
     // Een afgesproken inzet die nog moet starten heeft al een eigen actie ("overeenkomst opvragen");
     // pas als de startdatum is bereikt wordt het echt urgent.
-    if (i.status === "contract_wachten" && i.startdatum && i.startdatum > today) continue;
+    if (i.status === "contract_wachten" && i.startdatum && i.startdatum > today) return;
     out.push({
       soort: "contract_opvragen",
       titel: `Contract opvragen: ${i.medewerkerNaam} bij ${i.klantNaam ?? "?"}`,
@@ -334,7 +356,7 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       medewerkerId: i.medewerkerId,
       toegewezenUserId: i.actiehouderUserId,
     });
-  }
+  });
 
   // De automatische actie "Urenbon opvragen" is vervallen: urenbon en facturatie worden op de facturatiepagina afgevinkt.
 

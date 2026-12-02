@@ -13,12 +13,17 @@ export function normaliseerMaandDag(waarde: string | null | undefined): string |
 }
 
 /** Dag en maand uit het instellingenformulier → "MM-DD", of een foutmelding in gewone taal. */
-export function maandDagUitInvoer(dag: string | number | null | undefined, maand: string | number | null | undefined): { ok: true; waarde: string } | { ok: false; fout: string } {
+export function maandDagUitInvoer(
+  dag: string | number | null | undefined,
+  maand: string | number | null | undefined,
+  opts: { veld?: string } = {},
+): { ok: true; waarde: string } | { ok: false; fout: string } {
   const voorbeeld = "Kies een bestaande dag en maand, bijvoorbeeld 15 januari.";
+  const veld = opts.veld ?? "Datum voor het jaarlijkse formulier";
   const d = Number(String(dag ?? "").trim());
   const m = Number(String(maand ?? "").trim());
   if (!String(dag ?? "").trim() || !String(maand ?? "").trim() || !Number.isInteger(d) || !Number.isInteger(m) || m < 1 || m > 12 || d < 1 || d > 31) {
-    return { ok: false, fout: `Datum voor het jaarlijkse formulier is niet geldig. ${voorbeeld}` };
+    return { ok: false, fout: `${veld} is niet geldig. ${voorbeeld}` };
   }
   const max = m === 2 ? 29 : DAGEN_IN_MAAND[m - 1];
   if (d > max) return { ok: false, fout: `${MAANDEN[m - 1].charAt(0).toUpperCase()}${MAANDEN[m - 1].slice(1)} heeft geen ${d} dagen. ${voorbeeld}` };
@@ -26,11 +31,26 @@ export function maandDagUitInvoer(dag: string | number | null | undefined, maand
   return { ok: true, waarde: `${String(m).padStart(2, "0")}-${String(echt).padStart(2, "0")}` };
 }
 
+/** Maand-dag uit een formulier met een dag- en een maandveld; beide leeg = geen waarde (null). */
+export function optioneleMaandDag(dag: unknown, maand: unknown, veld: string): { ok: true; waarde: string | null } | { ok: false; fout: string } {
+  const d = String(dag ?? "").trim();
+  const m = String(maand ?? "").trim();
+  if (!d && !m) return { ok: true, waarde: null };
+  if (!d || !m) return { ok: false, fout: `${veld}: vul zowel de dag als de maand in, of laat beide leeg.` };
+  return maandDagUitInvoer(d, m, { veld });
+}
+
 export const SettingsSchema = z.object({
   verlengingDagenVooraf: z.number().int().min(7).max(365).default(60),
   indexatieWekenVooraf: z.number().int().min(1).max(26).default(6),
-  /** "MM-DD" waarop bij indexatie achteraf (correctie) het percentage wordt aangevraagd; CBS-cijfers over Q2 zijn dan bekend. */
-  indexatieAchterafAanvraagMoment: z.string().regex(/^\d{2}-\d{2}$/).default("09-15"),
+  /**
+   * "MM-DD" waarop bij indexatie achteraf (correctie) het percentage wordt aangevraagd; CBS-cijfers over Q2 zijn dan bekend.
+   * Een ongeldige opgeslagen waarde valt terug op 15 september (en laat niet alle instellingen terugvallen).
+   */
+  indexatieAchterafAanvraagMoment: z
+    .string()
+    .transform((s) => normaliseerMaandDag(s) ?? "09-15")
+    .default("09-15"),
   /** Dagen na het versturen van een mail waarna we zonder reactie een herinnering willen sturen. */
   opvolgenNaDagen: z.number().int().min(1).max(90).default(14),
   /** Zonder indexatieclausule: na hoeveel maanden zonder tariefwijziging stellen we een verhoging voor. */

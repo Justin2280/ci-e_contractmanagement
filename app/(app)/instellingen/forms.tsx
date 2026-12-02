@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { Settings } from "@/lib/settings";
+import { MaandDagVeld } from "@/components/app/maand-dag-veld";
 import { addVoorbeeld, fetchSentCandidates, importSentAsVoorbeelden, renewSubscription, updateRegels, updateStijl, updateTevredenheid, updateUser, verstuurMaandoverzicht, type SentCandidate } from "./actions";
 import type { ActionState } from "../inzetten/actions";
 
@@ -34,8 +35,8 @@ export function RegelsForm({ settings, isAdmin }: { settings: Settings; isAdmin:
       <F label="Indexatie aanvragen (weken vóór indexatiemoment)">
         <Input name="indexatieWekenVooraf" type="number" defaultValue={settings.indexatieWekenVooraf} />
       </F>
-      <F label="Indexatie achteraf: aanvraagmoment (MM-DD, CBS-cijfers bekend)">
-        <Input name="indexatieAchterafAanvraagMoment" defaultValue={settings.indexatieAchterafAanvraagMoment} placeholder="09-15" />
+      <F label="Indexatie achteraf: aanvraagmoment (dag en maand, CBS-cijfers bekend)">
+        <MaandDagVeld naam="indexatieAchterafAanvraagMoment" waarde={settings.indexatieAchterafAanvraagMoment} />
       </F>
       <F label="Tariefverhoging voorstellen na (maanden zonder wijziging, geen clausule)">
         <Input name="indexatieVoorstelNaMaanden" type="number" defaultValue={settings.indexatieVoorstelNaMaanden} />

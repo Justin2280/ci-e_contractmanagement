@@ -33,7 +33,9 @@ function regelsForm(extra: Record<string, string> = {}) {
   const velden: Record<string, string> = {
     verlengingDagenVooraf: String(s.verlengingDagenVooraf),
     indexatieWekenVooraf: String(s.indexatieWekenVooraf),
-    indexatieAchterafAanvraagMoment: s.indexatieAchterafAanvraagMoment,
+    // Aanvraagmoment als dag + maand (B-039); opgeslagen als "MM-DD".
+    indexatieAchterafAanvraagMomentDag: String(Number(s.indexatieAchterafAanvraagMoment.slice(3, 5))),
+    indexatieAchterafAanvraagMomentMaand: String(Number(s.indexatieAchterafAanvraagMoment.slice(0, 2))),
     opvolgenNaDagen: String(s.opvolgenNaDagen),
     indexatieVoorstelNaMaanden: String(s.indexatieVoorstelNaMaanden),
     contractOpvragenDagenNaStart: String(s.contractOpvragenDagenNaStart),
@@ -144,6 +146,33 @@ describe("instellingen: alleen beheerders voor wat naar buiten gaat", () => {
     expect(r?.message).toContain("geen-adres");
     const c = await A.updateStijl(null, stijlForm({ standaardCc: "x@" }));
     expect(c?.ok).toBe(false);
+  });
+
+  it("aanvraagmoment indexatie achteraf: dag + maand, onmogelijke datum in gewoon Nederlands geweigerd (B-039)", async () => {
+    ik = admin;
+    const fout = await A.updateRegels(null, regelsForm({ indexatieAchterafAanvraagMomentDag: "31", indexatieAchterafAanvraagMomentMaand: "9" }));
+    expect(fout?.ok).toBe(false);
+    expect(fout?.message).toContain("September heeft geen 31 dagen");
+    const ok = await A.updateRegels(null, regelsForm({ indexatieAchterafAanvraagMomentDag: "1", indexatieAchterafAanvraagMomentMaand: "10" }));
+    expect(ok?.ok).toBe(true);
+    expect((await getSettings()).indexatieAchterafAanvraagMoment).toBe("10-01");
+    await A.updateRegels(null, regelsForm());
+  });
+
+  it("het opslaan van één formulier zet de instellingen van een ander formulier niet terug op de standaard", async () => {
+    ik = admin;
+    expect((await A.updateStijl(null, stijlForm({ handtekening: "Met vriendelijke groet, Justin", stijlInstructies: "Kort en zakelijk." })))?.ok).toBe(true);
+    expect((await A.updateRegels(null, regelsForm({ verlengingDagenVooraf: "75" })))?.ok).toBe(true);
+    let s = await getSettings();
+    expect(s.verlengingDagenVooraf).toBe(75);
+    expect(s.handtekening).toBe("Met vriendelijke groet, Justin");
+    expect(s.stijlInstructies).toBe("Kort en zakelijk.");
+    expect((await A.updateTevredenheid(null, tevredenheidForm(`https://forms.office.com/Pages/ResponsePage.aspx?id=${ID}`)))?.ok).toBe(true);
+    s = await getSettings();
+    expect(s.verlengingDagenVooraf).toBe(75);
+    expect(s.handtekening).toBe("Met vriendelijke groet, Justin");
+    await A.updateRegels(null, regelsForm());
+    await A.updateStijl(null, stijlForm());
   });
 
   it("schrijft wijzigingen naar audit_log met oude en nieuwe waarde, zonder stijlteksten", async () => {

@@ -1,3 +1,5 @@
+import { normaliseerMaandDag } from "@/lib/settings-schema";
+
 /** Standaard CBS-kwartaal als het contract niets zegt (jaarmutatie 2e kwartaal). */
 export const STANDAARD_KWARTAAL = 2;
 
@@ -47,7 +49,7 @@ export function indexatieReferentie(
   const kwartaal = indexatieKwartaalVan(contract);
   const jaarNu = Number(today.slice(0, 4));
   if ((contract?.indexatieWijze ?? "vooraf") === "achteraf_correctie") return { jaar: jaarNu, kwartaal };
-  const mmdd = /^\d{2}-\d{2}$/.test(contract?.indexatieMoment ?? "") ? contract!.indexatieMoment! : "01-01";
+  const mmdd = normaliseerMaandDag(contract?.indexatieMoment) ?? "01-01";
   const momentJaar = `${jaarNu}-${mmdd}` >= today ? jaarNu : jaarNu + 1;
   return { jaar: momentJaar - 1, kwartaal };
 }

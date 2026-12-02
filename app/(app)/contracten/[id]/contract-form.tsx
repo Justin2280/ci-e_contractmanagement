@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { MaandDagVeld } from "@/components/app/maand-dag-veld";
 import { CONTRACT_SOORT_LABELS, CONTRACT_STATUS_LABELS, EINDDATUM_TYPE_LABELS, INDEXATIE_LABELS, INDEXATIE_WIJZE_LABELS } from "@/lib/labels";
 
 interface Option {
@@ -85,14 +86,14 @@ export function ContractForm({
       <F label="Indexatie">
         <SelectField name="indexatie" defaultValue={v("indexatie")} options={Object.entries(INDEXATIE_LABELS)} />
       </F>
-      <F label="Indexatiemoment (MM-DD)">
-        <Input name="indexatieMoment" defaultValue={v("indexatieMoment")} placeholder="01-01" />
+      <F label="Indexatiemoment (dag en maand; leeg = 1 januari)">
+        <MaandDagVeld naam="indexatieMoment" waarde={v("indexatieMoment")} leegToegestaan />
       </F>
       <F label="Indexatiewijze">
         <SelectField name="indexatieWijze" defaultValue={v("indexatieWijze") || "vooraf"} options={Object.entries(INDEXATIE_WIJZE_LABELS)} />
       </F>
-      <F label="Aanvraagmoment indexatie (MM-DD, leeg = instelling)">
-        <Input name="indexatieAanvraagMoment" defaultValue={v("indexatieAanvraagMoment")} placeholder="bv. 09-15 (15 september) bij achteraf" />
+      <F label="Aanvraagmoment indexatie achteraf (dag en maand; leeg = instelling)">
+        <MaandDagVeld naam="indexatieAanvraagMoment" waarde={v("indexatieAanvraagMoment")} leegToegestaan />
       </F>
       <F label="Indexatie toelichting (clausule)">
         <Input name="indexatieToelichting" defaultValue={v("indexatieToelichting")} placeholder="CBS 7112, index 1e kwartaal t.o.v. 1e kwartaal vorig jaar…" />
