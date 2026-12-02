@@ -25,7 +25,9 @@ Voortgangsindex. **Hervatten:** lees dit bestand en ga verder bij het eerste ond
 | 4B | Fixes toegang en veiligheid (branch `qa-fix/veiligheid`, 6 commits): B-001, B-058, B-060 t/m B-064 | Opus | klaar: overgenomen op de PR-branch (2 dec) |
 | 4C | Fixes regels, indexatie, datums (B-039 t/m B-057, B-103, B-112 indexatie-deel, B-116 dubbel verwerken); branch `qa-fix/regels` (4 commits) | Opus | klaar: overgenomen op de PR-branch (2 dec); 303 tests groen |
 | 4D | Fixes beoordelen, intake, tarieven, facturatieregels (B-065 t/m B-085, B-112 t/m B-115); branch `qa-fix/beoordelen` vanaf 47b8386 | Opus | bezig (gestart 2 dec) |
-| 4E | Schermen: fouten (B-087, B-089, B-091, B-093, B-095 t/m B-111, B-116 t/m B-119), klanttevredenheid in een apart venster, Justins keuzes (F1, M3, D8/W5, M1, R11), 3D zonder overleg | Opus | open |
+| 4E-1 | Schermen Dashboard, Acties, menu: B-111, B-098, B-087, B-116 (toewijzen), klanttevredenheid in een apart venster, één kaart per inzet (M3), dubbele actiesoorten (D8/W5), tegels klikken door, menuvolgorde; branch `qa-fix/schermen-acties` vanaf baa261e | Opus | bezig (gestart 2 dec) |
+| 4E-2 | Schermen Facturatie (F1, F3, F4), Inzet (M1, R11, B-099, B-105, B-106), meldingen en notatie (B-104, B-097, B-110, B-089), Klanten/Contracten/Instellingen/Klanttevredenheid (D9, M7, M2, M5, D7, M6, B-091, B-093, B-107); branch `qa-fix/schermen-overig` vanaf baa261e | Opus | bezig (gestart 2 dec) |
+| 4E-3 | Kleine nabeurt na 4D: Inbox (wat kwam er uit een verwerkte mail, W7), bevestiging uit dienst (B-102), wat 4E-1/4E-2 lieten liggen | orchestrator/Opus | open (na 4D) |
 | 4F | Keuzelijst voor Justin uit 3D | orchestrator | klaar (besluiten van 2 december staan onderaan) |
 | 4G | Vervolgproject uitschrijven (`docs/qa/vervolg-vereenvoudiging.md`): B3, B4, B5/B6, M8 | orchestrator | klaar |
 | 5 | Hertest, rooktest, eindcontrole in de draaiende app, slotrapport | Sonnet + orchestrator | open |
