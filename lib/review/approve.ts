@@ -118,11 +118,24 @@ export const ApprovePayloadSchema = z.object({
 });
 export type ApprovePayload = z.infer<typeof ApprovePayloadSchema>;
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 export async function approveExtraction(payload: ApprovePayload, userId: string, opts: { today?: string } = {}) {
   const p = ApprovePayloadSchema.parse(payload);
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   /** Meldingen over tarieven voor de beoordelaar (gepland, begrensd op de startdatum, alleen historie). */
   const tariefMeldingen: string[] = [];
+  // Einddatum vóór startdatum is geen geldige looptijd (B-081).
+  const eindVoorStart = (x: { startdatum: string | null; einddatum: string | null; einddatumType: string }) =>
+    x.einddatumType === "vast" && Boolean(x.einddatum && x.startdatum && x.einddatum < x.startdatum);
+  if (eindVoorStart(p.contract)) throw new Error("De einddatum van het contract ligt vóór de startdatum; pas een van beide aan.");
+  for (const persoon of p.personen) {
+    if (!persoon.overslaan && !persoon.uitDienst && eindVoorStart(persoon)) throw new Error(`De einddatum van ${persoon.naam} ligt vóór de startdatum; pas een van beide aan.`);
+  }
+  // Een ongeldig e-mailadres uit het document wordt niet opgeslagen (B-081).
+  const geldigeMail = (e: string | null) => (e && EMAIL.test(e.trim()) ? e.trim() : null);
+  p.klant.factuurEmail = geldigeMail(p.klant.factuurEmail);
+  p.contactpersonen = p.contactpersonen.map((c) => ({ ...c, email: geldigeMail(c.email) }));
 
   return db.transaction(async (tx) => {
     // Eenmalig: een al verwerkte of genegeerde mail wordt geweigerd (B-066, B-114).
@@ -471,27 +484,55 @@ export async function controleerInzetVanMedewerker(tx: Tx, inzetId: string, mede
   }
 }
 
+export interface UitDienstAanpassing {
+  id: string;
+  /** Hoe de inzet vóór het uit dienst melden stond; "Weer in dienst" zet dit terug. */
+  vorige: { einddatum: string | null; einddatumType: string; status: string; notities: string | null };
+  naar: { einddatum: string | null; status: string };
+  /** De inzet zou pas na de uitdienstdatum starten: gaat niet door. */
+  nietGestart: boolean;
+}
+
+const UIT_DIENST_LOG = "inzet.uit_dienst_aangepast";
+
 /**
- * Markeert een medewerker als uit dienst: actief = false, alle lopende inzetten
- * beëindigd per de uitdienstdatum en hun open acties genegeerd.
+ * Markeert een medewerker als uit dienst (B-083/B-102): actief = false, en alleen de lopende inzetten
+ * die NA de uitdienstdatum doorlopen (einddatum later of geen einddatum) worden ingekort tot die datum.
+ * Een inzet met een eerdere einddatum blijft zoals hij is; een inzet die pas na de uitdienstdatum zou
+ * starten krijgt geen einddatum maar status "beëindigd" met een notitie dat hij niet doorgaat. De
+ * vorige stand komt per inzet in het audit-log, zodat "Weer in dienst" hem kan herstellen. Open acties
+ * van de aangepaste inzetten worden genegeerd.
  */
 export async function zetMedewerkerUitDienst(
   tx: Tx,
   medewerkerId: string,
   uitDienstOp: string,
-  opts: { extraInzetIds?: string[] } = {},
-): Promise<{ beeindigd: string[] }> {
+  opts: { extraInzetIds?: string[]; userId?: string | null } = {},
+): Promise<{ beeindigd: string[]; aangepast: UitDienstAanpassing[] }> {
   await tx.update(medewerkers).set({ actief: false, uitDienstOp }).where(eq(medewerkers.id, medewerkerId));
   const lopend = await tx.query.inzetten.findMany({
     where: and(eq(inzetten.medewerkerId, medewerkerId), inArray(inzetten.status, LOPENDE_STATUSSEN)),
   });
-  const ids = lopend.map((i) => i.id);
-  if (ids.length) {
-    await tx
-      .update(inzetten)
-      .set({ status: "beeindigd", einddatum: uitDienstOp, einddatumType: "vast" })
-      .where(inArray(inzetten.id, ids));
+  const aangepast: UitDienstAanpassing[] = [];
+  for (const i of lopend) {
+    const vorige = { einddatum: i.einddatum, einddatumType: i.einddatumType, status: i.status, notities: i.notities };
+    const nietGestart = Boolean(i.startdatum && i.startdatum > uitDienstOp);
+    if (nietGestart) {
+      const notitie = `Gaat niet door: medewerker uit dienst per ${uitDienstOp} (inzet zou starten op ${i.startdatum}).`;
+      await tx
+        .update(inzetten)
+        .set({ status: "beeindigd", notities: [i.notities, notitie].filter(Boolean).join("\n") })
+        .where(eq(inzetten.id, i.id));
+      aangepast.push({ id: i.id, vorige, naar: { einddatum: i.einddatum, status: "beeindigd" }, nietGestart });
+    } else if (i.einddatumType !== "vast" || !i.einddatum || i.einddatum > uitDienstOp) {
+      await tx.update(inzetten).set({ status: "beeindigd", einddatum: uitDienstOp, einddatumType: "vast" }).where(eq(inzetten.id, i.id));
+      aangepast.push({ id: i.id, vorige, naar: { einddatum: uitDienstOp, status: "beeindigd" }, nietGestart });
+    }
   }
+  for (const a of aangepast) {
+    await tx.insert(auditLog).values({ userId: opts.userId ?? null, actie: UIT_DIENST_LOG, entiteit: "inzet", entiteitId: a.id, details: { medewerkerId, uitDienstOp, vorige: a.vorige, naar: a.naar } });
+  }
+  const ids = aangepast.map((a) => a.id);
   const actieIds = [...new Set([...ids, ...(opts.extraInzetIds ?? [])])];
   if (actieIds.length) {
     await tx
@@ -499,12 +540,32 @@ export async function zetMedewerkerUitDienst(
       .set({ status: "genegeerd", afgerondOp: new Date() })
       .where(and(inArray(acties.inzetId, actieIds), inArray(acties.status, ["open", "conceptmail_klaar"])));
   }
-  return { beeindigd: ids };
+  return { beeindigd: ids, aangepast };
 }
 
-/** Maakt een uit-dienst-markering ongedaan (inzetten blijven zoals ze zijn). */
-export async function herstelMedewerkerInDienst(tx: Tx, medewerkerId: string): Promise<void> {
+/**
+ * Maakt een uit-dienst-markering ongedaan en zet de inzetten terug die door het uit dienst melden zijn
+ * aangepast (B-102), voor zover ze sindsdien niet anders zijn gewijzigd. Geeft de herstelde inzetten terug.
+ */
+export async function herstelMedewerkerInDienst(tx: Tx, medewerkerId: string): Promise<{ hersteld: string[] }> {
+  const m = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.id, medewerkerId) });
   await tx.update(medewerkers).set({ actief: true, uitDienstOp: null }).where(and(eq(medewerkers.id, medewerkerId), ne(medewerkers.actief, true)));
+  const hersteld: string[] = [];
+  if (!m?.uitDienstOp) return { hersteld };
+  const log = await tx.query.auditLog.findMany({ where: and(eq(auditLog.actie, UIT_DIENST_LOG), eq(auditLog.entiteit, "inzet")) });
+  for (const regel of log) {
+    const d = regel.details as { medewerkerId?: string; uitDienstOp?: string; vorige?: UitDienstAanpassing["vorige"]; naar?: UitDienstAanpassing["naar"] } | null;
+    if (!d?.vorige || d.medewerkerId !== medewerkerId || d.uitDienstOp !== m.uitDienstOp || !regel.entiteitId || hersteld.includes(regel.entiteitId)) continue;
+    const i = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, regel.entiteitId) });
+    // Alleen terugzetten als de inzet nog staat zoals het uit dienst melden hem achterliet.
+    if (!i || i.status !== d.naar?.status || (i.einddatum ?? null) !== (d.naar?.einddatum ?? null)) continue;
+    await tx
+      .update(inzetten)
+      .set({ einddatum: d.vorige.einddatum, einddatumType: d.vorige.einddatumType as typeof i.einddatumType, status: d.vorige.status as typeof i.status, notities: d.vorige.notities })
+      .where(eq(inzetten.id, i.id));
+    hersteld.push(i.id);
+  }
+  return { hersteld };
 }
 
 void isNull;

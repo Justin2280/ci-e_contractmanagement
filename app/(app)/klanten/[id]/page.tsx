@@ -8,12 +8,11 @@ import { Button } from "@/components/ui/button";
 import { getKlant } from "@/lib/queries/master";
 import { fmtDateShort, fmtMoney } from "@/lib/format";
 import { CONTRACT_SOORT_LABELS } from "@/lib/labels";
-import { KlantForm, ContactpersoonForm } from "./klant-form";
-import { deleteContactpersoon, updateContactpersoon } from "../actions";
+import { KlantForm, ContactpersoonForm, ContactBewerkForm } from "./klant-form";
+import { deleteContactpersoon } from "../actions";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { enqueteReacties } from "@/lib/db/schema";
-import { Input } from "@/components/ui/input";
 
 export default async function KlantPage({ params }: PageProps<"/klanten/[id]">) {
   const { id } = await params;
@@ -52,20 +51,7 @@ export default async function KlantPage({ params }: PageProps<"/klanten/[id]">) 
                     </div>
                     <div className="text-xs text-muted-foreground">{[c.rol, c.email ?? "geen e-mail", c.telefoon].filter(Boolean).join(" · ")}</div>
                   </summary>
-                  <form action={updateContactpersoon} className="mt-2 space-y-1.5">
-                    <input type="hidden" name="id" value={c.id} />
-                    <input type="hidden" name="klantId" value={k.id} />
-                    <Input name="naam" defaultValue={c.naam} className="h-8" />
-                    <Input name="email" type="email" defaultValue={c.email ?? ""} placeholder="E-mail" className="h-8" />
-                    <Input name="telefoon" defaultValue={c.telefoon ?? ""} placeholder="Telefoon" className="h-8" />
-                    <Input name="rol" defaultValue={c.rol ?? ""} placeholder="Rol" className="h-8" />
-                    <label className="flex items-center gap-2 text-xs">
-                      <input type="checkbox" name="enqueteJaarlijks" defaultChecked={c.enqueteJaarlijks} /> Krijgt het jaarlijkse tevredenheidsformulier
-                    </label>
-                    <Button type="submit" size="sm" variant="secondary" className="h-7 text-xs">
-                      Opslaan
-                    </Button>
-                  </form>
+                  <ContactBewerkForm klantId={k.id} contact={c} />
                 </details>
                 <form action={deleteContactpersoon}>
                   <input type="hidden" name="id" value={c.id} />

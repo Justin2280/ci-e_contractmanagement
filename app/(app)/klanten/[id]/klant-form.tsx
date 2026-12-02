@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
-import { addContactpersoon, updateKlant } from "../actions";
+import { addContactpersoon, updateContactpersoon, updateKlant } from "../actions";
 import type { ActionState } from "../../inzetten/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -85,6 +85,34 @@ export function ContactpersoonForm({ klantId }: { klantId: string }) {
         Toevoegen
       </Button>
       {state && !state.ok ? <span className="text-sm text-destructive md:col-span-5">{state.message}</span> : null}
+    </form>
+  );
+}
+
+/** Bewerken van een bestaande contactpersoon, met een melding bij ongeldige invoer (B-081). */
+export function ContactBewerkForm({
+  klantId,
+  contact,
+}: {
+  klantId: string;
+  contact: { id: string; naam: string; email: string | null; telefoon: string | null; rol: string | null; enqueteJaarlijks: boolean };
+}) {
+  const [state, action, pending] = useActionState<ActionState, FormData>(updateContactpersoon, null);
+  return (
+    <form action={action} className="mt-2 space-y-1.5">
+      <input type="hidden" name="id" value={contact.id} />
+      <input type="hidden" name="klantId" value={klantId} />
+      <Input name="naam" defaultValue={contact.naam} className="h-8" />
+      <Input name="email" type="email" defaultValue={contact.email ?? ""} placeholder="E-mail" className="h-8" />
+      <Input name="telefoon" defaultValue={contact.telefoon ?? ""} placeholder="Telefoon" className="h-8" />
+      <Input name="rol" defaultValue={contact.rol ?? ""} placeholder="Rol" className="h-8" />
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" name="enqueteJaarlijks" defaultChecked={contact.enqueteJaarlijks} /> Krijgt het jaarlijkse tevredenheidsformulier
+      </label>
+      <Button type="submit" size="sm" variant="secondary" className="h-7 text-xs" disabled={pending}>
+        Opslaan
+      </Button>
+      {state ? <span className={`ml-2 text-xs ${state.ok ? "text-emerald-700" : "text-destructive"}`}>{state.message}</span> : null}
     </form>
   );
 }

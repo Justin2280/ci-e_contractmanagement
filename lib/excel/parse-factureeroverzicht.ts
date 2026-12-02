@@ -83,7 +83,13 @@ export function excelSerialToIso(serial: number): string {
  * Parses the many ways dates appear in the sheet: serial numbers, Date objects,
  * "2-2-2026", "15-07-204" (typo for 2024), "N.T.B.", "Onbp.".
  */
-export function parseExcelDate(v: Cell): { iso: string | null; type: "vast" | "ntb" | "onbepaald"; warning?: string } {
+/** Bestaat deze datum echt (geen 31 februari, geen maand 13)? */
+function bestaat(jaar: number, maand: number, dag: number): boolean {
+  const d = new Date(Date.UTC(jaar, maand - 1, dag));
+  return d.getUTCFullYear() === jaar && d.getUTCMonth() === maand - 1 && d.getUTCDate() === dag;
+}
+
+export function parseExcelDate(v: Cell): { iso: string | null; type: "vast" | "ntb" | "onbepaald"; warning?: string; ongeldig?: boolean } {
   if (v === null || v === undefined || v === "") return { iso: null, type: "vast" };
   if (v instanceof Date) {
     return { iso: `${v.getUTCFullYear()}-${pad(v.getUTCMonth() + 1)}-${pad(v.getUTCDate())}`, type: "vast" };
@@ -105,18 +111,30 @@ export function parseExcelDate(v: Cell): { iso: string | null; type: "vast" | "n
     } else if (m[3].length === 2) {
       year = 2000 + year;
     }
+    // Een datum die niet bestaat ("31-02-2026", "1-13-2026") wordt niet stil iets anders (B-084).
+    if (!bestaat(year, Number(m[2]), Number(m[1]))) return { iso: null, type: "vast", warning: `Datum "${s}" bestaat niet`, ongeldig: true };
     return { iso: `${year}-${pad(Number(m[2]))}-${pad(Number(m[1]))}`, type: "vast", warning };
   }
   const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso && !bestaat(Number(iso[1]), Number(iso[2]), Number(iso[3]))) return { iso: null, type: "vast", warning: `Datum "${s}" bestaat niet`, ongeldig: true };
   if (iso) return { iso: iso[0], type: "vast" };
   return { iso: null, type: "vast", warning: `Datum niet herkend: "${s}"` };
 }
 
+/**
+ * Leest een tarief uit een cel: getal, "95,50", "€ 1.234,50" (punt als duizendtal-scheiding) en "95,-" (B-084).
+ * Tekst erachter ("€95,50 incl. ICT") telt niet mee; onleesbaar of negatief geeft null.
+ */
 export function parseTarief(v: Cell): number | null {
   if (v === null || v === undefined || v === "") return null;
-  if (typeof v === "number") return Math.round(v * 100) / 100;
-  const s = String(v).replace(/[€\s]/g, "").replace(",", ".");
-  const n = Number(s);
+  if (typeof v === "number") return v >= 0 ? Math.round(v * 100) / 100 : null;
+  const m = String(v)
+    .replace(/[€\s]/g, "")
+    .match(/^(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}|-{1,2}))?(?:\.(\d{1,2}))?/);
+  if (!m) return null;
+  const geheel = Number(m[1].replace(/\./g, ""));
+  const decimalen = m[2] && !m[2].startsWith("-") ? m[2] : (m[3] ?? "");
+  const n = Number(`${geheel}.${decimalen || "0"}`);
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 
@@ -170,6 +188,11 @@ export function parseFactureerOverzicht(buffer: Buffer | ArrayBuffer, opts: { to
     const rowWarnings: string[] = [];
     const start = parseExcelDate(row[1]);
     const eind = parseExcelDate(row[2]);
+    // Een niet-bestaande datum: deze rij overslaan met een melding, in plaats van de hele import te laten mislukken (B-084).
+    if (start.ongeldig || eind.ongeldig) {
+      warnings.push(`Rij ${rij} (${medewerker}) overgeslagen: ${[start, eind].filter((d) => d.ongeldig).map((d) => d.warning).join("; ")}`);
+      return;
+    }
     if (start.warning) rowWarnings.push(start.warning);
     if (eind.warning) rowWarnings.push(eind.warning);
     const notitieD = str(row[3]);
@@ -191,7 +214,11 @@ export function parseFactureerOverzicht(buffer: Buffer | ArrayBuffer, opts: { to
       einddatumType: eind.iso ? "vast" : eind.type === "vast" ? "onbepaald" : eind.type,
       notitieD,
       contractnummer: str(row[4]),
-      tarief: parseTarief(row[5]),
+      tarief: (() => {
+        const t = parseTarief(row[5]);
+        if (t === null && row[5] !== null && row[5] !== undefined && String(row[5]).trim() !== "") rowWarnings.push(`Tarief "${String(row[5]).trim()}" niet gelezen`);
+        return t;
+      })(),
       tariefNotitie: str(row[6]),
       klant,
       klantNotitie,

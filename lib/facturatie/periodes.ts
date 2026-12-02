@@ -1,8 +1,7 @@
 import { and, eq, inArray, lte } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { facturatiePeriodes, facturatieRegels, inzetten } from "@/lib/db/schema";
-import { inzetActiefInPeriode, periodesVoorJaar } from "@/lib/periods";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { facturatiePeriodes, facturatieRegels } from "@/lib/db/schema";
+import { periodesVoorJaar } from "@/lib/periods";
 
 /** Makes sure this year's periods exist and every started period has rows for the active assignments. */
 export async function ensurePeriodesEnRegels(today: string): Promise<{ periodes: number; regels: number }> {
@@ -19,18 +18,40 @@ export async function ensurePeriodesEnRegels(today: string): Promise<{ periodes:
   return { periodes: nieuwePeriodes, regels: await vulRegelsVoorGestartePeriodes(today) };
 }
 
+/**
+ * Looptijd van een inzet voor de facturatie (B-072, B-073, B-115): van de startdatum (zonder startdatum: de
+ * aanmaakdatum) tot de einddatum, ongeacht of de status al vooruit op "beëindigd" is gezet. Een beëindigde
+ * inzet zonder einddatum (bv. gaat niet door) krijgt geen nieuwe regels.
+ */
+export function looptijdVoorFacturatie(i: { startdatum: string | null; einddatum: string | null; einddatumType: string; status: string; createdAt: Date }): { van: string; tot: string } | null {
+  const tot = i.einddatumType === "vast" || i.status === "beeindigd" ? i.einddatum : null;
+  if (i.status === "beeindigd" && !tot) return null;
+  return { van: i.startdatum ?? i.createdAt.toISOString().slice(0, 10), tot: tot ?? "9999-12-31" };
+}
+
+function nogNietsAfgevinkt(r: { urenbonOntvangen: boolean; urenBon: string | null; gefactureerd: boolean; opmerking: string | null }): boolean {
+  return !r.urenbonOntvangen && r.urenBon === null && !r.gefactureerd && !(r.opmerking ?? "").trim();
+}
+
+/**
+ * Vult de regels van gestarte, open periodes aan voor elke inzet waarvan de looptijd de periode raakt, en
+ * ruimt regels op die niet (meer) in de looptijd vallen en waar nog niets op is afgevinkt (geen urenbon,
+ * niet gefactureerd, geen opmerking). Regels waar al iets op staat blijven. Geeft het aantal nieuwe regels.
+ */
 export async function vulRegelsVoorGestartePeriodes(today: string): Promise<number> {
   const gestart = await db.query.facturatiePeriodes.findMany({
     where: and(lte(facturatiePeriodes.startdatum, today), eq(facturatiePeriodes.status, "open")),
   });
-  const lopend = await db.query.inzetten.findMany({
-    where: inArray(inzetten.status, LOPENDE_STATUSSEN),
-    with: { klant: true },
-  });
+  const alle = await db.query.inzetten.findMany({ with: { klant: true } });
+  const looptijd = new Map(alle.map((i) => [i.id, looptijdVoorFacturatie(i)]));
+  const raakt = (inzetId: string, p: { startdatum: string; einddatum: string }) => {
+    const l = looptijd.get(inzetId);
+    return Boolean(l && l.van <= p.einddatum && l.tot >= p.startdatum);
+  };
   let nieuw = 0;
   for (const p of gestart) {
-    for (const i of lopend) {
-      if (!inzetActiefInPeriode(i, p)) continue;
+    for (const i of alle) {
+      if (!raakt(i.id, p)) continue;
       const inserted = await db
         .insert(facturatieRegels)
         .values({
@@ -43,6 +64,13 @@ export async function vulRegelsVoorGestartePeriodes(today: string): Promise<numb
         .returning({ id: facturatieRegels.id });
       nieuw += inserted.length;
     }
+  }
+  // Opruimen: lege regels buiten de looptijd (gecorrigeerde start- of einddatum, inzet gaat niet door).
+  if (gestart.length) {
+    const regels = await db.query.facturatieRegels.findMany({ where: inArray(facturatieRegels.periodeId, gestart.map((p) => p.id)) });
+    const perId = new Map(gestart.map((p) => [p.id, p]));
+    const weg = regels.filter((r) => nogNietsAfgevinkt(r) && !raakt(r.inzetId, perId.get(r.periodeId)!)).map((r) => r.id);
+    if (weg.length) await db.delete(facturatieRegels).where(inArray(facturatieRegels.id, weg));
   }
   return nieuw;
 }

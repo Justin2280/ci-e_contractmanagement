@@ -17,6 +17,9 @@ const opt = z
   .transform((v) => (v === "" ? null : v))
   .nullable();
 
+/** Optioneel e-mailadres: leeg = geen; anders moet het een geldig adres zijn (B-081). */
+const optEmail = opt.pipe(z.email("Vul een geldig e-mailadres in (of laat het leeg)").nullable());
+
 const KlantSchema = z.object({
   id: z.string().uuid(),
   naam: z.string().trim().min(1),
@@ -31,7 +34,7 @@ const KlantSchema = z.object({
         .filter(Boolean),
     ),
   kvk: opt,
-  factuurEmail: opt,
+  factuurEmail: optEmail,
   factuurEisen: opt,
   portal: opt,
   notities: opt,
@@ -91,8 +94,8 @@ export async function createKlant(_prev: ActionState, formData: FormData): Promi
 
 const ContactSchema = z.object({
   klantId: z.string().uuid(),
-  naam: z.string().trim().min(1),
-  email: opt,
+  naam: z.string().trim().min(1, "Vul een naam in"),
+  email: optEmail,
   telefoon: opt,
   rol: opt,
 });
@@ -109,22 +112,24 @@ export async function addContactpersoon(_prev: ActionState, formData: FormData):
 const ContactUpdateSchema = z.object({
   id: z.string().uuid(),
   klantId: z.string().uuid(),
-  naam: z.string().trim().min(1),
-  email: opt,
+  naam: z.string().trim().min(1, "Vul een naam in"),
+  email: optEmail,
   telefoon: opt,
   rol: opt,
 });
 
 /** Contactpersoon bijwerken (o.a. e-mailadres aanvullen en het jaarlijkse tevredenheidsformulier aan/uit). */
-export async function updateContactpersoon(formData: FormData) {
+export async function updateContactpersoon(_prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireUser();
   const parsed = ContactUpdateSchema.safeParse(Object.fromEntries(formData.entries()));
-  if (!parsed.success) return;
+  // Ongeldige invoer: een melding in plaats van stil niets doen (B-081).
+  if (!parsed.success) return { ok: false, message: parsed.error.issues.map((i) => i.message).join("; ") };
   const { id, klantId, ...d } = parsed.data;
   const jaarlijks = formData.get("enqueteJaarlijks") === "on";
   await db.update(contactpersonen).set({ ...d, enqueteJaarlijks: jaarlijks }).where(eq(contactpersonen.id, id));
   revalidatePath(`/klanten/${klantId}`);
   revalidatePath("/tevredenheid");
+  return { ok: true, message: "Opgeslagen" };
 }
 
 export async function deleteContactpersoon(formData: FormData) {

@@ -72,6 +72,11 @@ export async function applyPlanning(payload: ApplyPlanningPayload, userId: strin
         overgeslagen.push(r.naam);
         continue;
       }
+      // Einddatum vóór de startdatum is geen geldige looptijd (B-081).
+      if (r.nieuweEinddatum && inzet.startdatum && r.nieuweEinddatum < inzet.startdatum) {
+        overgeslagen.push(`${r.naam} (einddatum ${r.nieuweEinddatum} ligt vóór de startdatum ${inzet.startdatum})`);
+        continue;
+      }
       const notitie = zonderDatum ? `Verlenging bevestigd per mail (${today})${r.eindIndicatie ? `: ${r.eindIndicatie}` : ""}; verlengingscontract/addendum volgt.` : null;
       await tx
         .update(inzetten)
