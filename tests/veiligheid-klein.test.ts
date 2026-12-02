@@ -93,10 +93,11 @@ describe("B-063: kleine veiligheidspunten", () => {
     expect(tenantToegestaan(T, { NODE_ENV: "production", AZURE_TENANT_ID: T })).toBe(true);
     expect(tenantToegestaan("99999999-2222-3333-4444-555555555555", { NODE_ENV: "production", AZURE_TENANT_ID: T })).toBe(false);
     expect(tenantToegestaan(undefined, { NODE_ENV: "production", AZURE_TENANT_ID: T })).toBe(false);
-    expect(tenantToegestaan(T, { NODE_ENV: "production" })).toBe(false);
+    // Geen tenant ingesteld: niet op tenant toetsen (voorkomt dat een ontbrekende instelling iedereen buitensluit).
+    expect(tenantToegestaan(T, { NODE_ENV: "production" })).toBe(true);
     // tenant uit de issuer als AZURE_TENANT_ID ontbreekt
     expect(tenantToegestaan(T, { NODE_ENV: "production", AUTH_MICROSOFT_ENTRA_ID_ISSUER: `https://login.microsoftonline.com/${T}/v2.0` })).toBe(true);
-    expect(tenantToegestaan(T, { NODE_ENV: "production", AUTH_MICROSOFT_ENTRA_ID_ISSUER: "https://login.microsoftonline.com/common/v2.0" })).toBe(false);
+    expect(tenantToegestaan(T, { NODE_ENV: "production", AUTH_MICROSOFT_ENTRA_ID_ISSUER: "https://login.microsoftonline.com/common/v2.0" })).toBe(true);
     // lokaal blijft het zoals het was
     expect(tenantToegestaan(undefined, { NODE_ENV: "development" })).toBe(true);
     expect(tenantToegestaan("99999999-2222-3333-4444-555555555555", { NODE_ENV: "development", AZURE_TENANT_ID: T })).toBe(false);

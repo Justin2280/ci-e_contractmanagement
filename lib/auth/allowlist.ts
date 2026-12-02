@@ -18,20 +18,21 @@ function verwachteTenant(env: Record<string, string | undefined>): string | unde
 }
 
 /**
- * Hoort de `tid`-claim van het Entra-token bij onze tenant? In productie faalt dit dicht: zonder
- * ingestelde tenant of zonder `tid` in het token wordt niemand toegelaten (een v2-id-token van
- * Entra bevat altijd `tid`). Lokaal blijft het oude gedrag: alleen een afwijkende tenant weigeren.
+ * Hoort de `tid`-claim van het Entra-token bij onze tenant?
+ * - Is de tenant bekend (AZURE_TENANT_ID of een tenant-specifieke issuer), dan moet het token in productie een
+ *   `tid` hebben die daarmee overeenkomt (een v2-id-token van Entra bevat altijd `tid`).
+ * - Is er géén tenant ingesteld, dan wordt niet op tenant getoetst (zoals voorheen; `ALLOWED_EMAILS` blijft gelden)
+ *   en verschijnt er in productie een waarschuwing in de log. Bewust niet dichtgezet: zonder zekerheid over de
+ *   productie-instellingen zou dat iedereen kunnen buitensluiten. Zet AZURE_TENANT_ID om de controle af te dwingen.
  */
 export function tenantToegestaan(tid: string | undefined, env: Record<string, string | undefined> = process.env): boolean {
   const tenant = verwachteTenant(env);
-  if (env.NODE_ENV === "production") {
-    if (!tenant) {
-      console.error("Inloggen geweigerd: AZURE_TENANT_ID (of een tenant-issuer) ontbreekt in productie");
-      return false;
-    }
-    return !!tid && tid.toLowerCase() === tenant.toLowerCase();
+  if (!tenant) {
+    if (env.NODE_ENV === "production") console.warn("Geen tenantcontrole bij inloggen: AZURE_TENANT_ID (of een tenant-specifieke issuer) is niet ingesteld");
+    return true;
   }
-  return !(tenant && tid && tid.toLowerCase() !== tenant.toLowerCase());
+  if (env.NODE_ENV === "production") return !!tid && tid.toLowerCase() === tenant.toLowerCase();
+  return !(tid && tid.toLowerCase() !== tenant.toLowerCase());
 }
 
 /** Mag dit adres binnen volgens `ALLOWED_EMAILS`? Zonder lijst: ja. */

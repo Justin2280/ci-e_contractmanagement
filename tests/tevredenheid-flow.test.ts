@@ -109,7 +109,8 @@ describe("klanttevredenheid: van uitnodiging tot reactie", () => {
   it("formulierreactie via de flow: gekoppeld, invuller vastgelegd, actie afgerond; dubbel inlezen herkend", async () => {
     const json = {
       responseId: 41,
-      submitDate: "2026-11-20T10:15:00Z",
+      // Ingevuld ná het versturen van de uitnodiging (de test verstuurt "nu"), dus relatief aan vandaag.
+      submitDate: new Date(Date.now() + 5 * 86_400_000).toISOString(),
       [vraag("Uw naam")]: "Sanne de Vries",
       [vraag("Uw functie")]: "Projectleider",
       [vraag("Uw organisatie")]: "Van Hattum en Blankevoort",

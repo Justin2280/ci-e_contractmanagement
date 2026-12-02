@@ -54,7 +54,9 @@ function tevredenheidForm(medewerker: string, jaarlijks = `https://forms.office.
   fd.set("tevredenheidActief", "on");
   fd.set("tevredenheidFormMedewerker", medewerker);
   fd.set("tevredenheidFormJaarlijks", jaarlijks);
-  fd.set("tevredenheidJaarlijksDatum", "01-15");
+  // Dag en maand zijn twee velden op het formulier (opgeslagen als "MM-DD").
+  fd.set("tevredenheidJaarlijksDag", "15");
+  fd.set("tevredenheidJaarlijksMaand", "01");
   fd.set("tevredenheidInhaalDagen", "30");
   return fd;
 }
