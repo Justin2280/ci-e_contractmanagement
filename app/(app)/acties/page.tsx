@@ -160,6 +160,13 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
     );
   };
 
+  /** Regel in de weergave "Alle": met een kopje over wie of wat de actie gaat. */
+  const regelMetKop = (a: Rij) =>
+    regel(a, {
+      metTitel: !a.inzet && !a.contract && !a.klant,
+      kop: a.inzet ? `${a.inzet.medewerker.naam} · ${a.inzet.klant?.naam ?? "?"}` : a.contract ? `Contract ${a.contract.nummer}` : (a.klant?.naam ?? undefined),
+    });
+
   /** Kop van een kaart: over wie of wat de acties gaan. */
   const kaartKop = (a: Rij) => {
     if (a.inzet) {
@@ -383,19 +390,33 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
           <Bewaking monitor={monitor} />
         </div>
       ) : (
-        <Card size="sm">
-          <CardContent>
-            {rows.length === 0 ? <p className="text-sm text-muted-foreground">Geen acties.</p> : null}
-            <ul className="divide-y">
-              {rows.map((a) =>
-                regel(a, {
-                  metTitel: !a.inzet && !a.contract && !a.klant,
-                  kop: a.inzet ? `${a.inzet.medewerker.naam} · ${a.inzet.klant?.naam ?? "?"}` : a.contract ? `Contract ${a.contract.nummer}` : (a.klant?.naam ?? undefined),
-                }),
-              )}
-            </ul>
-          </CardContent>
-        </Card>
+        <div className="space-y-6">
+          <Card size="sm">
+            <CardContent>
+              {gewoon.length === 0 ? <p className="text-sm text-muted-foreground">Geen acties.</p> : null}
+              <ul className="divide-y">{gewoon.map(regelMetKop)}</ul>
+            </CardContent>
+          </Card>
+          {/* Klanttevredenheid apart, net als bij Open (besluit Justin, 2 december). */}
+          {tevredenheid.length ? (
+            <section id="klanttevredenheid" className="scroll-mt-16 space-y-2">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <h2 className="text-sm font-semibold">Klanttevredenheid</h2>
+                <span className="text-xs text-muted-foreground">
+                  {tevredenheid.length} ·{" "}
+                  <Link href="/tevredenheid" className="underline-offset-4 hover:underline">
+                    Naar Klanttevredenheid →
+                  </Link>
+                </span>
+              </div>
+              <Card size="sm">
+                <CardContent>
+                  <ul className="divide-y">{tevredenheid.map(regelMetKop)}</ul>
+                </CardContent>
+              </Card>
+            </section>
+          ) : null}
+        </div>
       )}
 
       <details className="rounded-xl ring-1 ring-foreground/10">
