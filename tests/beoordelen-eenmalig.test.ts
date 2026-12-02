@@ -156,7 +156,7 @@ describe("blok 2: goedkeuren is veilig en eenmalig", () => {
     fd.set("id", m.id);
     const r = await reprocessEmail(null, fd);
     expect(r).toMatchObject({ ok: false });
-    expect(r!.message).toMatch(/al verwerkt; opnieuw verwerken zou alles dubbel aanmaken/);
+    expect(r!.message).toMatch(/al verwerkt; opnieuw laten lezen zou alles dubbel aanmaken/);
     expect((await db.query.emailsIn.findFirst({ where: eq(S.emailsIn.id, m.id) }))!.verwerkstatus).toBe("verwerkt");
 
     // Geen taalmodel: de mail blijft "te beoordelen" met het vorige voorstel.
