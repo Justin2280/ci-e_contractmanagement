@@ -14,7 +14,7 @@ export interface InzetFilter {
 export const LOPENDE_STATUSSEN: InzetStatusValue[] = ["actief", "verlengen", "in_contact", "contract_wachten"];
 
 /** Alleen letters en cijfers, in kleine letters: "Nieuw-Zuid" en "nieuw zuid" worden allebei "nieuwzuid". */
-const kaal = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
+export const kaal = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
 
 /**
  * Zoekterm over medewerker, klant, project, contractnummer (gekoppeld én als tekst) en contactpersoon,
