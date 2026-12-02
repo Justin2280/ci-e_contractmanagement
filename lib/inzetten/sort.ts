@@ -1,4 +1,6 @@
 import { normalizePersonName } from "@/lib/normalize";
+import { todayIso } from "@/lib/format";
+import { inzetFase, type InzetFase } from "./fase";
 
 /** Kolommen van het inzettenoverzicht waarop gesorteerd kan worden. */
 export const SORT_KOLOMMEN = ["medewerker", "klant", "project", "contract", "tarief", "start", "einde", "status", "contactpersoon", "actiehouder"] as const;
@@ -31,7 +33,8 @@ export interface SorteerbareInzet {
   actiehouder: { naam: string | null } | null;
 }
 
-const STATUS_VOLGORDE = ["actief", "verlengen", "in_contact", "contract_wachten", "beeindigd"];
+/** Sorteren op status = op de uitgerekende fase (A2); wat aandacht vraagt bovenaan. */
+const FASE_VOLGORDE: InzetFase[] = ["einde_verstreken", "loopt", "gepland", "beeindigd"];
 const collator = new Intl.Collator("nl", { numeric: true, sensitivity: "base" });
 
 /** Achternaam als sleutel ("Paul van Apeldoorn" en "Epker, A. (Andre)" sorteren op Apeldoorn en Epker). */
@@ -41,7 +44,7 @@ export function achternaamSleutel(naam: string): string {
 
 type Waarde = string | number | null;
 
-function waarde(i: SorteerbareInzet, kolom: SortKolom): Waarde {
+function waarde(i: SorteerbareInzet, kolom: SortKolom, today: string): Waarde {
   switch (kolom) {
     case "medewerker":
       return achternaamSleutel(i.medewerker.naam);
@@ -61,10 +64,8 @@ function waarde(i: SorteerbareInzet, kolom: SortKolom): Waarde {
     case "einde":
       // Een vaste einddatum sorteert op datum; "n.t.b.", "onbepaald" en "tot einde opdracht" liggen na elke datum.
       return i.einddatumType === "vast" ? i.einddatum : "9999-12-31";
-    case "status": {
-      const rang = STATUS_VOLGORDE.indexOf(i.status);
-      return rang === -1 ? STATUS_VOLGORDE.length : rang;
-    }
+    case "status":
+      return FASE_VOLGORDE.indexOf(inzetFase(i, today));
     case "contactpersoon":
       return i.contactpersoon?.naam ?? null;
     case "actiehouder":
@@ -81,11 +82,11 @@ function vergelijk(a: Waarde, b: Waarde): number {
  * Sorteert inzetten op een kolom. Lege waarden staan altijd onderaan, ook bij aflopend; bij gelijke waarden
  * bepalen achternaam en startdatum de volgorde, zodat de lijst stabiel blijft.
  */
-export function sorteerInzetten<T extends SorteerbareInzet>(rows: T[], kolom: SortKolom, dir: SortRichting): T[] {
+export function sorteerInzetten<T extends SorteerbareInzet>(rows: T[], kolom: SortKolom, dir: SortRichting, today: string = todayIso()): T[] {
   const factor = dir === "desc" ? -1 : 1;
   return [...rows].sort((x, y) => {
-    const a = waarde(x, kolom);
-    const b = waarde(y, kolom);
+    const a = waarde(x, kolom, today);
+    const b = waarde(y, kolom, today);
     if (a === null && b !== null) return 1;
     if (b === null && a !== null) return -1;
     if (a !== null && b !== null) {

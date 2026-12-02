@@ -1,8 +1,8 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db as defaultDb, type Db } from "@/lib/db";
-import { acties, inzetten } from "@/lib/db/schema";
+import { acties } from "@/lib/db/schema";
 import { effectiveContract } from "@/lib/contracts/effective";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { getSetting, setSetting } from "@/lib/settings";
 import { cbsIndexcijfer, cbsPercentage, type CbsJaarmutatie } from "./cbs";
 import { indexatieKwartaalBron, indexatieReferentie } from "./kwartaal";
@@ -55,7 +55,7 @@ export async function indexatieMonitor(
   const database = opts.database ?? defaultDb;
   const haalCbs = opts.cbs ?? ((jaar: number, kwartaal: number) => cbsIndexcijfer(jaar, kwartaal, { today }));
   const rows = await database.query.inzetten.findMany({
-    where: inArray(inzetten.status, LOPENDE_STATUSSEN),
+    where: zonderEindbesluit(),
     with: { klant: true, contract: { with: { parent: true } } },
   });
 

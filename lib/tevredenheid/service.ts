@@ -5,6 +5,7 @@ import { acties, contactpersonen, emailsIn, enqueteReacties, enquetes, instellin
 import { DEFAULT_SETTINGS, SettingsSchema, type Settings } from "@/lib/settings-schema";
 import { toIsoDate, todayIso } from "@/lib/format";
 import { scoreKlant } from "@/lib/review/proposal";
+import { heeftEindbesluit } from "@/lib/inzetten/fase";
 import { formIdUitUrl, haalFormDefinitie, prefillUrl, type FormDefinitie } from "./forms";
 import { STANDAARD_FORM_JAARLIJKS, STANDAARD_FORM_MEDEWERKER } from "./standaard-formulieren";
 import { kiesOntvangerJaarlijks, kiesOntvangerMedewerker, planEnquetes, volledigeNaam, type Ontvanger, type PlanContact } from "./planning";
@@ -189,7 +190,7 @@ export async function syncEnquetes(
     with: { actie: true, inzet: { columns: { status: true } } },
   });
   for (const e of lopend) {
-    if (e.inzet?.status === "beeindigd" && e.status !== "verstuurd") {
+    if (e.inzet && heeftEindbesluit(e.inzet.status) && e.status !== "verstuurd") {
       await database.update(enquetes).set({ status: "overgeslagen", logboek: metLog(e.logboek, "Inzet beëindigd vóór het versturen") }).where(eq(enquetes.id, e.id));
       res.overgeslagen++;
       continue;

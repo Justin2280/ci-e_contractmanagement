@@ -2,6 +2,7 @@ import { and, eq, inArray, lte } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { facturatiePeriodes, facturatieRegels } from "@/lib/db/schema";
 import { periodesVoorJaar } from "@/lib/periods";
+import { heeftEindbesluit } from "@/lib/inzetten/fase";
 
 /** Makes sure this year's periods exist and every started period has rows for the active assignments. */
 export async function ensurePeriodesEnRegels(today: string): Promise<{ periodes: number; regels: number }> {
@@ -24,8 +25,9 @@ export async function ensurePeriodesEnRegels(today: string): Promise<{ periodes:
  * inzet zonder einddatum (bv. gaat niet door) krijgt geen nieuwe regels.
  */
 export function looptijdVoorFacturatie(i: { startdatum: string | null; einddatum: string | null; einddatumType: string; status: string; createdAt: Date }): { van: string; tot: string } | null {
-  const tot = i.einddatumType === "vast" || i.status === "beeindigd" ? i.einddatum : null;
-  if (i.status === "beeindigd" && !tot) return null;
+  const besluit = heeftEindbesluit(i.status);
+  const tot = i.einddatumType === "vast" || besluit ? i.einddatum : null;
+  if (besluit && !tot) return null;
   return { van: i.startdatum ?? i.createdAt.toISOString().slice(0, 10), tot: tot ?? "9999-12-31" };
 }
 

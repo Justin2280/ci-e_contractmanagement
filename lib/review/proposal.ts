@@ -1,5 +1,5 @@
-import { eq, inArray } from "drizzle-orm";
-import { contracten, inzetten, projecten, type Contract, type EmailIn, type Klant, type Medewerker } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
+import { contracten, projecten, type Contract, type EmailIn, type Klant, type Medewerker } from "@/lib/db/schema";
 import { db } from "@/lib/db";
 import { ContractExtractionSchema, type ContractExtraction } from "@/lib/llm/schemas";
 import { findByNumber, findByNumberOrAlias, findChildrenByPrefix, findParentByPrefix } from "@/lib/contracts/numbers";
@@ -7,7 +7,7 @@ import { companyTokens, levenshtein, normalizeCompanyName, tokenOverlap } from "
 import { matchMedewerker } from "./medewerker";
 import { vindProject } from "./koppelen";
 import { BESCHERMDE_CONTRACTVELDEN } from "@/lib/contracts/behoud-indexatie";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { fmtDateShort, todayIso } from "@/lib/format";
 import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
 
@@ -283,11 +283,11 @@ export async function buildReviewProposal(email: EmailIn, ctx: Context): Promise
 
   // Personen: alleen lopende inzetten zijn kandidaat om bij te werken.
   const inzetRows = await db.query.inzetten.findMany({
-    where: inArray(inzetten.status, LOPENDE_STATUSSEN),
+    where: zonderEindbesluit(),
     with: { medewerker: true, klant: true, project: true, contract: true },
   });
   const inzetLabel = (i: (typeof inzetRows)[number]) =>
-    `${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? i.contractnummerTekst ?? (i.status === "contract_wachten" ? "contract volgt" : "-")} · ${i.startdatum ? fmtDateShort(i.startdatum) : "?"} – ${i.einddatum ? fmtDateShort(i.einddatum) : (EINDDATUM_TYPE_LABELS[i.einddatumType] ?? i.einddatumType).toLowerCase()}`;
+    `${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? i.contractnummerTekst ?? "contract volgt nog"} · ${i.startdatum ? fmtDateShort(i.startdatum) : "?"} – ${i.einddatum ? fmtDateShort(i.einddatum) : (EINDDATUM_TYPE_LABELS[i.einddatumType] ?? i.einddatumType).toLowerCase()}`;
   const projectNaam = normalizeCompanyName(extractie.project?.naam ?? "");
 
   const vandaag = todayIso();
@@ -302,7 +302,8 @@ export async function buildReviewProposal(email: EmailIn, ctx: Context): Promise
     if (medewerkerId) {
       const bijKlant = klantId ? mine.filter((i) => i.klantId === klantId) : [];
       // Een inzet die per mail is afgesproken en op het contract wacht, is precies waar dit contract voor komt.
-      const wachtend = bijKlant.filter((i) => i.status === "contract_wachten");
+      // A2: wacht op een contract = nog geen contract gekoppeld (vroeger de status contract_wachten).
+      const wachtend = bijKlant.filter((i) => !i.contractId);
       bestaandeInzet =
         (bestaand ? mine.find((i) => i.contractId === bestaand.id) : undefined) ??
         (wachtend.length === 1 ? wachtend[0] : undefined) ??
@@ -312,7 +313,7 @@ export async function buildReviewProposal(email: EmailIn, ctx: Context): Promise
     }
     const bijKlant = klantId ? mine.filter((i) => i.klantId === klantId) : [];
     const bijKlantCount = bijKlant.length;
-    const eenduidigWachtend = bijKlant.filter((i) => i.status === "contract_wachten").length === 1;
+    const eenduidigWachtend = bijKlant.filter((i) => !i.contractId).length === 1;
     // Tariefhistorie: het tarief dat vandaag geldt is de laatste regel met een ingangsdatum in het verleden;
     // een regel met een toekomstige ingangsdatum blijft in de historie tot die datum bereikt is.
     const historie = [...p.tariefHistorie].sort((a, b) => a.geldigVanaf.localeCompare(b.geldigVanaf));

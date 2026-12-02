@@ -1,9 +1,8 @@
-import { inArray } from "drizzle-orm";
 import { db as defaultDb, type Db } from "@/lib/db";
-import { inzetten, type EmailIn } from "@/lib/db/schema";
+import { type EmailIn } from "@/lib/db/schema";
 import { PlanningExtractionSchema, type PlanningExtraction } from "@/lib/llm/schemas";
 import { normalizeCompanyName, tokenOverlap } from "@/lib/normalize";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { weekLabelToEndDate } from "@/lib/weeks";
 import { eindeKort } from "@/lib/labels";
 import { effectiveContract } from "@/lib/contracts/effective";
@@ -109,7 +108,7 @@ export async function buildPlanningProposal(email: EmailIn, ctx: Context, databa
   const klantId = klantKandidaten[0]?.sterk ? klantKandidaten[0].id : null;
 
   const rows = await database.query.inzetten.findMany({
-    where: inArray(inzetten.status, LOPENDE_STATUSSEN),
+    where: zonderEindbesluit(),
     with: { klant: true, project: true, contract: { with: { parent: true } } },
   });
   const projectNaam = normalizeCompanyName(planning.project ?? "");

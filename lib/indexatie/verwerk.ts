@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, auditLog, contracten, inzetten, tarieven } from "@/lib/db/schema";
 import { effectiveContract } from "@/lib/contracts/effective";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { todayIso, toIsoDate } from "@/lib/format";
 import { correctieTekst } from "@/lib/periods";
 import { indexeerBedrag } from "./bereken";
@@ -46,7 +46,7 @@ export async function lopendeInzettenVanContract(contractId: string, database: D
   const kinderen = await database.query.contracten.findMany({ where: eq(contracten.parentContractId, contractId), columns: { id: true } });
   const ids = [contractId, ...kinderen.map((k) => k.id)];
   return database.query.inzetten.findMany({
-    where: and(inArray(inzetten.contractId, ids), inArray(inzetten.status, LOPENDE_STATUSSEN)),
+    where: and(inArray(inzetten.contractId, ids), zonderEindbesluit()),
     with: { medewerker: true, klant: true, project: true, contract: true },
   });
 }

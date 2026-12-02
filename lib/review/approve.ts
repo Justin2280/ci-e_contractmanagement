@@ -24,7 +24,7 @@ import { normalizeCompanyName, normalizeContractNumber } from "@/lib/normalize";
 import { vindOfMaakMedewerker } from "./medewerker";
 import { vindContact, vindProject } from "./koppelen";
 import { findByNumber, findChildrenByPrefix } from "@/lib/contracts/numbers";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { normaliseerMaandDag } from "@/lib/settings-schema";
 
 const optDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
@@ -337,14 +337,15 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
       let bestaandeInzetId = persoon.bestaandeInzetId;
       if (!bestaandeInzetId) {
         const dup = await tx.query.inzetten.findFirst({
-          where: and(eq(inzetten.medewerkerId, medewerkerId), eq(inzetten.contractId, contractId), inArray(inzetten.status, LOPENDE_STATUSSEN)),
+          where: and(eq(inzetten.medewerkerId, medewerkerId), eq(inzetten.contractId, contractId), zonderEindbesluit()),
         });
         if (dup) bestaandeInzetId = dup.id;
       }
-      // Een inzet die per mail is afgesproken en op dit contract wacht (status contract_wachten), wordt aangevuld.
+      // Een inzet die op een contract wacht (bv. per mail afgesproken: nog geen contract gekoppeld), wordt aangevuld
+      // als het de enige zo'n inzet van deze medewerker bij deze klant is (A2: vroeger de status contract_wachten).
       if (!bestaandeInzetId && klantId) {
         const wachtend = await tx.query.inzetten.findMany({
-          where: and(eq(inzetten.medewerkerId, medewerkerId), eq(inzetten.klantId, klantId), eq(inzetten.status, "contract_wachten")),
+          where: and(eq(inzetten.medewerkerId, medewerkerId), eq(inzetten.klantId, klantId), isNull(inzetten.contractId), zonderEindbesluit()),
         });
         if (wachtend.length === 1) bestaandeInzetId = wachtend[0].id;
       }
@@ -373,8 +374,8 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
         // einddatumType may legitimately switch to a non-fixed type
         patch.einddatumType = values.einddatumType;
         if (values.einddatumType !== "vast") patch.einddatum = null;
-        // Het contract maakt een voorlopige startdatum definitief.
-        const wasVoorlopig = current?.status === "contract_wachten";
+        // Het eerste contract bij een inzet die erop wachtte: het tarief is het begintarief (A2: was status contract_wachten).
+        const wasVoorlopig = Boolean(current && !current.contractId);
         // Het tarief loopt via de historie (B-069): een toekomstig tarief is gepland, een oud tarief alleen historie.
         delete patch.tarief;
         delete patch.tariefGeldigVanaf;
@@ -511,7 +512,7 @@ export async function zetMedewerkerUitDienst(
 ): Promise<{ beeindigd: string[]; aangepast: UitDienstAanpassing[] }> {
   await tx.update(medewerkers).set({ actief: false, uitDienstOp }).where(eq(medewerkers.id, medewerkerId));
   const lopend = await tx.query.inzetten.findMany({
-    where: and(eq(inzetten.medewerkerId, medewerkerId), inArray(inzetten.status, LOPENDE_STATUSSEN)),
+    where: and(eq(inzetten.medewerkerId, medewerkerId), zonderEindbesluit()),
   });
   const aangepast: UitDienstAanpassing[] = [];
   for (const i of lopend) {

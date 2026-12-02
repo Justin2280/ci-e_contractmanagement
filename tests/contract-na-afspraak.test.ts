@@ -148,7 +148,9 @@ describe("contract dat na een inzetafspraak per mail binnenkomt", () => {
 
   it("proposes the waiting inzet for the contract and completes it instead of creating a second one", async () => {
     const wachtend = (await db.query.inzetten.findMany())[0];
-    expect(wachtend.status).toBe("contract_wachten");
+    // A2: een afgesproken inzet staat op actief; dat hij op een contract wacht, volgt uit "geen contract gekoppeld".
+    expect(wachtend.status).toBe("actief");
+    expect(wachtend.contractId).toBeNull();
     expect(wachtend.startdatumVoorlopig).toBe(true);
     const openActie = await db.query.acties.findFirst({ where: (a, { eq }) => eq(a.soort, "overeenkomst_opvragen") });
     expect(openActie?.status).toBe("open");

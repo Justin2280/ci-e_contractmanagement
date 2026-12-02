@@ -16,6 +16,7 @@ import {
 import { normalizeCompanyName, normalizeContractNumber, normalizeText, personMatchKey, tokenOverlap } from "@/lib/normalize";
 import { vindOfMaakMedewerker } from "@/lib/review/medewerker";
 import { periodesVoorJaar } from "@/lib/periods";
+import { heeftEindbesluit } from "@/lib/inzetten/fase";
 import { findChildrenByPrefix, findParentByPrefix } from "@/lib/contracts/numbers";
 import type { ExcelInzetRow, ParsedFactureerOverzicht } from "./parse-factureeroverzicht";
 
@@ -299,7 +300,7 @@ export async function importFactureerOverzicht(db: Db, parsed: ParsedFactureerOv
         const key = personMatchKey(regel.medewerker);
         const candidates = allInzetten
           .filter((i) => personMatchKey(i.medewerker.naam) === key)
-          .sort((a, b) => Number(a.status === "beeindigd") - Number(b.status === "beeindigd"));
+          .sort((a, b) => Number(heeftEindbesluit(a.status)) - Number(heeftEindbesluit(b.status)));
         if (candidates.length === 0) {
           result.waarschuwingen.push(`Periode ${ep.nummer}: geen inzet gevonden voor "${regel.medewerker}"`);
           continue;

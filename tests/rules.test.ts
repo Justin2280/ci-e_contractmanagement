@@ -409,8 +409,9 @@ describe("toelichtingen in gewone notatie (B-097, B-110)", () => {
 
   it("contract opvragen: dd-mm-jjjj", () => {
     const zonderContract = { contractId: null, contract: null, contractnummerTekst: null };
+    // A2: de status "contract afwachten" heeft geen eigen tekst meer; dezelfde inzet krijgt de gewone omschrijving.
     const wacht = evalueerRegels({ ...base, today: "2026-11-20", inzetten: [inzet({ ...zonderContract, status: "contract_wachten", startdatum: "2026-11-02" })] }).find((a) => a.soort === "contract_opvragen")!;
-    expect(wacht.omschrijving).toContain("per 02-11-2026 gestart");
+    expect(wacht.omschrijving).toContain("gestart op 02-11-2026");
     const zonder = evalueerRegels({ ...base, today: "2026-04-01", inzetten: [inzet(zonderContract)] }).find((a) => a.soort === "contract_opvragen")!;
     expect(zonder.omschrijving).toContain("Inzet is gestart op 01-03-2026");
     expect(zonder.dedupeKey).toBe("contract_opvragen:i1:2026");

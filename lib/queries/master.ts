@@ -1,9 +1,11 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { contracten, inzetten, klanten, medewerkers, users } from "@/lib/db/schema";
-import { LOPENDE_STATUSSEN } from "./inzetten";
+import { isActueel } from "@/lib/inzetten/fase";
+import { todayIso } from "@/lib/format";
 
-export async function listMedewerkers(opts: { inclusiefUitDienst?: boolean } = {}) {
+export async function listMedewerkers(opts: { inclusiefUitDienst?: boolean; today?: string } = {}) {
+  const today = opts.today ?? todayIso();
   const rows = await db.query.medewerkers.findMany({
     orderBy: [asc(medewerkers.naam)],
     with: { inzetten: { with: { klant: true, project: true } } },
@@ -12,7 +14,8 @@ export async function listMedewerkers(opts: { inclusiefUitDienst?: boolean } = {
     .filter((m) => opts.inclusiefUitDienst || m.actief)
     .map((m) => ({
       ...m,
-      lopend: m.inzetten.filter((i) => LOPENDE_STATUSSEN.includes(i.status)),
+      // A2: actuele inzetten (gepland, loopt of einde verstreken); de fase staat als badge in de lijst.
+      lopend: m.inzetten.filter((i) => isActueel(i, today)),
     }));
 }
 
@@ -32,14 +35,15 @@ export async function listProjecten() {
   return db.query.projecten.findMany({ orderBy: (p, { asc }) => [asc(p.naam)] });
 }
 
-export async function listKlanten() {
+export async function listKlanten(opts: { today?: string } = {}) {
+  const today = opts.today ?? todayIso();
   const rows = await db.query.klanten.findMany({
     orderBy: [asc(klanten.naam)],
     with: { inzetten: { with: { medewerker: true } }, contracten: true, contactpersonen: true },
   });
   return rows.map((k) => ({
     ...k,
-    lopend: k.inzetten.filter((i) => LOPENDE_STATUSSEN.includes(i.status)),
+    lopend: k.inzetten.filter((i) => isActueel(i, today)),
   }));
 }
 

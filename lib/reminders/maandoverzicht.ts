@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { acties, inzetten } from "@/lib/db/schema";
 import { getSettings, getSetting, setSetting } from "@/lib/settings";
 import { fmtDateShort, todayIso } from "@/lib/format";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { heeftEindbesluit } from "@/lib/inzetten/fase";
+import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { graphConfigured, sharedMailbox } from "@/lib/graph/client";
 import { sendMail } from "@/lib/graph/mail";
 
@@ -64,12 +65,13 @@ const EINDTYPE: Record<string, string> = { ntb: "n.t.b.", onbepaald: "onbepaald"
 /** Contractstatus zoals met Justin afgestemd: getekend / bevestigd maar nog niet ontvangen / zonder document. */
 export function contractStatus(i: OverzichtInzet): string {
   if (i.contractGetekend) return `getekend${i.contractNummer ? ` (${i.contractNummer})` : ""}`;
-  if (i.status === "contract_wachten" || !i.contractNummer) return "bevestigd, contract nog niet ontvangen";
+  // A2: de oude status contract_wachten telt niet meer; zonder contract(nummer) is het contract nog niet ontvangen.
+  if (!i.contractNummer) return "bevestigd, contract nog niet ontvangen";
   return `contract ${i.contractNummer} zonder getekend document`;
 }
 
 function einde(i: OverzichtInzet): string {
-  return (i.einddatumType === "vast" || i.status === "beeindigd") && i.einddatum ? fmtDateShort(i.einddatum) : (EINDTYPE[i.einddatumType] ?? i.einddatumType);
+  return (i.einddatumType === "vast" || heeftEindbesluit(i.status)) && i.einddatum ? fmtDateShort(i.einddatum) : (EINDTYPE[i.einddatumType] ?? i.einddatumType);
 }
 
 function start(i: OverzichtInzet): string {
@@ -78,7 +80,7 @@ function start(i: OverzichtInzet): string {
 
 /** Lopend, gepland (start in de toekomst) of eindigt (beëindigd aangekondigd, einddatum nog niet bereikt). */
 export function fase(i: OverzichtInzet, today: string): InzetFase {
-  if (i.status === "beeindigd") return "eindigt";
+  if (heeftEindbesluit(i.status)) return "eindigt";
   if (i.startdatum && i.startdatum > today) return "gepland";
   return "lopend";
 }
@@ -236,7 +238,7 @@ export function bouwMaandoverzicht(input: OverzichtInput): { onderwerp: string; 
  */
 export async function laadOverzichtInput(today: string = todayIso()): Promise<OverzichtInput> {
   const rows = await db.query.inzetten.findMany({
-    where: or(inArray(inzetten.status, LOPENDE_STATUSSEN), and(eq(inzetten.status, "beeindigd"), gte(inzetten.einddatum, today))),
+    where: or(zonderEindbesluit(), and(eq(inzetten.status, "beeindigd"), gte(inzetten.einddatum, today))),
     with: { medewerker: true, klant: true, project: true, contract: true },
   });
   const actieRows = await db.query.acties.findMany({

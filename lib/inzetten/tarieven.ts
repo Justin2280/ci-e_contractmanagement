@@ -1,7 +1,7 @@
 import { asc, eq, inArray } from "drizzle-orm";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { inzetten, tarieven } from "@/lib/db/schema";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { todayIso } from "@/lib/format";
 
 export interface TariefStand {
@@ -60,7 +60,7 @@ export async function tariefStanden(inzetIds: string[], today = todayIso(), data
  */
 export async function activeerGeplandeTarieven(opts: { today?: string } = {}, database: Db = defaultDb): Promise<{ bijgewerkt: string[] }> {
   const today = opts.today ?? todayIso();
-  const rows = await database.query.inzetten.findMany({ where: inArray(inzetten.status, LOPENDE_STATUSSEN), columns: { id: true, tarief: true, tariefGeldigVanaf: true } });
+  const rows = await database.query.inzetten.findMany({ where: zonderEindbesluit(), columns: { id: true, tarief: true, tariefGeldigVanaf: true } });
   const standen = await tariefStanden(
     rows.map((r) => r.id),
     today,
