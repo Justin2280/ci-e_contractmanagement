@@ -89,7 +89,7 @@ export async function generateConcept(_prev: ActionState, formData: FormData): P
       revalidate(actieId);
       return {
         ok: false,
-        message: `Deze actie hoort bij de indexatie ${actieJaar}, die al is afgehandeld; hij is nu afgerond. Voor ${ditJaar} gebruik je de actie "Indexatie ${ditJaar} aanvragen" (verschijnt na "Regels nu uitvoeren" zodra de tarieven nog op het oude prijspeil staan).`,
+        message: `Deze actie hoort bij de indexatie ${actieJaar}, die al is afgehandeld; hij is nu afgerond. Voor ${ditJaar} gebruik je de actie "Indexatie ${ditJaar} aanvragen" (verschijnt na "Acties bijwerken" zodra de tarieven nog op het oude prijspeil staan).`,
       };
     }
     const settings = await getSettings();

@@ -28,6 +28,11 @@ export const EINDDATUM_TYPE_LABELS: Record<string, string> = {
   einde_opdracht: "Tot einde opdracht",
 };
 
+/**
+ * Labels van actiesoorten. "Overeenkomst opvragen" heet in de UI ook "Contract opvragen": het is dezelfde vraag
+ * (3D-D8); de databasewaarde blijft bestaan. De actie "indexatie_verwerken" heet "Correctiefactuur indexatie", zodat
+ * hij niet verward wordt met de knop "Indexatie verwerken" (3D-W2).
+ */
 export const ACTIE_SOORT_LABELS: Record<string, string> = {
   verlenging_uitvragen: "Verlenging uitvragen",
   einddatum_controleren: "Einddatum controleren",
@@ -38,9 +43,9 @@ export const ACTIE_SOORT_LABELS: Record<string, string> = {
   review_extractie: "Extractie beoordelen",
   handmatig: "Handmatig",
   einde_beoordelen: "Einde beoordelen",
-  indexatie_verwerken: "Indexatie verwerken (correctie)",
+  indexatie_verwerken: "Correctiefactuur indexatie",
   indexatie_voorstellen: "Tariefverhoging voorstellen",
-  overeenkomst_opvragen: "Overeenkomst opvragen",
+  overeenkomst_opvragen: "Contract opvragen",
   tevredenheid_medewerker: "Klanttevredenheid medewerker",
   tevredenheid_jaarlijks: "Klanttevredenheid jaarlijks",
 };
