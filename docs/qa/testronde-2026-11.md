@@ -23,12 +23,18 @@ Voortgangsindex. **Hervatten:** lees dit bestand en ga verder bij het eerste ond
 | 3D | Eenvoud en helderheid van de hele UI (dubbelingen, één bron van waarheid, één weg per taak) | Opus | klaar (rapport: `rapporten/3D.md`) |
 | 4A | Fixes klanttevredenheid (branch `qa-fix/tevredenheid`, 6 commits): B-003 t/m B-038, B-059, B-088, B-090, B-092, B-094 | Opus | klaar: overgenomen op de PR-branch (2 dec) |
 | 4B | Fixes toegang en veiligheid (branch `qa-fix/veiligheid`, 6 commits): B-001, B-058, B-060 t/m B-064 | Opus | klaar: overgenomen op de PR-branch (2 dec) |
-| 4C | Fixes regels, indexatie, datums (B-039 t/m B-057, B-103, B-112 indexatie-deel, B-116 dubbel verwerken); branch `qa-fix/regels` vanaf 47b8386 | Opus | bezig (gestart 2 dec) |
+| 4C | Fixes regels, indexatie, datums (B-039 t/m B-057, B-103, B-112 indexatie-deel, B-116 dubbel verwerken); branch `qa-fix/regels` (4 commits) | Opus | klaar: overgenomen op de PR-branch (2 dec); 303 tests groen |
 | 4D | Fixes beoordelen, intake, tarieven, facturatieregels (B-065 t/m B-085, B-112 t/m B-115); branch `qa-fix/beoordelen` vanaf 47b8386 | Opus | bezig (gestart 2 dec) |
 | 4E | Schermen: fouten (B-087, B-089, B-091, B-093, B-095 t/m B-111, B-116 t/m B-119), klanttevredenheid in een apart venster, Justins keuzes (F1, M3, D8/W5, M1, R11), 3D zonder overleg | Opus | open |
 | 4F | Keuzelijst voor Justin uit 3D | orchestrator | klaar (besluiten van 2 december staan onderaan) |
 | 4G | Vervolgproject uitschrijven (`docs/qa/vervolg-vereenvoudiging.md`): B3, B4, B5/B6, M8 | orchestrator | klaar |
 | 5 | Hertest, rooktest, eindcontrole in de draaiende app, slotrapport | Sonnet + orchestrator | open |
+
+## Stand na het overnemen van 4C (2 december 2026)
+
+- typecheck en lint schoon; 55 testbestanden, 303 tests geslaagd.
+- Geen migratie. Nieuwe sleutels in `instellingen`: `reminder:ronde`, `maandoverzicht:laatste`.
+- "Vandaag" is nu overal de Nederlandse datum (Europe/Amsterdam).
 
 ## Stand na het overnemen van 4A en 4B (2 december 2026)
 
@@ -110,25 +116,25 @@ Ernst: blokkerend / hoog / middel / laag / smaak.
 | B-036 | laag | Klanttevredenheid | Randgevallen in de planning (zie rapport 1B-22). | 1B-22 | niet gedaan (randgevallen planning, laag) |  |
 | B-037 | laag | Klanttevredenheid | Excel-tijden als tekst of serieel getal worden niet gelezen. | 1B-23 | gefixt (hertest in golf 5) | qa-fix/tevredenheid 0aae330 |
 | B-038 | laag | Klanttevredenheid | Flow-mail met "RE: FW:", "Antw:" of "Doorst:" voor het onderwerp wordt niet herkend. | 1B-24 | gefixt (hertest in golf 5) | qa-fix/tevredenheid ad8b3c5 |
-| B-039 | blokkerend | Regels | Eén ongeldige "MM-DD" (indexatiemoment van een contract of in de instellingen; ook dag-maand i.p.v. maand-dag, "02-30") laat de hele dagelijkse run crashen: geen acties, geen opruiming, voor iedereen. "01-07" wordt stil 7 januari. Hangt samen met B-004. | 2A-1, 3B-29, aangetoond | gevonden | |
-| B-040 | hoog | Acties | Einde-besluit met mail (verlengen of beëindigen): de mail-actie wordt bij de volgende dagelijkse run afgerond/genegeerd voordat de mail verstuurd is. | 2A-2, aangetoond | gevonden | |
-| B-041 | hoog | Indexatie | Achteraf-indexatie bij een raamcontract met meerdere nadere overeenkomsten hangt af van de volgorde van de inzetten: staat een NOVK van dit jaar vooraan, dan komt er voor niemand een aanvraag. | 2A-3, aangetoond | gevonden | |
-| B-042 | hoog | Indexatie | Indexatie twee keer verwerken stapelt het percentage (100 → 104,60 → 109,41) met dubbele historieregels. | 2A-4, aangetoond | gevonden | |
-| B-043 | hoog | Indexatie | De correctie-actie noemt andere weken dan het verzoek aan de klant (week 46/47 tegenover week 44, laatst afgesloten periode). | 2A-5, aangetoond | gevonden | |
-| B-044 | hoog | Acties | Een verstuurde verlengingsactie blijft na het besluit voorgoed in "wacht" en in de wekelijkse mail. | 2A-6, aangetoond | gevonden | |
-| B-045 | middel | Regels | Opzegtermijn langer dan de voorlooptijd voor verlenging: actie verschijnt te laat, met een uiterste datum in het verleden. | 2A-7, aangetoond | gevonden | |
-| B-046 | middel | Regels | Dubbele "Tariefverhoging voorstellen" rond de jaarwisseling (sleutel met jaartal). | 2A-8, aangetoond | gevonden | |
-| B-047 | middel | Regels | "Einddatum controleren" (elk kwartaal) en "Contract opvragen" (elk jaar) stapelen: nieuwe actie terwijl de vorige nog openstaat; genegeerde komt op 1 januari terug. | 2A-9, aangetoond | gevonden | |
-| B-048 | middel | Herinneringen | Acties van een inactieve gebruiker of placeholder-gebruiker komen in geen enkele wekelijkse mail. | 2A-10, beredeneerd | gevonden | |
-| B-049 | middel | Herinneringen | Eén mislukte mail stopt de wekelijkse mail voor alle volgende gebruikers; een gemiste dag (digest/maandoverzicht) wordt niet ingehaald. | 2A-11, beredeneerd | gevonden | |
-| B-050 | middel | Conceptmail | Versturen controleert niet of de mail nog een concept is: dubbelklik verstuurt twee keer. (Outlook-concept zonder "verstuurd": zie B-014.) | 2A-12, beredeneerd | gevonden | |
-| B-051 | middel | Conceptmail | Indexatie vooraf, aangevraagd ná het indexatiemoment: CBS-cijfer van het verkeerde jaar wordt opgehaald, mail gaat zonder percentage. | 2A-13, beredeneerd | gevonden | |
-| B-052 | laag | Datums | Datums rekenen in servertijd (UTC): tussen 00:00 en 01:00/02:00 NL-tijd is "vandaag" nog gisteren; `periodeVoorDatum` op 1 januari onder NL-tijdzone. | 2A-14, 2A-16, aangetoond | gevonden | |
-| B-053 | laag | Indexatie | Verzoek in de laatste week van periode 13 noemt "vanaf periode 14 (week 53)". | 2A-15, aangetoond | gevonden | |
-| B-054 | laag | Indexatie | Achteraf: na gedeeltelijke verwerking komt de rest niet terug; bewust "afgerond" zonder verwerking wordt tot 1 maart dagelijks heropend. | 2A-17, beredeneerd | gevonden | |
-| B-055 | laag | Indexatie | Kwartaal uit vrije tekst mist "Q 1", "4e kw", "jan." (valt stil terug op Q2); "CAO K1" geeft ten onrechte Q1. | 2A-18, aangetoond | gevonden | |
-| B-056 | laag | Datums | Weeklabel "week 53" wordt geaccepteerd in een jaar zonder week 53. | 2A-19, aangetoond | gevonden | |
-| B-057 | laag | Indexatie | CBS-jaarmutatie van precies 0,0 % geldt bij een storing als "geen cijfer". | 2A-20, beredeneerd | gevonden | |
+| B-039 | blokkerend | Regels | Eén ongeldige "MM-DD" (indexatiemoment van een contract of in de instellingen; ook dag-maand i.p.v. maand-dag, "02-30") laat de hele dagelijkse run crashen: geen acties, geen opruiming, voor iedereen. "01-07" wordt stil 7 januari. Hangt samen met B-004. | 2A-1, 3B-29, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 9388c3a |
+| B-040 | hoog | Acties | Einde-besluit met mail (verlengen of beëindigen): de mail-actie wordt bij de volgende dagelijkse run afgerond/genegeerd voordat de mail verstuurd is. | 2A-2, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 2d64111 |
+| B-041 | hoog | Indexatie | Achteraf-indexatie bij een raamcontract met meerdere nadere overeenkomsten hangt af van de volgorde van de inzetten: staat een NOVK van dit jaar vooraan, dan komt er voor niemand een aanvraag. | 2A-3, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 40659d4 |
+| B-042 | hoog | Indexatie | Indexatie twee keer verwerken stapelt het percentage (100 → 104,60 → 109,41) met dubbele historieregels. | 2A-4, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 40659d4 |
+| B-043 | hoog | Indexatie | De correctie-actie noemt andere weken dan het verzoek aan de klant (week 46/47 tegenover week 44, laatst afgesloten periode). | 2A-5, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 40659d4 |
+| B-044 | hoog | Acties | Een verstuurde verlengingsactie blijft na het besluit voorgoed in "wacht" en in de wekelijkse mail. | 2A-6, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 2d64111 |
+| B-045 | middel | Regels | Opzegtermijn langer dan de voorlooptijd voor verlenging: actie verschijnt te laat, met een uiterste datum in het verleden. | 2A-7, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 2d64111 |
+| B-046 | middel | Regels | Dubbele "Tariefverhoging voorstellen" rond de jaarwisseling (sleutel met jaartal). | 2A-8, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 2d64111 |
+| B-047 | middel | Regels | "Einddatum controleren" (elk kwartaal) en "Contract opvragen" (elk jaar) stapelen: nieuwe actie terwijl de vorige nog openstaat; genegeerde komt op 1 januari terug. | 2A-9, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 2d64111 |
+| B-048 | middel | Herinneringen | Acties van een inactieve gebruiker of placeholder-gebruiker komen in geen enkele wekelijkse mail. | 2A-10, beredeneerd | gefixt (hertest in golf 5) | qa-fix/regels 4b748ef |
+| B-049 | middel | Herinneringen | Eén mislukte mail stopt de wekelijkse mail voor alle volgende gebruikers; een gemiste dag (digest/maandoverzicht) wordt niet ingehaald. | 2A-11, beredeneerd | gefixt (hertest in golf 5) | qa-fix/regels 4b748ef |
+| B-050 | middel | Conceptmail | Versturen controleert niet of de mail nog een concept is: dubbelklik verstuurt twee keer. (Outlook-concept zonder "verstuurd": zie B-014.) | 2A-12, beredeneerd | gefixt (hertest in golf 5) | qa-fix/regels 4b748ef |
+| B-051 | middel | Conceptmail | Indexatie vooraf, aangevraagd ná het indexatiemoment: CBS-cijfer van het verkeerde jaar wordt opgehaald, mail gaat zonder percentage. | 2A-13, beredeneerd | gefixt (hertest in golf 5) | qa-fix/regels 40659d4 |
+| B-052 | laag | Datums | Datums rekenen in servertijd (UTC): tussen 00:00 en 01:00/02:00 NL-tijd is "vandaag" nog gisteren; `periodeVoorDatum` op 1 januari onder NL-tijdzone. | 2A-14, 2A-16, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 4b748ef |
+| B-053 | laag | Indexatie | Verzoek in de laatste week van periode 13 noemt "vanaf periode 14 (week 53)". | 2A-15, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 40659d4 |
+| B-054 | laag | Indexatie | Achteraf: na gedeeltelijke verwerking komt de rest niet terug; bewust "afgerond" zonder verwerking wordt tot 1 maart dagelijks heropend. | 2A-17, beredeneerd | gefixt (hertest in golf 5) | qa-fix/regels 40659d4 |
+| B-055 | laag | Indexatie | Kwartaal uit vrije tekst mist "Q 1", "4e kw", "jan." (valt stil terug op Q2); "CAO K1" geeft ten onrechte Q1. | 2A-18, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 40659d4 |
+| B-056 | laag | Datums | Weeklabel "week 53" wordt geaccepteerd in een jaar zonder week 53. | 2A-19, aangetoond | gefixt (hertest in golf 5) | qa-fix/regels 4b748ef |
+| B-057 | laag | Indexatie | CBS-jaarmutatie van precies 0,0 % geldt bij een storing als "geen cijfer". | 2A-20, beredeneerd | gefixt (hertest in golf 5) | qa-fix/regels 40659d4 |
 | B-058 | blokkerend | Veiligheid | Bijlage met naam `*.pdf` wordt opgeslagen met het type dat de afzender opgeeft en inline geserveerd zonder `nosniff`/CSP: een externe mail met een HTML-bestand als "pdf" voert script uit op het app-domein zodra een medewerker hem opent. | 2C-1, aangetoond | gefixt (hertest in golf 5) | qa-fix/veiligheid 57f1a79 |
 | B-059 | hoog | Veiligheid / Klanttevredenheid | Geen controle op de afzender: iemand van buiten kan met een mail "Forms-reactie" nepscores injecteren en een uitnodiging afsluiten, met "wij doen niet mee" een uitnodiging laten overslaan, of de ontvanger/vaste projectleider omleiden naar een eigen adres. Wordt zonder menselijke tussenkomst toegepast. Hangt samen met B-003, B-024. | 2C-2, aangetoond | gefixt (hertest in golf 5) | qa-fix/tevredenheid ad8b3c5 |
 | B-060 | hoog | Veiligheid | `next` 16.3.4 heeft openbare advisories (o.a. DoS via server actions zonder login, `/_next/image`); upgrade naar ≥ 16.4.1. | 2C-4, `pnpm audit` | gefixt: next 16.4.6 (16.4.1 was op 2 dec zelf weer als kwetsbaar gemeld); geen meldingen meer voor next zelf | fde8924 + orchestrator |
@@ -174,7 +180,7 @@ Ernst: blokkerend / hoog / middel / laag / smaak.
 | B-100 | middel | Inzetten | Tariefhistorie: tarief 0 geaccepteerd, het oorspronkelijke tarief komt nooit in de historie, twee regels met dezelfde ingangsdatum mogelijk. | 3B-5 | gevonden | |
 | B-101 | middel | Inzetten | Klant wisselen op een inzet: keuzelijsten tonen tot het opslaan mensen van de oude klant, het contract van de oude klant blijft gekoppeld, de actietitel noemt de oude klant. Hangt samen met B-011, B-080. | 3B-7 | gevonden | |
 | B-102 | middel | Medewerkers | Uit dienst melden beëindigt de inzetten zonder bevestiging of lijst van wat geraakt wordt; "Weer in dienst" herstelt ze niet en zegt dat niet. Hangt samen met B-083. | 3B-8, 3B-20 | gevonden | |
-| B-103 | middel | Acties | Na beëindigen of verlengen op de inzetpagina blijven "Einde beoordelen" en "Tariefverhoging voorstellen" openstaan; na verlengen verschijnt een nieuwe "Einde beoordelen". Hangt samen met B-040, B-044. | 3B-13 | gevonden | |
+| B-103 | middel | Acties | Na beëindigen of verlengen op de inzetpagina blijven "Einde beoordelen" en "Tariefverhoging voorstellen" openstaan; na verlengen verschijnt een nieuwe "Einde beoordelen". Hangt samen met B-040, B-044. | 3B-13 | gefixt (hertest in golf 5) | qa-fix/regels 2d64111 |
 | B-104 | middel | Hele app | Foutmeldingen zijn technisch of Engels (veldnaam + regex/zod-tekst) en het formulier gooit de invoer weg bij een fout. | 3B-11, 3B-26 | gevonden | |
 | B-105 | middel | Inzetten | Geen manier om handmatig een inzet, medewerker of contract aan te maken, en nergens uitleg hoe het dan moet; lege lijst toont ontwikkelaarstekst ("pnpm import:excel"). | 3B-16, 3B-18, 3B-43 | gevonden | |
 | B-106 | middel | Inzetten / Contracten | Verstreken einddatum is in de lijst niet te zien (status blijft "Actief", ook bij het contract); "Lopend" omvat ook geplande inzetten; contract "te beoordelen" heeft geen banner of link naar de bronmail. | 3B-17, 3B-19, 3B-31, 3C-F5 | gevonden | |
@@ -183,14 +189,15 @@ Ernst: blokkerend / hoog / middel / laag / smaak.
 | B-109 | smaak | Inzetten | Inzetformulier heeft ~20 velden, met overlap (contactpersoon / projectleider / leidinggevende; contractnummer-tekst naast gekoppeld contract) en weinig gebruikte velden; einde-besluit staat op twee plekken, zonder bevestiging na vastleggen; zeven indexatievelden op het contract zonder uitleg. → meenemen in 3D. | 3B-14, 3B-15, 3B-30, 3B-33, 3B-34 | gevonden | |
 | B-110 | laag | Hele app | Tarief wordt daarna met punt getoond ("95.50"); "1.000,50" geweigerd met alleen "Ongeldig tarief"; afgekapte placeholders en knop buiten de kaart bij contact toevoegen; consolewaarschuwing van het formuliercomponent; geen skip-link; intro verwijst naar het oude Excel-tabblad. | 3B-12, 3B-24, 3B-40, 3B-41, 3B-42 | gevonden | |
 | B-111 | hoog | Acties | "Handmatige actie toevoegen" werkt nooit. | 3C-F1, in de browser | gevonden | |
-| B-112 | hoog | Beoordelen / Indexatie | Indexatiebon verwerken kan tarieven verlagen en koppelt aan de verkeerde klant. | 3C-F2, in de browser | gevonden | |
+| B-112 | hoog | Beoordelen / Indexatie | Indexatiebon verwerken kan tarieven verlagen en koppelt aan de verkeerde klant. | 3C-F2, in de browser | deels gefixt: een indexatie verlaagt een tarief alleen na uitdrukkelijk aanvinken (4C); het koppelen aan de juiste klant volgt in 4D | qa-fix/regels 40659d4 |
 | B-113 | hoog | Beoordelen / Tarieven | Tarievenbrief zet een tarief met een ingangsdatum vóór de start van de inzet; werkopdracht overschrijft tarief € 118 → € 88 zonder waarschuwing en laat verouderde acties staan. Hangt samen met B-068, B-069. | 3C-F3, 3C-F4 | gevonden | |
 | B-114 | middel | Inbox | Een genegeerde mail blijft bewerkbaar en kan nog worden goedgekeurd; er is geen "Terughalen". Hangt samen met B-066. | 3C-F9 | gevonden | |
 | B-115 | middel | Facturatie | In een periode staan medewerkers die er niet horen. Hangt samen met B-072, B-073. | 3C-F7 | gevonden | |
-| B-116 | middel | Acties | Het indexatieformulier op een actie is twee keer te verwerken (zie B-042); toewijzen vergt twee handelingen en geeft geen terugkoppeling; kaart "Bewaking: indexatie en CBS" is onbegrijpelijk voor een niet-technische gebruiker. | 3C-F8, F13, F20 | gevonden | |
+| B-116 | middel | Acties | Het indexatieformulier op een actie is twee keer te verwerken (zie B-042); toewijzen vergt twee handelingen en geeft geen terugkoppeling; kaart "Bewaking: indexatie en CBS" is onbegrijpelijk voor een niet-technische gebruiker. | 3C-F8, F13, F20 | deels gefixt: indexatie niet meer dubbel te verwerken (4C); toewijzen in één handeling en de bewakingskaart volgen in 4E | qa-fix/regels 40659d4 |
 | B-117 | middel | Facturatie | Geen bevestiging dat een vinkje is opgeslagen, geen "alles afvinken"; "Periode afronden" doet zichtbaar niets. | 3C-F10, F11 | gevonden | |
 | B-118 | middel | Instellingen | Accepteert onzin zonder foutmelding; knoppen die een koppeling nodig hebben zijn uitgeschakeld zonder uitleg; technische en Engelse termen. | 3C-F14, F15, F16 | gevonden | |
 | B-119 | laag | Inbox | Planningsmail: kolommen smal en afgekapt; afzendernamen wisselend ("Weert, Justin de" naast "Nancy Hage"); "Afzender als contactpersoon toevoegen" maakt een dubbel contact. | 3C-F21, F26, F27 | gevonden | |
+| B-120 | hoog | Instellingen | Opslaan van één instellingenformulier zet alle ANDERE instellingen terug op de standaard (zod 4 vult bij `partial()` de standaardwaarden in): wie "Bewakingsregels" opslaat wist o.a. de standaard-cc en de afzendernaam en zet de tevredenheidsinstellingen terug; wie het blok Klanttevredenheid opslaat zet de bewakingsregels terug. Speelt nu op productie. | 4C, door de orchestrator bevestigd met zod | gefixt (hertest in golf 5) | qa-fix/regels 9388c3a |
 
 ## Voorstellen uit 3D (eenvoud en helderheid)
 
