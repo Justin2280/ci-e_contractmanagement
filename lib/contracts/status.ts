@@ -39,9 +39,12 @@ export function berekenContractStatus(c: ContractStatusInvoer, vandaag: string =
   return { soort: "loopt", tekst: "Loopt", einddatum: eind };
 }
 
-/** De keuzes in het contractformulier: alleen wat een mens zet. "Loopt" wordt opgeslagen als `actief`. */
+/**
+ * De keuzes in het contractformulier: alleen wat een mens zet. De gewone keuze (opgeslagen als `actief`) heet
+ * "Loopt (verlopen na de einddatum)", zodat het veld niet "Loopt" zegt terwijl de pagina "Verlopen op …" toont.
+ */
 export const CONTRACT_STATUS_KEUZES: Array<[string, string]> = [
-  ["actief", "Loopt"],
+  ["actief", "Loopt (verlopen na de einddatum)"],
   ["concept", "Concept"],
   ["beeindigd", "Beëindigd"],
 ];

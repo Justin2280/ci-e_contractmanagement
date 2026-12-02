@@ -61,7 +61,7 @@ describe("contractstatus uitrekenen", () => {
 describe("keuzes in het contractformulier", () => {
   it("biedt alleen wat een mens zet: Loopt (actief), Concept, Beëindigd", () => {
     expect(CONTRACT_STATUS_KEUZES).toEqual([
-      ["actief", "Loopt"],
+      ["actief", "Loopt (verlopen na de einddatum)"],
       ["concept", "Concept"],
       ["beeindigd", "Beëindigd"],
     ]);

@@ -90,7 +90,7 @@ function ContractVelden({ contract, klanten, projecten, contracten, state }: Pro
         <F label="Soort" htmlFor="c-soort">
           <SelectField id="c-soort" name="soort" defaultValue={v("soort")} options={Object.entries(CONTRACT_SOORT_LABELS)} />
         </F>
-        <F label="Status" htmlFor="c-status" uitleg="Verlopen rekent de app zelf uit op basis van de einddatum.">
+        <F label="Status" htmlFor="c-status" uitleg="Of een contract verlopen is rekent de app zelf uit op basis van de einddatum; kies hier alleen Concept of Beëindigd als dat zo is.">
           <SelectField id="c-status" name="status" defaultValue={v("status")} options={contractStatusKeuzes(opgeslagen("status"))} />
         </F>
         <F label="Klant" htmlFor="c-klant">
