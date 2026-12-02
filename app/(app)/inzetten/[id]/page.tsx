@@ -8,7 +8,7 @@ import { getInzet } from "@/lib/queries/inzetten";
 import { effectiveContract } from "@/lib/contracts/effective";
 import { listKlanten, listProjecten, listUsers } from "@/lib/queries/master";
 import { fmtDateShort, fmtMoney } from "@/lib/format";
-import { ACTIE_SOORT_LABELS } from "@/lib/labels";
+import { ACTIE_SOORT_LABELS, INDEXATIE_LABELS, TARIEF_REDEN_LABELS, label } from "@/lib/labels";
 import { InzetForm } from "./inzet-form";
 import { EindeBesluitForm } from "@/components/app/einde-besluit-form";
 import { VerwijderKnop } from "./verwijder-knop";
@@ -27,13 +27,62 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
         title={`${inzet.medewerker.naam} · ${inzet.klant?.naam ?? "—"}`}
         description={[
           inzet.project?.naam,
-          inzet.contract?.nummer ?? inzet.contractnummerTekst ?? (inzet.status === "contract_wachten" ? "contract volgt nog" : null),
-          inzet.startdatumVoorlopig && inzet.startdatum ? `start ${inzet.startdatum} (nog niet definitief)` : null,
+          !inzet.contract && !inzet.contractnummerTekst && inzet.status === "contract_wachten" ? "contract volgt nog" : null,
+          inzet.startdatumVoorlopig && inzet.startdatum ? `start ${fmtDateShort(inzet.startdatum)} (nog niet definitief)` : null,
         ]
           .filter(Boolean)
           .join(" · ")}
         actions={<InzetStatusBadge status={inzet.status} />}
       />
+
+      {/* D10: medewerker, klant en contract als één regel onder de kop in plaats van een aparte kaart "Koppelingen". */}
+      <p className="-mt-4 flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
+        <span>
+          Medewerker:{" "}
+          <Link href={`/medewerkers/${inzet.medewerkerId}`} className="text-foreground hover:underline">
+            {inzet.medewerker.naam}
+          </Link>
+        </span>
+        <span>
+          Klant:{" "}
+          {inzet.klant ? (
+            <Link href={`/klanten/${inzet.klant.id}`} className="text-foreground hover:underline">
+              {inzet.klant.naam}
+            </Link>
+          ) : (
+            "—"
+          )}
+        </span>
+        <span>
+          Contract:{" "}
+          {inzet.contract ? (
+            <>
+              <Link href={`/contracten/${inzet.contract.id}`} className="text-foreground hover:underline">
+                {inzet.contract.nummer}
+              </Link>
+              {inzet.contract.parent ? (
+                <>
+                  {" "}
+                  onder{" "}
+                  <Link href={`/contracten/${inzet.contract.parent.id}`} className="hover:underline">
+                    {inzet.contract.parent.nummer}
+                  </Link>
+                </>
+              ) : inzet.contract.parentContractnummerTekst ? (
+                <> onder {inzet.contract.parentContractnummerTekst} (nog niet ingelezen)</>
+              ) : null}
+            </>
+          ) : (
+            (inzet.contractnummerTekst ?? "geen gekoppeld contract")
+          )}
+        </span>
+        {inzet.contract ? (
+          <span>
+            Opzegtermijn: {voorwaarden!.opzegtermijnDagen ? `${voorwaarden!.opzegtermijnDagen} dagen` : "onbekend"} · Indexatie: {label(INDEXATIE_LABELS, voorwaarden!.indexatie)}
+            {inzet.contract.parent ? " (via het bovenliggende contract waar niet zelf ingevuld)" : ""}
+          </span>
+        ) : null}
+      </p>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -57,59 +106,6 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
         <div className="space-y-6">
           <Card>
             <CardHeader>
-              <CardTitle>Koppelingen</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2 text-sm">
-              <div>
-                <span className="text-muted-foreground">Medewerker: </span>
-                <Link href={`/medewerkers/${inzet.medewerkerId}`} className="hover:underline">
-                  {inzet.medewerker.naam}
-                </Link>
-              </div>
-              <div>
-                <span className="text-muted-foreground">Klant: </span>
-                {inzet.klant ? (
-                  <Link href={`/klanten/${inzet.klant.id}`} className="hover:underline">
-                    {inzet.klant.naam}
-                  </Link>
-                ) : (
-                  "—"
-                )}
-              </div>
-              <div>
-                <span className="text-muted-foreground">Contract: </span>
-                {inzet.contract ? (
-                  <>
-                    <Link href={`/contracten/${inzet.contract.id}`} className="hover:underline">
-                      {inzet.contract.nummer}
-                    </Link>
-                    {inzet.contract.parent ? (
-                      <span className="text-xs text-muted-foreground">
-                        {" "}
-                        onder{" "}
-                        <Link href={`/contracten/${inzet.contract.parent.id}`} className="hover:underline">
-                          {inzet.contract.parent.nummer}
-                        </Link>
-                      </span>
-                    ) : inzet.contract.parentContractnummerTekst ? (
-                      <span className="text-xs text-muted-foreground"> onder {inzet.contract.parentContractnummerTekst} (nog niet ingelezen)</span>
-                    ) : null}
-                  </>
-                ) : (
-                  (inzet.contractnummerTekst ?? "—")
-                )}
-              </div>
-              {inzet.contract ? (
-                <div className="text-xs text-muted-foreground">
-                  Opzegtermijn: {voorwaarden!.opzegtermijnDagen ? `${voorwaarden!.opzegtermijnDagen} dagen` : "onbekend"} · Indexatie: {voorwaarden!.indexatie}
-                  {inzet.contract.parent ? " (via bovenliggend contract waar niet zelf ingevuld)" : ""}
-                </div>
-              ) : null}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
               <CardTitle>Tariefhistorie</CardTitle>
             </CardHeader>
             <CardContent>
@@ -126,7 +122,7 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
                     <TableRow key={t.id}>
                       <TableCell className="tabular-nums">{fmtDateShort(t.geldigVanaf)}</TableCell>
                       <TableCell className="text-right tabular-nums">{fmtMoney(t.bedrag)}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{t.reden}</TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{label(TARIEF_REDEN_LABELS, t.reden)}</TableCell>
                     </TableRow>
                   ))}
                   {inzet.tarieven.length === 0 ? (

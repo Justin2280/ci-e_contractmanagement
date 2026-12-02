@@ -78,3 +78,30 @@ export const CONTRACT_STATUS_LABELS: Record<string, string> = {
   verlopen: "Verlopen",
   beeindigd: "Beëindigd",
 };
+
+export const TARIEF_REDEN_LABELS: Record<string, string> = {
+  initieel: "Begintarief",
+  indexatie: "Indexatie",
+  verlenging: "Verlenging",
+  handmatig: "Handmatig gewijzigd",
+};
+
+/** Label uit een lijst, met een nette terugval als de waarde onbekend is (nooit de ruwe code met underscores). */
+export function label(lijst: Record<string, string>, waarde: string | null | undefined, leeg = "—"): string {
+  if (!waarde) return leeg;
+  const l = lijst[waarde];
+  if (l) return l;
+  const tekst = waarde.replace(/_/g, " ");
+  return tekst[0].toUpperCase() + tekst.slice(1);
+}
+
+/** Einde van een inzet of contract in woorden: de datum bij een vaste einddatum, anders "Tot einde opdracht", "N.t.b." enz. */
+export function eindeTekst(einddatumType: string | null | undefined, einddatum: string | null | undefined, fmt: (d: string) => string): string {
+  if (einddatumType === "vast" || (!einddatumType && einddatum)) return einddatum ? fmt(einddatum) : "—";
+  return label(EINDDATUM_TYPE_LABELS, einddatumType);
+}
+
+/** Enkelvoud of meervoud: aantal(1, "inzet", "inzetten") = "1 inzet", aantal(3, …) = "3 inzetten". */
+export function aantal(n: number, enkel: string, meer: string): string {
+  return `${n} ${n === 1 ? enkel : meer}`;
+}

@@ -4,13 +4,16 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { auditLog, inzetten, inzetStatus, einddatumType, projecten, tarieven } from "@/lib/db/schema";
+import { auditLog, inzetten, inzetStatus, einddatumType, klanten, projecten, tarieven } from "@/lib/db/schema";
 import { and } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/current-user";
 import { gebruikersFout } from "@/lib/foutmelding";
+import { parseBedrag } from "@/lib/format";
 import { besluitEindeInzet, EindeBesluitSchema } from "@/lib/inzetten/einde";
 import { verwijderInzet } from "@/lib/inzetten/verwijder";
+import { vindOfMaakMedewerker } from "@/lib/inzetten/medewerker";
+import { bedragVeld, formulierMelding, waardenUit, type VeldLabels } from "@/lib/formulier-meldingen";
 
 const optionalDate = z
   .string()
@@ -41,7 +44,7 @@ const InzetUpdateSchema = z.object({
   tarief: z
     .string()
     .trim()
-    .transform((v) => (v === "" ? null : Number(v.replace(",", "."))))
+    .transform((v) => parseBedrag(v))
     // Een tarief van 0 of minder is geen tarief (B-100).
     .refine((v) => v === null || (Number.isFinite(v) && v > 0 && v < 10000), "Vul een tarief groter dan 0 in (of laat het leeg)"),
   tariefGeldigVanaf: optionalDate,
@@ -56,7 +59,7 @@ const InzetUpdateSchema = z.object({
   tariefOpslag: z
     .string()
     .trim()
-    .transform((v) => (v === "" ? null : Number(v.replace(",", "."))))
+    .transform((v) => parseBedrag(v))
     .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v < 10000), "Ongeldige opslag"),
   tariefOpslagToelichting: optionalText,
   klantId: optionalUuid.optional(),
@@ -64,19 +67,43 @@ const InzetUpdateSchema = z.object({
   nieuwProject: optionalText.optional(),
 });
 
-export type ActionState = { ok: boolean; message?: string } | null;
+/** `waarden`: bij een fout de ingevulde invoer, zodat het formulier die terugzet in plaats van te legen (B-104). */
+export type ActionState = { ok: boolean; message?: string; waarden?: Record<string, string> } | null;
+
+/** Veldnamen zoals ze op het inzetformulier staan. */
+const INZET_LABELS: VeldLabels = {
+  status: "Status",
+  startdatum: "Startdatum",
+  einddatum: "Einddatum",
+  einddatumType: "Soort einddatum",
+  functie: "Functie",
+  inzetOmvang: "Omvang",
+  tarief: { label: "Uurtarief", hint: "vul een bedrag in, bijvoorbeeld 95,50" },
+  tariefGeldigVanaf: "Tarief geldig vanaf",
+  actiehouderUserId: "Actiehouder",
+  contactpersoonId: "Contactpersoon klant",
+  enqueteContactpersoonId: "Projectleider",
+  leidinggevende: "Leidinggevende bij klant",
+  contractnummerTekst: "Contractnummer (tekst)",
+  notities: "Notities",
+  tariefOpslag: { label: "Waarvan opslag", hint: "vul een bedrag in, bijvoorbeeld 4,50, of laat het leeg" },
+  tariefOpslagToelichting: "Toelichting opslag",
+  klantId: "Klant",
+  projectId: "Project",
+  nieuwProject: "Nieuw project",
+};
 
 export async function updateInzet(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireUser();
   const raw = Object.fromEntries(formData.entries());
   const parsed = InzetUpdateSchema.safeParse(raw);
   if (!parsed.success) {
-    return { ok: false, message: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+    return { ok: false, message: formulierMelding(parsed.error, INZET_LABELS), waarden: waardenUit(formData) };
   }
   const data = parsed.data;
   // Einddatum vóór startdatum is geen geldige looptijd (B-081).
   if (data.einddatumType === "vast" && data.einddatum && data.startdatum && data.einddatum < data.startdatum) {
-    return { ok: false, message: "De einddatum ligt vóór de startdatum." };
+    return { ok: false, message: "De einddatum ligt vóór de startdatum.", waarden: waardenUit(formData) };
   }
   const current = await db.query.inzetten.findFirst({ where: eq(inzetten.id, data.id) });
   if (!current) return { ok: false, message: "Inzet niet gevonden" };
@@ -189,4 +216,94 @@ export async function deleteInzet(_prev: ActionState, formData: FormData): Promi
   revalidatePath("/facturatie");
   revalidatePath("/");
   redirect(`/medewerkers/${medewerkerId}`);
+}
+
+const isoDatum = (verplicht: boolean) =>
+  z
+    .string()
+    .trim()
+    .optional()
+    .transform((v) => (v ? v : null))
+    .refine((v) => (v === null ? !verplicht : /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))), { message: "Vul een geldige datum in." });
+
+const NieuweInzetSchema = z
+  .object({
+    medewerker: z.string().trim().min(1).max(200),
+    klantId: z.string().trim().uuid(),
+    startdatum: isoDatum(true),
+    tarief: bedragVeld({ verplicht: true, min: 0.01 }),
+    einddatumType: z.enum(einddatumType.enumValues),
+    einddatum: isoDatum(false),
+    functie: optionalText.optional(),
+    projectId: optionalUuid.optional(),
+    nieuwProject: optionalText.optional(),
+  })
+  .superRefine((d, ctx) => {
+    if (d.einddatumType === "vast" && !d.einddatum) ctx.addIssue({ code: "custom", path: ["einddatum"], message: "Vul de einddatum in, of kies 'Tot einde opdracht' of 'N.t.b.'." });
+    if (d.einddatumType === "vast" && d.einddatum && d.startdatum && d.einddatum < d.startdatum) ctx.addIssue({ code: "custom", path: ["einddatum"], message: "De einddatum ligt vóór de startdatum." });
+  });
+
+const NIEUWE_INZET_LABELS: VeldLabels = {
+  medewerker: "Medewerker",
+  klantId: "Klant",
+  startdatum: "Startdatum",
+  tarief: { label: "Uurtarief", hint: "vul een bedrag in, bijvoorbeeld 95,50" },
+  einddatumType: "Einde",
+  einddatum: "Einddatum",
+  functie: "Functie",
+  projectId: "Project",
+  nieuwProject: "Nieuw project",
+};
+
+export type NieuweInzetState = ActionState;
+
+/** Nieuwe inzet zonder mail (R11): maakt zo nodig de medewerker en het project aan en schrijft het begintarief in de historie. */
+export async function createInzet(_prev: NieuweInzetState, formData: FormData): Promise<NieuweInzetState> {
+  const user = await requireUser();
+  const waarden = waardenUit(formData);
+  const parsed = NieuweInzetSchema.safeParse(waarden);
+  if (!parsed.success) return { ok: false, message: formulierMelding(parsed.error, NIEUWE_INZET_LABELS), waarden };
+  const d = parsed.data;
+  const klant = await db.query.klanten.findFirst({ where: eq(klanten.id, d.klantId) });
+  if (!klant) return { ok: false, message: "Klant: deze klant bestaat niet (meer); kies een klant uit de lijst.", waarden };
+
+  let inzetId: string;
+  try {
+    inzetId = await db.transaction(async (tx) => {
+      const medewerker = await vindOfMaakMedewerker(tx, d.medewerker, d.functie ?? null);
+      let projectId: string | null = null;
+      if (d.nieuwProject) {
+        const bestaand = (await tx.query.projecten.findMany({ where: eq(projecten.klantId, klant.id) })).find((p) => p.naam.toLowerCase() === d.nieuwProject!.toLowerCase());
+        projectId = bestaand?.id ?? (await tx.insert(projecten).values({ klantId: klant.id, naam: d.nieuwProject }).returning())[0].id;
+      } else if (d.projectId) {
+        const p = await tx.query.projecten.findFirst({ where: and(eq(projecten.id, d.projectId), eq(projecten.klantId, klant.id)) });
+        projectId = p?.id ?? null;
+      }
+      const tarief = d.tarief!.toFixed(2);
+      const [inzet] = await tx
+        .insert(inzetten)
+        .values({
+          medewerkerId: medewerker.id,
+          klantId: klant.id,
+          projectId,
+          functie: d.functie ?? null,
+          startdatum: d.startdatum,
+          einddatumType: d.einddatumType,
+          einddatum: d.einddatumType === "vast" ? d.einddatum : null,
+          tarief,
+          tariefGeldigVanaf: d.startdatum,
+          status: "actief",
+        })
+        .returning();
+      await tx.insert(tarieven).values({ inzetId: inzet.id, bedrag: tarief, geldigVanaf: d.startdatum!, reden: "initieel", bron: `Nieuwe inzet door ${user.naam ?? user.email}` });
+      await tx.insert(auditLog).values({ userId: user.id, actie: "inzet.create", entiteit: "inzet", entiteitId: inzet.id, details: { ...d, medewerkerId: medewerker.id, nieuweMedewerker: medewerker.nieuw } });
+      return inzet.id;
+    });
+  } catch (err) {
+    return { ok: false, message: gebruikersFout(err, "Nieuwe inzet mislukt"), waarden };
+  }
+  revalidatePath("/inzetten");
+  revalidatePath("/medewerkers");
+  revalidatePath("/");
+  redirect(`/inzetten/${inzetId}`);
 }
