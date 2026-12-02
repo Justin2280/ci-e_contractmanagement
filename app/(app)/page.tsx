@@ -1,37 +1,45 @@
 import Link from "next/link";
-import { and, asc, count, eq, gte, inArray, lte, sql } from "drizzle-orm";
-import { addDays } from "date-fns";
+import { and, asc, eq, gte, inArray, lte, notInArray } from "drizzle-orm";
+import { addDays, parseISO } from "date-fns";
 import { PageHeader } from "@/components/app/page-header";
-import { ActieStatusBadge, InzetStatusBadge } from "@/components/app/status-badge";
+import { InzetStatusBadge } from "@/components/app/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/lib/db";
-import { acties, emailsIn, inzetten } from "@/lib/db/schema";
+import { acties, inzetten } from "@/lib/db/schema";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { fmtDateShort, todayIso, toIsoDate } from "@/lib/format";
-import { tellingen } from "@/lib/acties/tellingen";
 import { ACTIE_SOORT_LABELS } from "@/lib/labels";
+import { LOOPT_AF_DAGEN, tellingen } from "@/lib/acties/tellingen";
+import { OPEN_STATUSSEN, TEVREDENHEID_SOORTEN } from "@/lib/acties/groepen";
+import { tevredenheidOnderwerp, tevredenheidOntvanger } from "@/lib/acties/weergave";
+import { cn } from "@/lib/utils";
+
+/** Zoveel regels per blok; de rest staat op de pagina erachter (het Dashboard is een startpunt, 3D-D5). */
+const KORT = 6;
 
 export default async function DashboardPage() {
   const today = todayIso();
-  const horizon = toIsoDate(addDays(new Date(), 90));
+  const horizon = toIsoDate(addDays(parseISO(today), LOOPT_AF_DAGEN));
 
-  const [t, openActies, verlopend, teBeoordelen] = await Promise.all([
+  const [t, openActies, tevredenheid, verlopend] = await Promise.all([
     tellingen(today),
     db.query.acties.findMany({
-      where: inArray(acties.status, ["open", "conceptmail_klaar"]),
+      where: and(inArray(acties.status, [...OPEN_STATUSSEN]), notInArray(acties.soort, [...TEVREDENHEID_SOORTEN])),
       with: { inzet: { with: { medewerker: true, klant: true } }, toegewezen: true },
       orderBy: [asc(acties.vervaldatum)],
-      limit: 12,
+      limit: KORT,
+    }),
+    db.query.acties.findMany({
+      where: and(inArray(acties.status, [...OPEN_STATUSSEN]), inArray(acties.soort, [...TEVREDENHEID_SOORTEN])),
+      with: { inzet: { with: { medewerker: true, klant: true } }, klant: true, enquetes: true },
+      orderBy: [asc(acties.vervaldatum)],
+      limit: KORT,
     }),
     db.query.inzetten.findMany({
       where: and(inArray(inzetten.status, LOPENDE_STATUSSEN), eq(inzetten.einddatumType, "vast"), gte(inzetten.einddatum, today), lte(inzetten.einddatum, horizon)),
       with: { medewerker: true, klant: true, project: true },
       orderBy: [asc(inzetten.einddatum)],
-    }),
-    db.query.emailsIn.findMany({
-      where: eq(emailsIn.verwerkstatus, "te_beoordelen"),
-      orderBy: (e, { desc }) => [desc(e.ontvangenOp)],
-      limit: 5,
+      limit: KORT,
     }),
   ]);
 
@@ -39,96 +47,141 @@ export default async function DashboardPage() {
     <div className="space-y-6">
       <PageHeader title="Dashboard" description={`Stand van zaken op ${fmtDateShort(today)}`} />
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Lopende inzetten" value={t.lopendeInzetten} href="/inzetten" />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         <Stat
           label="Open acties"
           value={t.openActies}
           sub={[t.overTijd ? `${t.overTijd} over tijd` : null, t.zonderReactie ? `${t.zonderReactie} zonder reactie` : null].filter(Boolean).join(" · ") || undefined}
+          waarschuwing={t.overTijd > 0}
           href="/acties"
         />
-        <Stat
-          label="Loopt af binnen 90 dagen"
-          value={t.looptAf90}
-          href="/inzetten?sort=einde&dir=asc"
-        />
         <Stat label="Mails te beoordelen" value={t.mailsTeBeoordelen} href="/inbox" />
+        <Stat label="Lopende inzetten" value={t.lopendeInzetten} href="/inzetten" />
+        <Stat label={`Loopt af binnen ${LOOPT_AF_DAGEN} dagen`} value={t.looptAf90} href="/inzetten?sort=einde&dir=asc" />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Acties</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {openActies.length === 0 ? <p className="text-sm text-muted-foreground">Geen open acties.</p> : null}
-            {openActies.map((a) => (
-              <Link key={a.id} href={`/acties?focus=${a.id}`} className="flex items-center justify-between gap-3 rounded-md border p-2 text-sm hover:bg-muted">
-                <div className="min-w-0">
-                  <div className="truncate font-medium">{a.titel}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {ACTIE_SOORT_LABELS[a.soort]} · {a.vervaldatum ? fmtDateShort(a.vervaldatum) : "geen datum"}
-                    {a.toegewezen ? ` · ${a.toegewezen.naam ?? a.toegewezen.email}` : ""}
-                  </div>
-                </div>
-                <ActieStatusBadge status={a.vervaldatum && a.vervaldatum < today ? "open" : a.status} />
-              </Link>
-            ))}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Loopt binnenkort af</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {verlopend.length === 0 ? <p className="text-sm text-muted-foreground">Niets binnen 90 dagen.</p> : null}
-            {verlopend.map((i) => (
-              <Link key={i.id} href={`/inzetten/${i.id}`} className="flex items-center justify-between gap-3 rounded-md border p-2 text-sm hover:bg-muted">
-                <div className="min-w-0">
-                  <div className="truncate font-medium">
-                    {i.medewerker.naam} · {i.klant?.naam ?? "?"}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {i.project?.naam ?? ""} · einde {fmtDateShort(i.einddatum)}
-                  </div>
-                </div>
-                <InzetStatusBadge status={i.status} />
-              </Link>
-            ))}
-          </CardContent>
-        </Card>
-      </div>
-
-      {teBeoordelen.length ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Wacht op beoordeling</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {teBeoordelen.map((m) => (
-              <Link key={m.id} href={`/inbox/${m.id}`} className="block rounded-md border p-2 text-sm hover:bg-muted">
-                <div className="font-medium">{m.onderwerp ?? "(geen onderwerp)"}</div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Blok titel="Acties" aantal={t.openActies} meer={{ href: "/acties", tekst: `Alle ${t.openActies} acties` }} toonMeer={t.openActies > openActies.length}>
+          {openActies.length === 0 ? <Leeg>Geen open acties.</Leeg> : null}
+          {openActies.map((a) => {
+            const late = Boolean(a.vervaldatum && a.vervaldatum < today);
+            return (
+              <Link
+                key={a.id}
+                href={`/acties?focus=${a.id}#${a.id}`}
+                className={cn("block rounded-md border p-2 text-sm hover:bg-muted", late && "border-red-200 bg-red-50/40")}
+              >
+                <div className="truncate font-medium">{a.inzet ? `${a.inzet.medewerker.naam} · ${a.inzet.klant?.naam ?? "?"}` : a.titel}</div>
                 <div className="text-xs text-muted-foreground">
-                  {m.vanEmail} · {fmtDateShort(m.ontvangenOp)}
+                  {ACTIE_SOORT_LABELS[a.soort] ?? a.soort} · {a.vervaldatum ? `uiterlijk ${fmtDateShort(a.vervaldatum)}` : "geen datum"}
+                  {late ? <span className="font-medium text-red-700"> · over tijd</span> : null}
+                  {a.toegewezen ? ` · ${a.toegewezen.naam ?? a.toegewezen.email}` : ""}
                 </div>
               </Link>
-            ))}
-          </CardContent>
-        </Card>
-      ) : null}
+            );
+          })}
+        </Blok>
+
+        <Blok
+          titel="Klanttevredenheid"
+          aantal={t.tevredenheid}
+          meer={{ href: "/tevredenheid", tekst: "Naar Klanttevredenheid" }}
+          toonMeer
+          extra={t.tevredenheid > tevredenheid.length ? { href: "/acties#klanttevredenheid", tekst: `Alle ${t.tevredenheid} uitnodigingen` } : undefined}
+        >
+          {tevredenheid.length === 0 ? <Leeg>Geen uitnodigingen om te versturen.</Leeg> : null}
+          {tevredenheid.map((a) => {
+            const ontvanger = tevredenheidOntvanger(a);
+            return (
+              <Link key={a.id} href={`/acties/${a.id}/mail`} className="block rounded-md border p-2 text-sm hover:bg-muted">
+                <div className="truncate font-medium">{tevredenheidOnderwerp(a)}</div>
+                <div className="text-xs text-muted-foreground">
+                  {ontvanger ? `aan ${ontvanger}` : <span className="text-amber-800">ontvanger nog onbekend</span>} · {a.vervaldatum ? fmtDateShort(a.vervaldatum) : "geen datum"}
+                  {a.vervaldatum && a.vervaldatum < today ? <span className="font-medium text-red-700"> · over tijd</span> : null}
+                </div>
+              </Link>
+            );
+          })}
+        </Blok>
+
+        <Blok
+          titel="Loopt binnenkort af"
+          aantal={t.looptAf90}
+          meer={{ href: "/inzetten?sort=einde&dir=asc", tekst: `Alle ${t.looptAf90} op einddatum` }}
+          toonMeer={t.looptAf90 > verlopend.length}
+        >
+          {verlopend.length === 0 ? <Leeg>Niets binnen {LOOPT_AF_DAGEN} dagen.</Leeg> : null}
+          {verlopend.map((i) => (
+            <Link key={i.id} href={`/inzetten/${i.id}`} className="flex items-center justify-between gap-3 rounded-md border p-2 text-sm hover:bg-muted">
+              <div className="min-w-0">
+                <div className="truncate font-medium">
+                  {i.medewerker.naam} · {i.klant?.naam ?? "?"}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {i.project?.naam ? `${i.project.naam} · ` : ""}einde {fmtDateShort(i.einddatum)}
+                </div>
+              </div>
+              <InzetStatusBadge status={i.status} />
+            </Link>
+          ))}
+        </Blok>
+      </div>
     </div>
   );
 }
 
-function Stat({ label, value, sub, href }: { label: string; value: number; sub?: string; href: string }) {
+function Blok({
+  titel,
+  aantal,
+  meer,
+  toonMeer,
+  extra,
+  children,
+}: {
+  titel: string;
+  aantal: number;
+  meer: { href: string; tekst: string };
+  toonMeer: boolean;
+  extra?: { href: string; tekst: string };
+  children: React.ReactNode;
+}) {
   return (
-    <Link href={href}>
-      <Card className="transition-colors hover:bg-muted/50">
-        <CardContent className="pt-6">
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle className="flex items-baseline gap-2">
+          {titel}
+          <span className="text-sm font-normal text-muted-foreground tabular-nums">{aantal}</span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {children}
+        {extra ? (
+          <Link href={extra.href} className="block pt-1 text-sm underline-offset-4 hover:underline">
+            {extra.tekst} →
+          </Link>
+        ) : null}
+        {toonMeer ? (
+          <Link href={meer.href} className="block pt-1 text-sm underline-offset-4 hover:underline">
+            {meer.tekst} →
+          </Link>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Leeg({ children }: { children: React.ReactNode }) {
+  return <p className="text-sm text-muted-foreground">{children}</p>;
+}
+
+function Stat({ label, value, sub, href, waarschuwing }: { label: string; value: number; sub?: string; href: string; waarschuwing?: boolean }) {
+  return (
+    <Link href={href} className="rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+      <Card size="sm" className="h-full transition-colors hover:bg-muted/50">
+        <CardContent>
           <div className="text-sm text-muted-foreground">{label}</div>
           <div className="text-3xl font-semibold tabular-nums">{value}</div>
-          {sub ? <div className="text-xs text-muted-foreground">{sub}</div> : null}
+          {sub ? <div className={cn("text-xs", waarschuwing ? "font-medium text-red-700" : "text-muted-foreground")}>{sub}</div> : null}
         </CardContent>
       </Card>
     </Link>

@@ -41,4 +41,31 @@ describe("wekelijkse herinneringsmail", () => {
     await sendReminderDigests({ today: "2026-09-21" });
     expect(sendMail).toHaveBeenCalledTimes(1);
   });
+
+  it("zet klanttevredenheid onder een eigen kopje, na de gewone acties (ook bij niet-toegewezen)", async () => {
+    const u = await db.query.users.findFirst();
+    await db.insert(acties).values([
+      { soort: "tevredenheid_medewerker", titel: "Klanttevredenheid Boris Prins", status: "open", vervaldatum: "2026-10-05", toegewezenUserId: u!.id },
+      { soort: "tevredenheid_jaarlijks", titel: "Klanttevredenheid jaarlijks VHB", status: "conceptmail_klaar", vervaldatum: "2026-09-01" },
+      { soort: "handmatig", titel: "Bel Nancy", status: "open", vervaldatum: "2026-10-20" },
+    ]);
+    sendMail.mockClear();
+    await sendReminderDigests({ today: "2026-09-28" });
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    const tekst = sendMail.mock.calls[0][1].bodyText;
+    const kop = tekst.indexOf("Klanttevredenheid:");
+    expect(kop).toBeGreaterThan(-1);
+    // Het kopje komt één keer voor, na de gewone groepen en na "Niet toegewezen".
+    expect(tekst.indexOf("Klanttevredenheid:", kop + 1)).toBe(-1);
+    expect(tekst.indexOf("Nu doen:")).toBeLessThan(kop);
+    expect(tekst.indexOf("Niet toegewezen")).toBeLessThan(kop);
+    expect(tekst.indexOf("Bel Nancy")).toBeLessThan(kop);
+    // Beide tevredenheidsacties staan onder het kopje, en nergens anders.
+    expect(tekst.indexOf("Klanttevredenheid Boris Prins")).toBeGreaterThan(kop);
+    expect(tekst.indexOf("Klanttevredenheid jaarlijks VHB")).toBeGreaterThan(kop);
+    expect(tekst.split("Klanttevredenheid Boris Prins").length).toBe(2);
+    expect(tekst.split("Klanttevredenheid jaarlijks VHB").length).toBe(2);
+    // Niet-toegewezen tevredenheid is gemarkeerd.
+    expect(tekst).toMatch(/Klanttevredenheid jaarlijks VHB.*niet toegewezen/);
+  });
 });

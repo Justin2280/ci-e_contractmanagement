@@ -12,14 +12,12 @@ import { SidebarNav } from "@/components/app/sidebar-nav";
  */
 export function MobielMenu({ badges, voet }: { badges?: Partial<Record<string, number>>; voet?: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const totaal = (badges?.["/inbox"] ?? 0) + (badges?.["/acties"] ?? 0);
   return (
     <div className="sticky top-0 z-40 flex items-center gap-2 border-b bg-card px-4 py-2 md:hidden">
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger render={<Button variant="ghost" size="sm" aria-label="Menu openen" className="relative gap-2 px-2" />}>
           <MenuIcon className="size-5" aria-hidden />
           <span>Menu</span>
-          {totaal ? <span className="size-2 rounded-full bg-amber-500" aria-hidden /> : null}
         </SheetTrigger>
         <SheetContent side="left" showCloseButton={false} className="w-72 gap-0 p-4">
           <div className="mb-4 flex items-start justify-between px-3">

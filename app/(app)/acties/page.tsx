@@ -18,7 +18,8 @@ import { lopendeInzettenVanContract } from "@/lib/indexatie/verwerk";
 import { cbsIndexcijfer, cbsPercentage } from "@/lib/indexatie/cbs";
 import { effectiveContract } from "@/lib/contracts/effective";
 import { indexatieKwartaalVan, indexatieReferentie } from "@/lib/indexatie/kwartaal";
-import { GROEP_LABELS, GROEP_TOELICHTING, groepeerActies, type ActieGroep } from "@/lib/acties/groepen";
+import { GROEP_LABELS, GROEP_TOELICHTING, groepeerActies, splitsActies, type ActieGroep } from "@/lib/acties/groepen";
+import { tevredenheidOnderwerp, tevredenheidOntvanger } from "@/lib/acties/weergave";
 import { indexatieMonitor, MONITOR_LABELS } from "@/lib/indexatie/monitor";
 
 export const metadata = { title: "Acties" };
@@ -31,7 +32,7 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
   const [rows, users] = await Promise.all([
     db.query.acties.findMany({
       where: view === "open" ? inArray(acties.status, ["open", "conceptmail_klaar", "verstuurd"]) : undefined,
-      with: { inzet: { with: { medewerker: true, klant: true, project: true, contactpersoon: true } }, contract: { with: { parent: true } }, klant: true, toegewezen: true, emailsUit: true },
+      with: { inzet: { with: { medewerker: true, klant: true, project: true, contactpersoon: true } }, contract: { with: { parent: true } }, klant: true, toegewezen: true, emailsUit: true, enquetes: true },
       orderBy: view === "open" ? [asc(acties.vervaldatum)] : [desc(acties.updatedAt)],
       limit: 300,
     }),
@@ -58,7 +59,10 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
     );
   }
 
-  const groepen = groepeerActies(rows, today);
+  // Klanttevredenheid staat in een eigen blok onder de gewone acties (besluit Justin, 2 december).
+  const { gewoon, tevredenheid } = splitsActies(rows);
+  const groepen = groepeerActies(gewoon, today);
+  const openTevredenheid = tevredenheid.filter((a) => ["open", "conceptmail_klaar"].includes(a.status)).sort((x, y) => (x.vervaldatum ?? "9999").localeCompare(y.vervaldatum ?? "9999"));
   const userOpties = users.map((u) => ({ id: u.id, label: u.naam ?? u.email }));
 
   const kaart = (a: (typeof rows)[number]) => {
@@ -193,6 +197,50 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
                 {groepen[g].length === 0 ? <p className="text-sm text-muted-foreground">Niets.</p> : groepen[g].map(kaart)}
               </section>
             ))}
+            <section id="klanttevredenheid" className="space-y-2 scroll-mt-16">
+              <div className="flex flex-wrap items-baseline gap-2 pt-4">
+                <h2 className="text-sm font-semibold">Klanttevredenheid</h2>
+                <span className="text-xs text-muted-foreground">
+                  {openTevredenheid.length} · Uitnodigingen om te versturen.{" "}
+                  <Link href="/tevredenheid" className="underline-offset-4 hover:underline">
+                    Naar Klanttevredenheid →
+                  </Link>
+                </span>
+              </div>
+              {openTevredenheid.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Geen uitnodigingen om te versturen.</p>
+              ) : (
+                <Card size="sm">
+                  <CardContent className="divide-y py-0">
+                    {openTevredenheid.map((a) => {
+                      const ontvanger = tevredenheidOntvanger(a);
+                      const late = Boolean(a.vervaldatum && a.vervaldatum < today);
+                      return (
+                        <div key={a.id} id={a.id} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm", focus === a.id && "rounded-md bg-primary/5")}>
+                          <div className="min-w-0 flex-1">
+                            <span className="font-medium">{tevredenheidOnderwerp(a)}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {" · "}
+                              {ontvanger ? `aan ${ontvanger}` : <span className="text-amber-800">ontvanger nog onbekend</span>}
+                              {" · "}
+                              {a.vervaldatum ? fmtDateShort(a.vervaldatum) : "geen datum"}
+                              {late ? <span className="font-medium text-red-700"> · over tijd</span> : null}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <Link href={`/acties/${a.id}/mail`} className="px-2 text-sm font-medium underline underline-offset-4">
+                              {a.emailsUit.length ? "Concept openen" : "Concept maken"}
+                            </Link>
+                            <StatusKnop id={a.id} status="afgerond" vorige={a.status} label="Afgerond" ariaLabel={`Afgerond: ${a.titel}`} />
+                            <StatusKnop id={a.id} status="genegeerd" vorige={a.status} label="Negeren" ariaLabel={`Negeren: ${a.titel}`} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </CardContent>
+                </Card>
+              )}
+            </section>
             <section className="space-y-2">
               <div className="flex items-baseline gap-2 pt-2">
                 <h2 className="text-sm font-semibold">Bewaking: indexatie en CBS</h2>

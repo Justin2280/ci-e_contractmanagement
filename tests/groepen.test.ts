@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groepVan, groepeerActies } from "@/lib/acties/groepen";
+import { groepVan, groepeerActies, HANDMATIGE_SOORTEN, isTevredenheid, splitsActies } from "@/lib/acties/groepen";
 import { indexatieReferentie } from "@/lib/indexatie/kwartaal";
 
 const a = (id: string, status: string, vervaldatum: string | null, opvolgenOp: string | null = null) => ({ id, status, vervaldatum, opvolgenOp });
@@ -32,6 +32,31 @@ describe("acties per urgentie", () => {
     expect(g.nu.map((x) => x.id)).toEqual(["indexatie"]);
     expect(g.binnenkort.map((x) => x.id)).toEqual(["boris", "later"]);
     expect(g.wacht.map((x) => x.id)).toEqual(["w2", "w1"]);
+  });
+});
+
+describe("klanttevredenheid apart van de gewone acties", () => {
+  it("splitst op soort en houdt de volgorde binnen elk deel", () => {
+    const rows = [
+      { id: "1", soort: "einde_beoordelen" },
+      { id: "2", soort: "tevredenheid_medewerker" },
+      { id: "3", soort: "handmatig" },
+      { id: "4", soort: "tevredenheid_jaarlijks" },
+      { id: "5", soort: "contract_opvragen" },
+    ];
+    const { gewoon, tevredenheid } = splitsActies(rows);
+    expect(gewoon.map((r) => r.id)).toEqual(["1", "3", "5"]);
+    expect(tevredenheid.map((r) => r.id)).toEqual(["2", "4"]);
+    expect(isTevredenheid({ soort: "tevredenheid_jaarlijks" })).toBe(true);
+    expect(isTevredenheid({ soort: "verlenging_uitvragen" })).toBe(false);
+    expect(splitsActies([])).toEqual({ gewoon: [], tevredenheid: [] });
+  });
+
+  it("biedt bij een handmatige actie geen soorten die nooit worden aangemaakt of dubbel zijn (W5, D8)", () => {
+    expect(HANDMATIGE_SOORTEN).toContain("handmatig");
+    for (const weg of ["urenbon_opvragen", "review_extractie", "opzegtermijn_let_op", "overeenkomst_opvragen", "tevredenheid_medewerker"]) {
+      expect(HANDMATIGE_SOORTEN as readonly string[]).not.toContain(weg);
+    }
   });
 });
 
