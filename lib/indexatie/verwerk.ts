@@ -1,4 +1,5 @@
 import { and, eq, inArray, like } from "drizzle-orm";
+import { bedragNl, isoDatumsNaarNl } from "@/lib/rules/tekst";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, auditLog, contracten, inzetten, tarieven } from "@/lib/db/schema";
@@ -135,15 +136,16 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
       const aanvraag = v.actieId ? await tx.query.acties.findFirst({ where: eq(acties.id, v.actieId) }) : null;
       const namen = resultaat
         .filter((r) => r.naar !== null)
-        .map((r) => `${r.naam} (${r.van !== null ? `€ ${r.van.toFixed(2)} → ` : ""}€ ${r.naar!.toFixed(2)})`)
+        .map((r) => `${r.naam} (${r.van !== null ? `${bedragNl(r.van)} → ` : ""}${bedragNl(r.naar!)})`)
         .join(", ");
       const tmWeek = v.correctie?.tmWeek ? v.correctie.tmWeek.replace(/^(\d{4})-W(\d{1,2})$/, "$2/$1") : `${correctie.periode.eindWeek}`;
       const bedragen = v.correctie?.bedragen.length
-        ? ` Bedragen volgens de bon: ${v.correctie.bedragen.map((b) => `€ ${b.bedrag.toFixed(2)} (${b.project})`).join(", ")}; totaal € ${v.correctie.bedragen.reduce((a, b) => a + b.bedrag, 0).toFixed(2)}.`
+        ? ` Bedragen volgens de bon: ${v.correctie.bedragen.map((b) => `${bedragNl(b.bedrag)} (${b.project})`).join(", ")}; totaal ${bedragNl(v.correctie.bedragen.reduce((a, b) => a + b.bedrag, 0))}.`
         : "";
-      const omschrijving = (v.historisch ? "Historisch (verwerkt uit een oude mail; correctie destijds al gedaan): " : "") + (v.correctie
+      // Tekst die mensen lezen: datums als dd-mm-jjjj en bedragen met een komma (B-097, B-110).
+      const omschrijving = isoDatumsNaarNl((v.historisch ? "Historisch (verwerkt uit een oude mail; correctie destijds al gedaan): " : "") + (v.correctie
         ? `Correctiefactuur opstellen voor de uren van ${v.ingangsdatum} t/m week ${tmWeek} met ${v.percentage}% en daarna het nieuwe tarief factureren.${bedragen}${v.correctie.bron ? ` Bron: ${v.correctie.bron}.` : ""} Betreft: ${namen}.`
-        : `Correctiefactuur/-bon opstellen voor de uren van ${v.ingangsdatum} t/m ${correctie.tm} met ${v.percentage}% en vanaf ${correctie.vanaf} het nieuwe tarief factureren. Betreft: ${namen}.`);
+        : `Correctiefactuur/-bon opstellen voor de uren van ${v.ingangsdatum} t/m ${correctie.tm} met ${v.percentage}% en vanaf ${correctie.vanaf} het nieuwe tarief factureren. Betreft: ${namen}.`));
       const dedupeKey = `indexatie_verwerken:${contract.id}:${jaar}`;
       const bestaandeCorrectie = await tx.query.acties.findFirst({ where: eq(acties.dedupeKey, dedupeKey) });
       if (bestaandeCorrectie) {

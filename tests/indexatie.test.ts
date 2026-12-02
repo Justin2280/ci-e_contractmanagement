@@ -96,7 +96,7 @@ describe("indexatie achteraf: aanvraag-actie en verwerking", () => {
     expect(correctie.contractId).toBe(contractId);
     expect(correctie.titel).toContain("3%");
     // B-043: dezelfde correctieperiode als het verzoek (t/m de laatst afgesloten periode), niet de ISO-week van vandaag (47).
-    expect(correctie.omschrijving).toContain("t/m week 44 (periode 11, afgesloten 2026-11-04)");
+    expect(correctie.omschrijving).toContain("t/m week 44 (periode 11, afgesloten 04-11-2026)");
     expect(correctie.omschrijving).toContain("vanaf periode 12 (week 45)");
     expect(correctie.vervaldatum).toBe("2026-12-02");
     expect(correctie.toegewezenUserId).toBe(userId);

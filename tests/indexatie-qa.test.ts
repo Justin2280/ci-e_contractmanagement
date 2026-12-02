@@ -85,8 +85,8 @@ describe("indexatie verwerken", () => {
     const i = await inzet(c.id, "Robert");
     await verwerkIndexatie({ contractId: c.id, percentage: 4.6, ingangsdatum: "2026-01-01", afronding: "cent", inzetIds: [i.id] }, null, db, { today: "2026-11-11" });
     const corr = (await db.query.acties.findFirst({ where: eq(S.acties.dedupeKey, `indexatie_verwerken:${c.id}:2026`) }))!;
-    // Verzoek op 11-11-2026: "t/m week 44 (periode 11, afgesloten 2026-11-04), vanaf periode 12 (week 45)".
-    expect(corr.omschrijving).toContain("t/m week 44 (periode 11, afgesloten 2026-11-04)");
+    // Verzoek op 11-11-2026: "t/m week 44 (periode 11, afgesloten 04-11-2026), vanaf periode 12 (week 45)".
+    expect(corr.omschrijving).toContain("t/m week 44 (periode 11, afgesloten 04-11-2026)");
     expect(corr.omschrijving).toContain("vanaf periode 12 (week 45)");
     expect(corr.omschrijving).not.toContain("week 46");
   });

@@ -118,8 +118,8 @@ describe("indexatie-akkoord (indexatiebon Mobilis)", () => {
     expect(correctie.dedupeKey).toBe(`indexatie_verwerken:${contractId}:2025`);
     expect(correctie.emailInId).toBe(mailId);
     expect(correctie.omschrijving).toContain("week 44/2025");
-    expect(correctie.omschrijving).toContain("13812.48");
-    expect(correctie.omschrijving).toContain("25741.28");
+    expect(correctie.omschrijving).toContain("€ 13.812,48");
+    expect(correctie.omschrijving).toContain("€ 25.741,28");
     expect(correctie.vervaldatum).toBe("2025-12-19");
     expect((await db.query.emailsIn.findFirst({ where: (e, { eq }) => eq(e.id, mailId) }))!.verwerkstatus).toBe("verwerkt");
 
