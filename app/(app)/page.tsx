@@ -8,13 +8,15 @@ import { db } from "@/lib/db";
 import { acties, emailsIn, inzetten } from "@/lib/db/schema";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { fmtDateShort, todayIso, toIsoDate } from "@/lib/format";
+import { tellingen } from "@/lib/acties/tellingen";
 import { ACTIE_SOORT_LABELS } from "@/lib/labels";
 
 export default async function DashboardPage() {
   const today = todayIso();
   const horizon = toIsoDate(addDays(new Date(), 90));
 
-  const [openActies, verlopend, teBeoordelen, perStatus, [mailStats], opTeVolgen] = await Promise.all([
+  const [t, openActies, verlopend, teBeoordelen] = await Promise.all([
+    tellingen(today),
     db.query.acties.findMany({
       where: inArray(acties.status, ["open", "conceptmail_klaar"]),
       with: { inzet: { with: { medewerker: true, klant: true } }, toegewezen: true },
@@ -31,35 +33,26 @@ export default async function DashboardPage() {
       orderBy: (e, { desc }) => [desc(e.ontvangenOp)],
       limit: 5,
     }),
-    db.select({ status: inzetten.status, n: sql<number>`count(*)::int` }).from(inzetten).groupBy(inzetten.status),
-    db.select({ n: count() }).from(emailsIn),
-    db.query.acties.findMany({ where: and(eq(acties.status, "verstuurd"), lte(acties.opvolgenOp, today)), columns: { id: true } }),
   ]);
-
-  const lopend = perStatus.filter((s) => LOPENDE_STATUSSEN.includes(s.status)).reduce((a, b) => a + b.n, 0);
-  const overdue = openActies.filter((a) => a.vervaldatum && a.vervaldatum < today).length;
-
-  const eindeTeBeoordelen = openActies.filter((a) => a.soort === "einde_beoordelen").length;
 
   return (
     <div className="space-y-6">
       <PageHeader title="Dashboard" description={`Stand van zaken op ${fmtDateShort(today)}`} />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Lopende inzetten" value={lopend} href="/inzetten" />
+        <Stat label="Lopende inzetten" value={t.lopendeInzetten} href="/inzetten" />
         <Stat
           label="Open acties"
-          value={openActies.length}
-          sub={[overdue ? `${overdue} over tijd` : null, opTeVolgen.length ? `${opTeVolgen.length} zonder reactie` : null].filter(Boolean).join(" · ") || undefined}
+          value={t.openActies}
+          sub={[t.overTijd ? `${t.overTijd} over tijd` : null, t.zonderReactie ? `${t.zonderReactie} zonder reactie` : null].filter(Boolean).join(" · ") || undefined}
           href="/acties"
         />
         <Stat
           label="Loopt af binnen 90 dagen"
-          value={verlopend.length}
-          sub={eindeTeBeoordelen ? `${eindeTeBeoordelen} einde te beoordelen` : undefined}
-          href={eindeTeBeoordelen ? "/acties" : "/inzetten"}
+          value={t.looptAf90}
+          href="/inzetten?sort=einde&dir=asc"
         />
-        <Stat label="Mails te beoordelen" value={teBeoordelen.length} sub={`${mailStats?.n ?? 0} mails totaal`} href="/inbox" />
+        <Stat label="Mails te beoordelen" value={t.mailsTeBeoordelen} href="/inbox" />
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

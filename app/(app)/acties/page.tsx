@@ -9,8 +9,8 @@ import { acties } from "@/lib/db/schema";
 import { listUsers } from "@/lib/queries/master";
 import { fmtDateShort, todayIso } from "@/lib/format";
 import { ACTIE_SOORT_LABELS } from "@/lib/labels";
-import { assignActie, setActieStatus, updateIndexatieAfspraak } from "./actions";
-import { NieuweActieForm, RunRulesButton } from "./forms";
+import { updateIndexatieAfspraak } from "./actions";
+import { NieuweActieForm, RunRulesButton, StatusKnop, Toewijzen } from "./forms";
 import { cn } from "@/lib/utils";
 import { EindeBesluitForm } from "@/components/app/einde-besluit-form";
 import { IndexatieForm, type IndexatieInzetOptie } from "@/components/app/indexatie-form";
@@ -59,6 +59,7 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
   }
 
   const groepen = groepeerActies(rows, today);
+  const userOpties = users.map((u) => ({ id: u.id, label: u.naam ?? u.email }));
 
   const kaart = (a: (typeof rows)[number]) => {
           const late = a.vervaldatum && a.vervaldatum < today && ["open", "conceptmail_klaar"].includes(a.status);
@@ -134,20 +135,7 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
                   ) : null}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <form action={assignActie} className="flex items-center gap-1">
-                    <input type="hidden" name="id" value={a.id} />
-                    <select name="userId" defaultValue={a.toegewezenUserId ?? ""} className="h-8 rounded-md border bg-background px-2 text-xs">
-                      <option value="">Niemand</option>
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.naam ?? u.email}
-                        </option>
-                      ))}
-                    </select>
-                    <Button type="submit" size="sm" variant="ghost" className="h-8 px-2 text-xs">
-                      Toewijzen
-                    </Button>
-                  </form>
+                  <Toewijzen id={a.id} userId={a.toegewezenUserId} users={userOpties} />
                   {canMail ? (
                     <Link href={`/acties/${a.id}/mail`} className="text-sm underline">
                       {a.emailsUit.length ? "Mail openen" : "Concept maken"}
@@ -158,32 +146,14 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
                       Herinnering maken
                     </Link>
                   ) : null}
-                  {a.status !== "afgerond" ? (
-                    <form action={setActieStatus}>
-                      <input type="hidden" name="id" value={a.id} />
-                      <input type="hidden" name="status" value="afgerond" />
-                      <Button type="submit" size="sm" variant="secondary">
-                        Afgerond
-                      </Button>
-                    </form>
+                  {a.status === "afgerond" || a.status === "genegeerd" ? (
+                    <StatusKnop id={a.id} status="open" vorige={a.status} label="Heropenen" />
                   ) : (
-                    <form action={setActieStatus}>
-                      <input type="hidden" name="id" value={a.id} />
-                      <input type="hidden" name="status" value="open" />
-                      <Button type="submit" size="sm" variant="ghost">
-                        Heropenen
-                      </Button>
-                    </form>
+                    <>
+                      <StatusKnop id={a.id} status="afgerond" vorige={a.status} label="Afgerond" variant="secondary" />
+                      {a.status !== "verstuurd" ? <StatusKnop id={a.id} status="genegeerd" vorige={a.status} label="Negeren" /> : null}
+                    </>
                   )}
-                  {a.status === "open" || a.status === "conceptmail_klaar" ? (
-                    <form action={setActieStatus}>
-                      <input type="hidden" name="id" value={a.id} />
-                      <input type="hidden" name="status" value="genegeerd" />
-                      <Button type="submit" size="sm" variant="ghost">
-                        Negeren
-                      </Button>
-                    </form>
-                  ) : null}
                 </div>
               </CardContent>
             </Card>
@@ -309,7 +279,7 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
       <Card>
         <CardContent className="pt-6">
           <h2 className="mb-3 text-sm font-medium">Handmatige actie toevoegen</h2>
-          <NieuweActieForm users={users.map((u) => ({ id: u.id, label: u.naam ?? u.email }))} />
+          <NieuweActieForm users={userOpties} />
         </CardContent>
       </Card>
     </div>

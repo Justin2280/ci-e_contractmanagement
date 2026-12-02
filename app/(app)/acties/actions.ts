@@ -4,12 +4,13 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { acties, actieSoort, auditLog, contracten, indexatieWijze } from "@/lib/db/schema";
+import { acties, auditLog, contracten, indexatieWijze, users } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth/current-user";
 import { runDailyRules } from "@/lib/rules/run";
 import { verwerkIndexatie } from "@/lib/indexatie/verwerk";
 import { cbsJaarmutatie, CBS_STATLINE_URL, cbsTekst, gehanteerdPercentage } from "@/lib/indexatie/cbs";
 import { volgActieStatus } from "@/lib/tevredenheid/service";
+import { HANDMATIGE_SOORTEN } from "@/lib/acties/groepen";
 import type { ActionState } from "../inzetten/actions";
 
 function revalidate() {
@@ -17,71 +18,98 @@ function revalidate() {
   revalidatePath("/");
 }
 
-export async function setActieStatus(formData: FormData) {
+const STATUS_MELDING: Record<string, string> = {
+  afgerond: "Afgerond",
+  genegeerd: "Genegeerd",
+  open: "Weer open",
+  conceptmail_klaar: "Weer open",
+  verstuurd: "Weer op wacht op reactie",
+};
+
+/** Zet de status van een actie (Afgerond, Genegeerd, Heropenen) en zegt wat er gebeurde (B-116). */
+export async function zetActieStatus(input: { id: string; status: string }): Promise<ActionState> {
   const user = await requireUser();
-  const id = String(formData.get("id"));
-  const status = String(formData.get("status")) as (typeof acties.$inferInsert)["status"];
-  if (!["open", "afgerond", "genegeerd", "verstuurd", "conceptmail_klaar"].includes(status ?? "")) return;
-  await db
+  const { id } = input;
+  const status = input.status as (typeof acties.$inferInsert)["status"];
+  if (!status || !(status in STATUS_MELDING)) return { ok: false, message: "Onbekende status." };
+  const [bijgewerkt] = await db
     .update(acties)
     .set({ status, afgerondOp: status === "afgerond" || status === "genegeerd" ? new Date() : null })
-    .where(eq(acties.id, id));
+    .where(eq(acties.id, id))
+    .returning({ titel: acties.titel });
+  if (!bijgewerkt) return { ok: false, message: "Deze actie bestaat niet meer. Herlaad de pagina." };
   await db.insert(auditLog).values({ userId: user.id, actie: `actie.${status}`, entiteit: "actie", entiteitId: id });
   // Tevredenheidsactie: de uitnodiging volgt (afgerond/genegeerd = overgeslagen, heropend = weer open).
-  await volgActieStatus(id, status ?? "");
+  await volgActieStatus(id, status);
   revalidate();
   revalidatePath("/tevredenheid");
+  return { ok: true, message: `${STATUS_MELDING[status]}: ${bijgewerkt.titel}` };
 }
 
-export async function assignActie(formData: FormData) {
+/** Wijst een actie toe (of aan niemand) zodra de keuzelijst verandert; geen aparte knop (B-116, 3D-M3). */
+export async function wijsActieToe(input: { id: string; userId: string }): Promise<ActionState> {
   await requireUser();
-  const id = String(formData.get("id"));
-  const userId = String(formData.get("userId") ?? "");
-  await db.update(acties).set({ toegewezenUserId: userId || null }).where(eq(acties.id, id));
+  const userId = input.userId.trim() || null;
+  let naam = "niemand";
+  if (userId) {
+    const u = z.guid().safeParse(userId).success ? await db.query.users.findFirst({ where: eq(users.id, userId) }) : undefined;
+    if (!u) return { ok: false, message: "Kies een collega uit de lijst." };
+    naam = u.naam ?? u.email;
+  }
+  const [bijgewerkt] = await db.update(acties).set({ toegewezenUserId: userId }).where(eq(acties.id, input.id)).returning({ id: acties.id });
+  if (!bijgewerkt) return { ok: false, message: "Deze actie bestaat niet meer. Herlaad de pagina." };
   revalidate();
+  return { ok: true, message: `Toegewezen aan ${naam}` };
 }
+
+/**
+ * Een leeg óf ontbrekend formulierveld wordt null. Zod 4 behandelt een ontbrekend veld niet als "", dus elk
+ * optioneel veld moet `undefined` accepteren (B-111; zelfde oorzaak als B-086 bij het opslaan van een inzet).
+ */
+const leegIsNull = z
+  .string()
+  .optional()
+  .transform((v) => {
+    const t = (v ?? "").trim();
+    return t === "" ? null : t;
+  });
 
 const NieuweActieSchema = z.object({
-  soort: z.enum(actieSoort.enumValues).default("handmatig"),
-  titel: z.string().trim().min(1),
-  omschrijving: z
+  soort: z
     .string()
-    .trim()
-    .transform((v) => (v === "" ? null : v))
-    .nullable(),
-  vervaldatum: z
-    .string()
-    .trim()
-    .transform((v) => (v === "" ? null : v))
-    .pipe(z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable()),
-  toegewezenUserId: z
-    .string()
-    .trim()
-    .transform((v) => (v === "" ? null : v))
-    .pipe(z.string().uuid().nullable()),
-  inzetId: z
-    .string()
-    .trim()
-    .transform((v) => (v === "" ? null : v))
-    .pipe(z.string().uuid().nullable()),
+    .optional()
+    .transform((v) => v || "handmatig")
+    .pipe(z.enum(HANDMATIGE_SOORTEN, { error: "Kies een soort uit de lijst." })),
+  titel: z.string({ error: "Vul een titel in." }).trim().min(1, "Vul een titel in.").max(300, "De titel is te lang (hooguit 300 tekens)."),
+  omschrijving: leegIsNull,
+  vervaldatum: leegIsNull.pipe(z.iso.date({ error: "Vul een geldige datum in." }).nullable()),
+  toegewezenUserId: leegIsNull.pipe(z.guid({ error: "Kies een collega uit de lijst." }).nullable()),
 });
 
 export async function createActie(_prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireUser();
   const parsed = NieuweActieSchema.safeParse(Object.fromEntries(formData.entries()));
-  if (!parsed.success) return { ok: false, message: parsed.error.issues.map((i) => i.message).join("; ") };
+  if (!parsed.success) return { ok: false, message: [...new Set(parsed.error.issues.map((i) => i.message))].join(" ") };
+  if (parsed.data.toegewezenUserId && !(await db.query.users.findFirst({ where: eq(users.id, parsed.data.toegewezenUserId) }))) {
+    return { ok: false, message: "Kies een collega uit de lijst." };
+  }
   await db.insert(acties).values(parsed.data);
   revalidate();
-  return { ok: true, message: "Actie toegevoegd" };
+  return { ok: true, message: `Actie "${parsed.data.titel}" toegevoegd.` };
 }
 
+/** Werkt de takenlijst nu bij (dezelfde stap als elke nacht) en zegt in gewone woorden wat er veranderde (W3). */
 export async function runRulesNow(): Promise<ActionState> {
   await requireUser();
   try {
     const r = await runDailyRules();
     revalidate();
-    const tv = r.tevredenheid && "aangemaakt" in r.tevredenheid ? `; ${r.tevredenheid.aangemaakt} tevredenheidsuitnodiging(en) klaargezet` : "";
-    return { ok: true, message: `${r.aangemaakt} nieuwe actie(s), ${r.heropend} heropend, ${r.gesloten} gesloten; CBS-cijfer bekend voor ${r.cbsBekend} indexatiecontract(en)${tv}` };
+    const tv = r.tevredenheid && "aangemaakt" in r.tevredenheid && r.tevredenheid.aangemaakt ? ` ${r.tevredenheid.aangemaakt} uitnodiging(en) voor klanttevredenheid klaargezet.` : "";
+    const veranderd = r.aangemaakt + r.heropend + r.gesloten;
+    const wat = veranderd
+      ? `${r.aangemaakt} nieuw, ${r.heropend} weer open, ${r.gesloten} vanzelf afgerond.`
+      : "Er was niets te veranderen.";
+    return { ok: true, message: `Acties bijgewerkt (gebeurt ook elke nacht vanzelf): ${wat}${tv}` };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }
