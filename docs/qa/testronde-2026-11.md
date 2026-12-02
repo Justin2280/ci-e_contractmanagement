@@ -19,14 +19,15 @@ Voortgangsindex. **Hervatten:** lees dit bestand en ga verder bij het eerste ond
 | 2C | Toegang en veiligheid (server actions, API-routes, uploads) | Opus | klaar (rapport: `rapporten/2C.md`) |
 | 3A | Browser: klanttevredenheid van begin tot eind | Sonnet | klaar (rapport: `rapporten/3A.md`) |
 | 3B | Browser: dashboard, inzetten, medewerkers, klanten, contracten | Sonnet | klaar (rapport: `rapporten/3B.md`) |
-| 3C | Browser: inbox/beoordelen, acties, facturatie, instellingen | Sonnet | open |
+| 3C | Browser: inbox/beoordelen, acties, facturatie, instellingen | Sonnet | klaar (rapport: `rapporten/3C.md`) |
 | 3D | Eenvoud en helderheid van de hele UI (dubbelingen, één bron van waarheid, één weg per taak) | Opus | klaar (rapport: `rapporten/3D.md`) |
-| 4A | Fixes klanttevredenheid (branch `qa-fix/tevredenheid`): B-003 t/m B-038, B-059, B-088, B-090, B-092, B-094 | Opus | bezig |
-| 4B | Fixes toegang en veiligheid (branch `qa-fix/veiligheid`): B-001, B-058, B-060 t/m B-064 | Opus | bezig |
-| 4C | Fixes regels, indexatie, datums (B-039 t/m B-057, B-103) | Opus | open |
-| 4D | Fixes beoordelen, intake, tarieven, facturatie (B-065 t/m B-085) | Opus | open |
-| 4E | Fixes UI en bruikbaarheid (B-087, B-089, B-091, B-093, B-095 t/m B-110 + kleine punten uit 3C/3D) | Opus | open |
-| 4F | Keuzelijst voor Justin uit 3D (wat weg kan / samengevoegd wordt) | orchestrator | open |
+| 4A | Fixes klanttevredenheid (branch `qa-fix/tevredenheid`, 6 commits): B-003 t/m B-038, B-059, B-088, B-090, B-092, B-094 | Opus | agent klaar; overnemen op de PR-branch |
+| 4B | Fixes toegang en veiligheid (branch `qa-fix/veiligheid`, 6 commits): B-001, B-058, B-060 t/m B-064 | Opus | agent klaar; overnemen op de PR-branch |
+| 4C | Fixes regels, indexatie, datums (B-039 t/m B-057, B-103, B-112 indexatie-deel, B-116 dubbel verwerken) | Opus | open |
+| 4D | Fixes beoordelen, intake, tarieven, facturatieregels (B-065 t/m B-085, B-112 t/m B-115) | Opus | open |
+| 4E | Schermen: fouten (B-087, B-089, B-091, B-093, B-095 t/m B-111, B-116 t/m B-119), klanttevredenheid in een apart venster, Justins keuzes (F1, M3, D8/W5, M1, R11), 3D zonder overleg | Opus | open |
+| 4F | Keuzelijst voor Justin uit 3D | orchestrator | klaar (besluiten van 2 december staan onderaan) |
+| 4G | Vervolgproject uitschrijven (`docs/qa/vervolg-vereenvoudiging.md`): B3, B4, B5/B6, M8 | orchestrator | open |
 | 5 | Hertest, rooktest, eindcontrole in de draaiende app, slotrapport | Sonnet + orchestrator | open |
 
 ## Stand na golf 0 (11 november 2026)
@@ -151,9 +152,9 @@ Ernst: blokkerend / hoog / middel / laag / smaak.
 | B-084 | laag | Excel-import | "31-02-2026" draait de hele import terug; "€ 1.234,50" en "95,-" worden stil leeg. | 2B-20, aangetoond | gevonden | |
 | B-085 | laag | Intake | Ontdubbelen laat twee al goedgekeurde dubbele mails staan. | 2B-21, beredeneerd | gevonden | |
 | B-086 | blokkerend | Inzetten | Een inzet opslaan faalt voor elke inzet waar "startdatum nog niet definitief" niet is aangevinkt: melding "startdatumVoorlopig: Invalid input: expected nonoptional, received undefined". Met het vinkje lukt het, maar dan wordt de startdatum stil voorlopig. | 3A-2, 3B-1, in de browser; bevestigd: staat sinds 11-09-2026 ook op productie (zod 4 behandelt een ontbrekend veld niet als undefined) | gefixt (hertest in golf 5) | zie commit "Inzet opslaan" |
-| B-087 | hoog | Hele app | Op een smal scherm (telefoon, 390 px) is er geen menu: de zijbalk verdwijnt en er is geen hamburger; brede pagina's scrollen zijwaarts. | 3A-1, 3B-36, in de browser | gevonden | |
+| B-087 | hoog | Hele app | Op een smal scherm (telefoon, 390 px) is er geen menu: de zijbalk verdwijnt en er is geen hamburger; brede pagina's scrollen zijwaarts. | 3A-1, 3B-36, 3C-F18, in de browser | gevonden | |
 | B-088 | middel | Conceptmail | Na het wisselen van ontvanger blijft de aanhef op de oude naam staan ("Goedemiddag Erik," aan Sanne). | 3A-3 | gevonden | |
-| B-089 | middel | Conceptmail | Verstuur-knoppen zijn grijs zonder zichtbare uitleg (alleen bij hover "Graph niet geconfigureerd"); Opslaan accepteert een leeg of ongeldig adres zonder melding. | 3A-6, 3A-7 | gevonden | |
+| B-089 | middel | Conceptmail | Verstuur-knoppen zijn grijs zonder zichtbare uitleg (alleen bij hover "Graph niet geconfigureerd"); Opslaan accepteert een leeg of ongeldig adres zonder melding. | 3A-6, 3A-7, 3C-F6 | gevonden | |
 | B-090 | middel | Klanttevredenheid | Uitleg over "vooraf invullen" is jargon en spreekt zichzelf tegen (context zegt "vooraf ingevuld", melding zegt "staat uit"). | 3A-8 | gevonden | |
 | B-091 | middel | Klanttevredenheid | Tabel "Openstaande uitnodigingen" loopt uit beeld, ook op 1400 px: "Laatste", "Mail" en "Overslaan" liggen achter horizontaal scrollen. | 3A-9 | gevonden | |
 | B-092 | middel | Klanttevredenheid | "Overslaan" werkt direct, zonder bevestiging en zonder terugweg. | 3A-10 | gevonden | |
@@ -162,7 +163,7 @@ Ernst: blokkerend / hoog / middel / laag / smaak.
 | B-095 | middel | Inbox | Verwerkte tevredenheidsmails staan kaal in de Inbox (classificatie leeg, ontvangen "—"); "Opnieuw verwerken" erop geeft een fout; wat de app automatisch deed is maar half te volgen (logboek noemt nieuw contact/wissel van projectleider niet; afgeronde actie houdt oude tekst). | 3A-13, 3A-14 | gevonden | |
 | B-096 | smaak | Klanttevredenheid | Vier wegen naar de te versturen formulieren (menu Klanttevredenheid, Dashboard, Acties, actiekaart); projectleider kiezen is een omweg via het inzetformulier met 20+ velden; drie overlappende velden op de inzet (contactpersoon, projectleider, leidinggevende). → meenemen in 3D. | 3A-6, 3A-15, 3A-16 | gevonden | |
 | B-097 | laag | Hele app | Ruwe waarden in beeld ("einde_opdracht", "jaarlijks_cbs"), getalnotatie wisselend ("€ 92.5" naast "€ 104,00"; gemiddelden met punt), "Choose File No file chosen", NPS bij één reactie (100/−100) zonder uitleg. | 3A-17 t/m 3A-20, 3B-32, 3B-37, 3B-38, 3B-39 (ook ISO-datums op meerdere plekken, "1 inzet(ten)") | gevonden | |
-| B-098 | hoog | Dashboard | Getallen kloppen onderling niet: "Mails te beoordelen" tegel 5 / menu 6 / lijst 6; "Open acties" tegel 12 / menu 14; "Loopt af binnen 90 dagen" tegel 1 met subtekst 2. | 3B-2, in de browser | gevonden | |
+| B-098 | hoog | Dashboard | Getallen kloppen onderling niet: "Mails te beoordelen" tegel 5 / menu 6 / lijst 6; "Open acties" tegel 12 / menu 14; "Loopt af binnen 90 dagen" tegel 1 met subtekst 2. | 3B-2, 3C-F12, in de browser (oorzaak: de tegel telt de lijst die op 12 is afgekapt) | gevonden | |
 | B-099 | middel | Inzetten | Zoeken vindt het contractnummer niet terwijl het zoekveld "contract…" belooft; ook contactpersoon en "nieuw zuid" (zonder streepje) geven 0. | 3B-6 | gevonden | |
 | B-100 | middel | Inzetten | Tariefhistorie: tarief 0 geaccepteerd, het oorspronkelijke tarief komt nooit in de historie, twee regels met dezelfde ingangsdatum mogelijk. | 3B-5 | gevonden | |
 | B-101 | middel | Inzetten | Klant wisselen op een inzet: keuzelijsten tonen tot het opslaan mensen van de oude klant, het contract van de oude klant blijft gekoppeld, de actietitel noemt de oude klant. Hangt samen met B-011, B-080. | 3B-7 | gevonden | |
@@ -170,11 +171,20 @@ Ernst: blokkerend / hoog / middel / laag / smaak.
 | B-103 | middel | Acties | Na beëindigen of verlengen op de inzetpagina blijven "Einde beoordelen" en "Tariefverhoging voorstellen" openstaan; na verlengen verschijnt een nieuwe "Einde beoordelen". Hangt samen met B-040, B-044. | 3B-13 | gevonden | |
 | B-104 | middel | Hele app | Foutmeldingen zijn technisch of Engels (veldnaam + regex/zod-tekst) en het formulier gooit de invoer weg bij een fout. | 3B-11, 3B-26 | gevonden | |
 | B-105 | middel | Inzetten | Geen manier om handmatig een inzet, medewerker of contract aan te maken, en nergens uitleg hoe het dan moet; lege lijst toont ontwikkelaarstekst ("pnpm import:excel"). | 3B-16, 3B-18, 3B-43 | gevonden | |
-| B-106 | middel | Inzetten / Contracten | Verstreken einddatum is in de lijst niet te zien (status blijft "Actief", ook bij het contract); "Lopend" omvat ook geplande inzetten; contract "te beoordelen" heeft geen banner of link naar de bronmail. | 3B-17, 3B-19, 3B-31 | gevonden | |
+| B-106 | middel | Inzetten / Contracten | Verstreken einddatum is in de lijst niet te zien (status blijft "Actief", ook bij het contract); "Lopend" omvat ook geplande inzetten; contract "te beoordelen" heeft geen banner of link naar de bronmail. | 3B-17, 3B-19, 3B-31, 3C-F5 | gevonden | |
 | B-107 | middel | Klanten | Contactpersoon verwijderen zonder bevestiging, ook als hij contactpersoon van een inzet is (staat daarna stil op "—"); klant "VHB" kan naast de klant met alias VHB worden aangemaakt. | 3B-21, 3B-25 | gevonden | |
 | B-108 | smaak | Dashboard / lijsten | Tegels leiden niet naar de lijst achter het getal; geen filter "loopt af binnen N dagen"; contractenlijst zonder zoeken/filter/sorteren; geen kruimelpad of terug-link. | 3B-10, 3B-28, 3B-35 | gevonden | |
 | B-109 | smaak | Inzetten | Inzetformulier heeft ~20 velden, met overlap (contactpersoon / projectleider / leidinggevende; contractnummer-tekst naast gekoppeld contract) en weinig gebruikte velden; einde-besluit staat op twee plekken, zonder bevestiging na vastleggen; zeven indexatievelden op het contract zonder uitleg. → meenemen in 3D. | 3B-14, 3B-15, 3B-30, 3B-33, 3B-34 | gevonden | |
 | B-110 | laag | Hele app | Tarief wordt daarna met punt getoond ("95.50"); "1.000,50" geweigerd met alleen "Ongeldig tarief"; afgekapte placeholders en knop buiten de kaart bij contact toevoegen; consolewaarschuwing van het formuliercomponent; geen skip-link; intro verwijst naar het oude Excel-tabblad. | 3B-12, 3B-24, 3B-40, 3B-41, 3B-42 | gevonden | |
+| B-111 | hoog | Acties | "Handmatige actie toevoegen" werkt nooit. | 3C-F1, in de browser | gevonden | |
+| B-112 | hoog | Beoordelen / Indexatie | Indexatiebon verwerken kan tarieven verlagen en koppelt aan de verkeerde klant. | 3C-F2, in de browser | gevonden | |
+| B-113 | hoog | Beoordelen / Tarieven | Tarievenbrief zet een tarief met een ingangsdatum vóór de start van de inzet; werkopdracht overschrijft tarief € 118 → € 88 zonder waarschuwing en laat verouderde acties staan. Hangt samen met B-068, B-069. | 3C-F3, 3C-F4 | gevonden | |
+| B-114 | middel | Inbox | Een genegeerde mail blijft bewerkbaar en kan nog worden goedgekeurd; er is geen "Terughalen". Hangt samen met B-066. | 3C-F9 | gevonden | |
+| B-115 | middel | Facturatie | In een periode staan medewerkers die er niet horen. Hangt samen met B-072, B-073. | 3C-F7 | gevonden | |
+| B-116 | middel | Acties | Het indexatieformulier op een actie is twee keer te verwerken (zie B-042); toewijzen vergt twee handelingen en geeft geen terugkoppeling; kaart "Bewaking: indexatie en CBS" is onbegrijpelijk voor een niet-technische gebruiker. | 3C-F8, F13, F20 | gevonden | |
+| B-117 | middel | Facturatie | Geen bevestiging dat een vinkje is opgeslagen, geen "alles afvinken"; "Periode afronden" doet zichtbaar niets. | 3C-F10, F11 | gevonden | |
+| B-118 | middel | Instellingen | Accepteert onzin zonder foutmelding; knoppen die een koppeling nodig hebben zijn uitgeschakeld zonder uitleg; technische en Engelse termen. | 3C-F14, F15, F16 | gevonden | |
+| B-119 | laag | Inbox | Planningsmail: kolommen smal en afgekapt; afzendernamen wisselend ("Weert, Justin de" naast "Nancy Hage"); "Afzender als contactpersoon toevoegen" maakt een dubbel contact. | 3C-F21, F26, F27 | gevonden | |
 
 ## Voorstellen uit 3D (eenvoud en helderheid)
 
@@ -206,29 +216,31 @@ Volledige uitwerking per voorstel (nu / voorstel / winst / ingreep / risico) in 
 
 | ID | Voorstel | Status |
 |---|---|---|
-| D1 | Drie velden "wie bij de klant" op een inzet (contactpersoon, projectleider, leidinggevende) → één veld Projectleider | voor te leggen |
-| D2 | "Contractnummer (tekst)" → keuzelijst om een contract te koppelen | voor te leggen |
-| D3 | Einde van een inzet vastleggen: zeven plekken → één blok | voor te leggen |
-| D4 | Indexatie-/tariefformulier op vier plekken → alleen actie + inbox | voor te leggen |
-| D6 | Tevredenheidsformulieren versturen alleen via Acties; Klanttevredenheid toont resultaten | voor te leggen |
-| D8 | "Contract opvragen" en "Overeenkomst opvragen" → één soort actie | voor te leggen |
-| B3 | Tarief: de historie is de bron; op de inzet een knop "Tarief wijzigen" | voor te leggen |
-| B4 | Inzetstatus volgt uit de datums (5 statussen waarvan 4 voor de app hetzelfde zijn) | voor te leggen |
-| B5/B6 | Contractstatus en beoordelingsstatus uitrekenen i.p.v. bijhouden | voor te leggen |
-| R7 | Ontvanger van het tevredenheidsformulier kies je op de mailpagina (en die wordt onthouden) | voor te leggen |
-| R11 | Knop "Nieuwe inzet" (5 velden) zonder dat er een mail voor nodig is (B-105) | voor te leggen |
-| M1 | Inzetformulier: 20 velden → 9 in beeld, rest onder "Meer" | voor te leggen |
-| M3 | Acties: één kaart per inzet, kwartaalcontroles als afvinklijst, toewijzen als keuzelijst die direct opslaat | voor te leggen |
-| M4c | Inbox-beoordelen: velden die nooit gebruikt worden weg | voor te leggen |
-| M8 | Medewerkers en Inzetten samenvoegen | voor te leggen |
-| W4 | Statuslijsten inkorten | voor te leggen |
-| W5 | Drie soorten actie die nooit worden aangemaakt uit de lijst | voor te leggen |
-| F1 | Facturatie opent direct de huidige periode, pijltjes vorige/volgende | voor te leggen |
-| F2 | "Periode afronden/Heropenen" en de periodestatus weg | voor te leggen |
-| F5 | Ongebruikte kolommen in de facturatieregels opruimen | voor te leggen |
+| D1 | Drie velden "wie bij de klant" op een inzet (contactpersoon, projectleider, leidinggevende) → één veld Projectleider | niet gekozen (2 dec): niet doen |
+| D2 | "Contractnummer (tekst)" → keuzelijst om een contract te koppelen | niet gekozen (2 dec): niet doen |
+| D3 | Einde van een inzet vastleggen: zeven plekken → één blok | niet gekozen (2 dec): niet doen |
+| D4 | Indexatie-/tariefformulier op vier plekken → alleen actie + inbox | niet gekozen (2 dec): niet doen |
+| D6 | Tevredenheidsformulieren versturen alleen via Acties; Klanttevredenheid toont resultaten | niet gekozen (2 dec): niet doen |
+| D8 | "Contract opvragen" en "Overeenkomst opvragen" → één soort actie | akkoord (2 dec), in 4E |
+| B3 | Tarief: de historie is de bron; op de inzet een knop "Tarief wijzigen" | akkoord als vervolgproject (uitwerken, niet in deze PR) |
+| B4 | Inzetstatus volgt uit de datums (5 statussen waarvan 4 voor de app hetzelfde zijn) | akkoord als vervolgproject (uitwerken, niet in deze PR) |
+| B5/B6 | Contractstatus en beoordelingsstatus uitrekenen i.p.v. bijhouden | akkoord als vervolgproject (uitwerken, niet in deze PR) |
+| R7 | Ontvanger van het tevredenheidsformulier kies je op de mailpagina (en die wordt onthouden) | niet gekozen (2 dec): niet doen |
+| R11 | Knop "Nieuwe inzet" (5 velden) zonder dat er een mail voor nodig is (B-105) | akkoord (2 dec), in 4E |
+| M1 | Inzetformulier: 20 velden → 9 in beeld, rest onder "Meer" | akkoord (2 dec), in 4E |
+| M3 | Acties: één kaart per inzet, kwartaalcontroles als afvinklijst, toewijzen als keuzelijst die direct opslaat | akkoord (2 dec), in 4E |
+| M4c | Inbox-beoordelen: velden die nooit gebruikt worden weg | niet gekozen (2 dec): niet doen |
+| M8 | Medewerkers en Inzetten samenvoegen | akkoord als vervolgproject (uitwerken, niet in deze PR) |
+| W4 | Statuslijsten inkorten | niet gekozen (2 dec): niet doen |
+| W5 | Drie soorten actie die nooit worden aangemaakt uit de lijst | akkoord (2 dec), in 4E |
+| F1 | Facturatie opent direct de huidige periode, pijltjes vorige/volgende | akkoord (2 dec), in 4E |
+| F2 | "Periode afronden/Heropenen" en de periodestatus weg | niet gekozen (2 dec): niet doen |
+| F5 | Ongebruikte kolommen in de facturatieregels opruimen | niet gekozen (2 dec): niet doen |
 
 ## Besluiten van Justin
 
 - Reikwijdte: hele app. Bevindingen: fixen en hertesten; smaak en grotere ontwerpkeuzes voorleggen.
 - Facturatie: twee vinkjes (urenbon ontvangen, gefactureerd) die direct opslaan, plus opmerking. De overige velden uit beeld; gegevens blijven in de database.
 - Automatische actie "Urenbon opvragen": helemaal weg; openstaande worden bij de dagelijkse run gesloten.
+- 2 december, keuzelijst 3D. In deze PR: facturatie opent direct de huidige periode (F1); Acties één kaart per inzet (M3); dubbele actiesoorten samen (D8, W5); inzetformulier korter (M1); knop "Nieuwe inzet" (R11). Als vervolgproject uitwerken: inzetstatus uit de datums (B4), tarief via de historie (B3), contractstatus uitrekenen (B5/B6), Medewerkers en Inzetten samen (M8). Niet doen: afronden/heropenen weghalen, oude facturatiekolommen verwijderen, einde en indexatie op één plek, tevredenheid alleen via Acties, één veld Projectleider, contract kiezen uit lijst.
+- 2 december: **klanttevredenheidsacties in een apart venster** op het Dashboard én op de pagina Acties, niet meer tussen de gewone acties (onderdeel 4E).
