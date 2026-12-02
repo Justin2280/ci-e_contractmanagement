@@ -63,6 +63,16 @@ export function fmtGetal(value: number | string | null | undefined, decimalen = 
   return n.toFixed(decimalen).replace(".", ",");
 }
 
+const aantalNl = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 2 });
+
+/** Een aantal zoals een Nederlander het leest, met hoogstens twee decimalen: 928, 634,25, 1.234,5. */
+export function fmtAantal(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const n = typeof value === "string" ? Number(value) : value;
+  if (!Number.isFinite(n)) return String(value);
+  return aantalNl.format(n);
+}
+
 const NL_DATUM =new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" });
 
 /**

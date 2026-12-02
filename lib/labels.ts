@@ -1,3 +1,5 @@
+import { fmtDateShort } from "@/lib/format";
+
 export const CONTRACT_SOORT_LABELS: Record<string, string> = {
   raamovereenkomst: "Raamovereenkomst",
   nadere_overeenkomst: "Nadere overeenkomst",
@@ -22,7 +24,7 @@ export const INDEXATIE_WIJZE_LABELS: Record<string, string> = {
 };
 
 export const EINDDATUM_TYPE_LABELS: Record<string, string> = {
-  vast: "Vast",
+  vast: "Vaste datum",
   ntb: "N.t.b.",
   onbepaald: "Onbepaald",
   einde_opdracht: "Tot einde opdracht",
@@ -101,7 +103,28 @@ export function eindeTekst(einddatumType: string | null | undefined, einddatum: 
   return label(EINDDATUM_TYPE_LABELS, einddatumType);
 }
 
+const MAANDEN_NL = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+
+/** Een jaarlijkse datum "MM-DD" in woorden: "07-01" → "1 juli". Onleesbaar blijft zoals het is. */
+export function maandDagTekst(waarde: string | null | undefined): string {
+  const m = String(waarde ?? "").match(/^(\d{2})-(\d{2})$/);
+  if (!m || Number(m[1]) < 1 || Number(m[1]) > 12) return waarde ? String(waarde) : "—";
+  return `${Number(m[2])} ${MAANDEN_NL[Number(m[1]) - 1]}`;
+}
+
 /** Enkelvoud of meervoud: aantal(1, "inzet", "inzetten") = "1 inzet", aantal(3, …) = "3 inzetten". */
 export function aantal(n: number, enkel: string, meer: string): string {
   return `${n} ${n === 1 ? enkel : meer}`;
+}
+
+/**
+ * Het einde kort, voor achter een inzet in een keuzelijst of melding: "tot 16-01-2027", "tot einde opdracht",
+ * "einde n.t.b.", "onbepaald". Nooit de ruwe waarde ("einde_opdracht") of een ISO-datum.
+ */
+export function eindeKort(einddatumType: string | null | undefined, einddatum: string | null | undefined): string {
+  if (einddatum && (einddatumType === "vast" || !einddatumType)) return `tot ${fmtDateShort(einddatum)}`;
+  if (einddatumType === "einde_opdracht") return "tot einde opdracht";
+  if (einddatumType === "ntb") return "einde n.t.b.";
+  if (einddatumType === "vast" || !einddatumType) return "einddatum onbekend";
+  return label(EINDDATUM_TYPE_LABELS, einddatumType).toLowerCase();
 }

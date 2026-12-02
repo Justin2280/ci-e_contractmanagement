@@ -6,6 +6,8 @@ import { normalizeCompanyName, tokenOverlap } from "@/lib/normalize";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { klantMatchSterk, scoreKlant, type Kandidaat } from "./proposal";
 import { matchMedewerker } from "./medewerker";
+import { eindeKort } from "@/lib/labels";
+import { fmtDateShort } from "@/lib/format";
 
 export interface InzetafspraakPersoonVoorstel {
   index: number;
@@ -115,7 +117,7 @@ export async function buildInzetafspraakProposal(email: EmailIn, ctx: Context, d
     const mine = match.voorgesteldId ? rows.filter((i) => i.medewerkerId === match.voorgesteldId) : [];
     const keuzes = mine.map((i) => ({
       id: i.id,
-      label: `${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? i.contractnummerTekst ?? "geen contract"} · tot ${i.einddatum ?? i.einddatumType}`,
+      label: `${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? i.contractnummerTekst ?? "geen contract"} · ${eindeKort(i.einddatumType, i.einddatum)}`,
     }));
     // Alleen voorselecteren bij dezelfde klant én als het dezelfde opdracht kan zijn: een lopende inzet die
     // al vóór de nieuwe startdatum afloopt, of op een ander project, is een andere opdracht → nieuwe inzet.
@@ -132,7 +134,7 @@ export async function buildInzetafspraakProposal(email: EmailIn, ctx: Context, d
       : bijKlant.length > 1
         ? "Meerdere lopende inzetten bij deze klant; kies of dit een nieuwe inzet is of een wijziging."
         : bijKlant.length === 0 && uitgesloten.length > 0
-          ? `De lopende inzet bij deze klant (${uitgesloten[0].project?.naam ?? "ander project"}${uitgesloten[0].einddatum ? `, tot ${uitgesloten[0].einddatum}` : ""}) is een andere opdracht; dit wordt een nieuwe inzet.`
+          ? `De lopende inzet bij deze klant (${uitgesloten[0].project?.naam ?? "ander project"}${uitgesloten[0].einddatum ? `, tot ${fmtDateShort(uitgesloten[0].einddatum)}` : ""}) is een andere opdracht; dit wordt een nieuwe inzet.`
         : p.totaalTarief === null && p.basisTarief === null
           ? "Geen tarief herkend; vul het in."
           : !p.startdatum

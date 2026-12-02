@@ -63,7 +63,7 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
     <div className="space-y-6">
       <PageHeader
         title={email.onderwerp ?? "(geen onderwerp)"}
-        description={`${naamVoorAchter(email.vanNaam) ?? ""} <${email.vanEmail ?? ""}> · ${fmtDate(email.ontvangenOp, "d MMM yyyy HH:mm")}`}
+        description={`${naamVoorAchter(email.vanNaam) ?? ""} <${email.vanEmail ?? ""}> · ${fmtDate(email.ontvangenOp, "dd-MM-yyyy HH:mm")}`}
         actions={
           <div className="flex flex-wrap items-start gap-2">
             <MailStatusBadge status={email.verwerkstatus} />

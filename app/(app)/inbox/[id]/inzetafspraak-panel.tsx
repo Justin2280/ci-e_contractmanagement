@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
+import { BedragInvoer, EinddatumVeld } from "./velden";
 
 const NIEUW = "__nieuw__";
 
@@ -68,7 +69,6 @@ export function InzetafspraakPanel({
   const [medewerkerKeuze, setMedewerkerKeuze] = useState<string[]>(proposal.personen.map((p) => p.medewerkerId ?? (p.medewerkerKeuzeNodig ? "" : NIEUW)));
   const keuzeOpen = personen.some((p, i) => !p.overslaan && medewerkerKeuze[i] === "");
   const str = (v: string) => (v.trim() === "" ? null : v);
-  const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
   const select = "h-8 w-full rounded-md border bg-background px-2 text-xs";
 
   function submit() {
@@ -269,11 +269,11 @@ export function InzetafspraakPanel({
                       ))}
                     </select>
                   </F>
-                  <F label="Einddatum (bij vast)">
-                    <Input type="date" className="h-8 text-xs" value={p.einddatum ?? ""} onChange={(ev) => set({ einddatum: str(ev.target.value) })} disabled={p.einddatumType !== "vast"} />
+                  <F label="Einddatum">
+                    <EinddatumVeld klein soort={p.einddatumType} waarde={p.einddatum} onChange={(v) => set({ einddatum: v })} />
                   </F>
                   <F label="Tarief per uur (incl. opslag)">
-                    <Input className="h-8 text-xs" value={p.tarief ?? ""} onChange={(ev) => set({ tarief: num(ev.target.value) })} />
+                    <BedragInvoer className="h-8 text-xs" waarde={p.tarief} onChange={(n) => set({ tarief: n })} ariaLabel="Tarief per uur" />
                     {v.basisTarief !== null && v.opslag ? (
                       <p className="text-xs text-muted-foreground">
                         {bedragNl(v.basisTarief)} + {bedragNl(v.opslag)} {v.opslagToelichting ?? "opslag"}
@@ -282,7 +282,7 @@ export function InzetafspraakPanel({
                   </F>
                   <F label="Waarvan opslag">
                     <div className="flex gap-2">
-                      <Input className="h-8 w-20 text-xs" value={p.opslag ?? ""} onChange={(ev) => set({ opslag: num(ev.target.value) })} />
+                      <BedragInvoer className="h-8 w-20 text-xs" wrapperClassName="inline-block" waarde={p.opslag} onChange={(n) => set({ opslag: n })} ariaLabel="Opslag" />
                       <Input className="h-8 text-xs" value={p.opslagToelichting ?? ""} onChange={(ev) => set({ opslagToelichting: str(ev.target.value) })} placeholder="bv. ICT" />
                     </div>
                   </F>

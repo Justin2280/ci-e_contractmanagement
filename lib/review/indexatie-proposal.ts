@@ -6,6 +6,7 @@ import { normalizeCompanyName, tokenOverlap, tokens } from "@/lib/normalize";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { klantMatchSterk, scoreKlant, type Kandidaat } from "./proposal";
 import { matchMedewerker } from "./medewerker";
+import { fmtMoney } from "@/lib/format";
 
 export interface IndexatieInzetKeuze {
   id: string;
@@ -187,7 +188,7 @@ export async function buildIndexatieProposal(email: EmailIn, ctx: Context, datab
           : r.nieuwTarief === null
             ? "Geen nieuw tarief op de bon; vul het in."
             : afwijkend
-              ? `Tarief in het systeem (€ ${huidig!.toFixed(2)}) wijkt af van het oude tarief op de bon (€ ${r.oudTarief!.toFixed(2)}); controleer.`
+              ? `Tarief in het systeem (${fmtMoney(huidig)}) wijkt af van het oude tarief op de bon (${fmtMoney(r.oudTarief)}); controleer.`
               : null;
     return {
       index,

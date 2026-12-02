@@ -133,7 +133,7 @@ export function PlanningPanel({
                     <span className="min-w-0">
                       <span className="font-medium">{v.naam}</span>
                       <span className="block text-xs text-muted-foreground">
-                        {[v.functie, v.eindWeek ? `t/m ${v.eindWeek}` : null, v.opmerking].filter(Boolean).join(" · ")}
+                        {[v.functie, v.eindWeek ? `t/m ${v.eindWeek.replace(/^(\d{4})-W(\d{1,2})$/, "week $2 van $1")}` : null, v.opmerking].filter(Boolean).join(" · ")}
                       </span>
                       {v.waarschuwing ? <span className="block text-xs text-amber-800">{v.waarschuwing}</span> : null}
                     </span>

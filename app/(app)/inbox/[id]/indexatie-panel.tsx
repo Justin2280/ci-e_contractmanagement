@@ -9,6 +9,7 @@ import { cbsPercentageAction } from "@/app/(app)/acties/actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { fmtAantal, fmtMoney } from "@/lib/format";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 interface Option {
@@ -18,7 +19,7 @@ interface Option {
 
 type Regel = ApplyIndexatiePayload["regels"][number] & { medewerkerId: string | null };
 
-const money = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `€ ${v.toFixed(2).replace(".", ",")}`);
+const money = (v: number | null | undefined) => fmtMoney(v);
 
 export function IndexatiePanel({
   emailId,
@@ -195,7 +196,7 @@ export function IndexatiePanel({
                     <TableCell className="text-sm">
                       <div className="font-medium">{v.naam}</div>
                       <div className="text-xs text-muted-foreground">
-                        {[v.project, v.oudTarief !== null ? `oud ${money(v.oudTarief)}` : null, v.uren !== null ? `${v.uren} uur` : null, v.correctieBedrag !== null ? `correctie ${money(v.correctieBedrag)}` : null]
+                        {[v.project, v.oudTarief !== null ? `oud ${money(v.oudTarief)}` : null, v.uren !== null ? `${fmtAantal(v.uren)} uur` : null, v.correctieBedrag !== null ? `correctie ${money(v.correctieBedrag)}` : null]
                           .filter(Boolean)
                           .join(" · ")}
                       </div>

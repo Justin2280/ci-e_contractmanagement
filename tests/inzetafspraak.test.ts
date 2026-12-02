@@ -158,7 +158,7 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     const persoon = p.personen[0];
     expect(persoon.bestaandeInzetId).toBeNull();
     expect(persoon.waarschuwing).toContain("andere opdracht");
-    expect(persoon.waarschuwing).toContain("tot 2026-08-20");
+    expect(persoon.waarschuwing).toContain("tot 20-08-2026");
 
     // Staat de echte afspraak-inzet er wél (zelfde project), dan wordt díe voorgeselecteerd en niet de oude.
     await db.update(inzetten).set({ status: "contract_wachten" }).where(eq(inzetten.id, afspraakInzet.id));

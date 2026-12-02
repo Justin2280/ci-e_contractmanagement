@@ -13,7 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { BESCHERMDE_CONTRACTVELDEN, beschermBestaandContract, CONTRACTVELD_LABELS } from "@/lib/contracts/behoud-indexatie";
-import { CONTRACT_SOORT_LABELS, EINDDATUM_TYPE_LABELS, INDEXATIE_LABELS, INDEXATIE_WIJZE_LABELS } from "@/lib/labels";
+import { CONTRACT_SOORT_LABELS, EINDDATUM_TYPE_LABELS, INDEXATIE_LABELS, INDEXATIE_WIJZE_LABELS, label, maandDagTekst } from "@/lib/labels";
+import { BedragInvoer, EinddatumVeld, MaandDagKeuze } from "./velden";
 
 interface Option {
   id: string;
@@ -135,7 +136,8 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
     const p = personen[idx];
     return !p.overslaan && huidigT !== null && p.tarief !== null && p.tarief < huidigT;
   };
-  const verlagingOpen = personen.some((_, i) => isVerlaging(i) && !verlagingAkkoord[i]);
+  const verlagingenOpen = personen.filter((_, i) => isVerlaging(i) && !verlagingAkkoord[i]).length;
+  const verlagingOpen = verlagingenOpen > 0;
 
   const upd = <T,>(setter: React.Dispatch<React.SetStateAction<T>>) => (patch: Partial<T>) => setter((s) => ({ ...s, ...patch }));
   // Bestaand contract: velden die de beoordelaar zelf aanpast, worden overschreven; de rest alleen aangevuld als ze leeg zijn (B-068).
@@ -156,7 +158,20 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
     const patch = Object.fromEntries(Object.entries(waarden).filter(([, v]) => v !== null && v !== undefined));
     return beschermBestaandContract(patch, huidig, { isTariefdocument, overschrijven, indexatieToelichting: contract.indexatieToelichting, indexatieKwartaal: contract.indexatieKwartaal });
   })();
-  const toon = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : /^[0-9a-f-]{36}$/.test(String(v)) ? "(gekoppeld)" : isoDatumsNaarNl(String(v)));
+  // Waarden in gewone woorden: labels in plaats van codes ("vast" → "Vaste prijzen"), "07-01" → "1 juli".
+  const toon = (veld: string, v: unknown) => {
+    if (v === null || v === undefined || v === "") return "—";
+    const s = String(v);
+    if (veld === "indexatie") return label(INDEXATIE_LABELS, s);
+    if (veld === "einddatumType") return label(EINDDATUM_TYPE_LABELS, s);
+    if (veld === "indexatieWijze") return s === "achteraf_correctie" ? "Achteraf (correctie)" : label(INDEXATIE_WIJZE_LABELS, s);
+    if (veld === "indexatieMoment" || veld === "indexatieAanvraagMoment") return maandDagTekst(s);
+    if (veld === "indexatieKwartaal") return `${s}e kwartaal`;
+    return /^[0-9a-f-]{36}$/.test(s) ? "(gekoppeld)" : isoDatumsNaarNl(s);
+  };
+  // Dag + maand die nog niet compleet of geldig zijn houden het goedkeuren tegen (met de melding bij het veld).
+  const [momentFouten, setMomentFouten] = useState<Record<string, string | null>>({});
+  const momentFout = Object.values(momentFouten).some(Boolean);
   const setK = upd(setKlant);
   const setP = upd(setProject);
   const str = (v: string) => (v.trim() === "" ? null : v);
@@ -338,7 +353,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               <ul>
                 {contractPreview.wijzigingen.map((w) => (
                   <li key={w.veld}>
-                    {CONTRACTVELD_LABELS[w.veld] ?? w.veld}: nu {toon(w.nu)} → wordt <span className="font-medium">{toon(w.wordt)}</span>
+                    {CONTRACTVELD_LABELS[w.veld] ?? w.veld}: nu {toon(w.veld, w.nu)} → wordt <span className="font-medium">{toon(w.veld, w.wordt)}</span>
                   </li>
                 ))}
               </ul>
@@ -350,7 +365,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                       <li key={w.veld}>
                         <label className="inline-flex items-center gap-1">
                           <input type="checkbox" checked={false} onChange={() => setOverschrijven((o) => [...new Set([...o, w.veld])])} />
-                          {CONTRACTVELD_LABELS[w.veld] ?? w.veld}: nu {toon(w.nu)}, document {toon(w.wordt)}
+                          {CONTRACTVELD_LABELS[w.veld] ?? w.veld}: nu {toon(w.veld, w.nu)}, document {toon(w.veld, w.wordt)}
                         </label>
                       </li>
                     ))}
@@ -442,7 +457,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </select>
           </F>
           <F label="Einddatum">
-            <Input type="date" value={contract.einddatum ?? ""} onChange={(ev) => setC({ einddatum: str(ev.target.value) })} disabled={contract.einddatumType !== "vast"} />
+            <EinddatumVeld soort={contract.einddatumType} waarde={contract.einddatum ?? null} onChange={(v) => setC({ einddatum: v })} />
           </F>
           <F label="Opzegtermijn (dagen)">
             <Input value={contract.opzegtermijnDagen ?? ""} onChange={(ev) => setC({ opzegtermijnDagen: num(ev.target.value) })} />
@@ -468,13 +483,30 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               ))}
             </select>
           </F>
-          <F label="Indexatiemoment (MM-DD) en toelichting">
-            <div className="flex gap-2">
-              <Input className="w-24" value={contract.indexatieMoment ?? ""} onChange={(ev) => setC({ indexatieMoment: str(ev.target.value) })} placeholder="01-01" />
-              <Input value={contract.indexatieToelichting ?? ""} onChange={(ev) => setC({ indexatieToelichting: str(ev.target.value) })} />
-            </div>
+          <F label="Indexatiemoment">
+            <MaandDagKeuze
+              waarde={contract.indexatieMoment}
+              veld="Indexatiemoment"
+              onChange={(v, fout) => {
+                setC({ indexatieMoment: v });
+                setMomentFouten((f) => ({ ...f, indexatieMoment: fout }));
+              }}
+            />
           </F>
-          <F label="Indexatiewijze en aanvraagmoment (MM-DD)">
+          <F label="Toelichting indexatie">
+            <Input value={contract.indexatieToelichting ?? ""} onChange={(ev) => setC({ indexatieToelichting: str(ev.target.value) })} />
+          </F>
+          <F label="Aanvraagmoment indexatie (leeg = gelijk aan het indexatiemoment)">
+            <MaandDagKeuze
+              waarde={contract.indexatieAanvraagMoment ?? null}
+              veld="Aanvraagmoment indexatie"
+              onChange={(v, fout) => {
+                setC({ indexatieAanvraagMoment: v });
+                setMomentFouten((f) => ({ ...f, indexatieAanvraagMoment: fout }));
+              }}
+            />
+          </F>
+          <F label="Indexatiewijze en CBS-kwartaal">
             <div className="flex gap-2">
               <select
                 value={contract.indexatieWijze ?? "vooraf"}
@@ -487,7 +519,6 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   </option>
                 ))}
               </select>
-              <Input className="w-24" value={contract.indexatieAanvraagMoment ?? ""} onChange={(ev) => setC({ indexatieAanvraagMoment: str(ev.target.value) })} placeholder="09-15" />
               <select
                 value={contract.indexatieKwartaal ?? ""}
                 onChange={(ev) => setC({ indexatieKwartaal: ev.target.value ? Number(ev.target.value) : null })}
@@ -529,7 +560,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     <div key={i} className="flex flex-wrap items-center gap-2 rounded border px-2 py-1">
                       <Input className="h-8 min-w-40 flex-1" value={t.functie ?? ""} onChange={(ev) => set({ functie: str(ev.target.value) })} placeholder="functie" />
                       <span className="text-muted-foreground">€</span>
-                      <Input className="h-8 w-24" value={t.bedrag || ""} onChange={(ev) => set({ bedrag: num(ev.target.value) ?? 0 })} placeholder="bedrag" />
+                      <BedragInvoer className="h-8 w-24" wrapperClassName="inline-block" waarde={t.bedrag || null} onChange={(n) => set({ bedrag: n ?? 0 })} ariaLabel="Bedrag" />
                       <Input type="date" className="h-8 w-40" value={t.geldigVanaf ?? ""} onChange={(ev) => set({ geldigVanaf: str(ev.target.value) })} />
                       <Button type="button" variant="ghost" size="sm" onClick={() => setTarieven((l) => l.filter((_, j) => j !== i))}>
                         ✕
@@ -585,7 +616,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     ))}
                   </select>
                   <span className="text-muted-foreground">€</span>
-                  <Input className="h-8 w-24" value={it.bedrag || ""} onChange={(ev) => set({ bedrag: num(ev.target.value) ?? 0, tariefIndex: null })} />
+                  <BedragInvoer className="h-8 w-24" wrapperClassName="inline-block" waarde={it.bedrag || null} onChange={(n) => set({ bedrag: n ?? 0, tariefIndex: null })} ariaLabel="Nieuw tarief" />
                   <Input type="date" className="h-8 w-40" value={it.geldigVanaf ?? ""} onChange={(ev) => set({ geldigVanaf: str(ev.target.value) })} />
                   {it.huidigTarief !== null && it.bedrag < it.huidigTarief ? (
                     <div className="w-full text-xs font-medium text-amber-800">
@@ -700,7 +731,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   </F>
                   <F label="Tarief (€/uur) en geldig vanaf">
                     <div className="flex gap-2">
-                      <Input className="w-24" value={p.tarief ?? ""} onChange={(ev) => set({ tarief: num(ev.target.value) })} />
+                      <BedragInvoer className="w-24" wrapperClassName="inline-block" waarde={p.tarief} onChange={(n) => set({ tarief: n })} ariaLabel="Tarief" />
                       <Input type="date" value={p.tariefGeldigVanaf ?? ""} onChange={(ev) => set({ tariefGeldigVanaf: str(ev.target.value) })} />
                     </div>
                     {isVerlaging(idx) ? (
@@ -750,7 +781,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     </select>
                   </F>
                   <F label="Einddatum">
-                    <Input type="date" value={p.einddatum ?? ""} onChange={(ev) => set({ einddatum: str(ev.target.value) })} disabled={p.einddatumType !== "vast"} />
+                    <EinddatumVeld soort={p.einddatumType} waarde={p.einddatum} onChange={(v) => set({ einddatum: v })} />
                   </F>
                 </div>
               </div>
@@ -778,8 +809,13 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
 
       <div className="flex items-center gap-3">
         {keuzeOpen ? <span className="text-sm text-amber-800">Kies eerst bij elke medewerker wie het is (bestaand of nieuw).</span> : null}
-        {verlagingOpen ? <span className="text-sm text-amber-800">Bevestig eerst de tariefverlaging(en) hierboven.</span> : null}
-        <Button onClick={submit} disabled={pending || alreadyApproved || !contract.nummer || keuzeOpen || verlagingOpen}>
+        {verlagingOpen ? (
+          <span className="text-sm text-amber-800">
+            {verlagingenOpen === 1 ? "Bevestig eerst de tariefverlaging hierboven." : `Bevestig eerst de ${verlagingenOpen} tariefverlagingen hierboven.`}
+          </span>
+        ) : null}
+        {momentFout ? <span className="text-sm text-amber-800">Controleer de dag en maand bij de indexatie (zie de melding bij het veld).</span> : null}
+        <Button onClick={submit} disabled={pending || alreadyApproved || !contract.nummer || keuzeOpen || verlagingOpen || momentFout}>
           {pending ? "Bezig…" : alreadyApproved ? "Al afgehandeld" : "Goedkeuren: contract en inzetten opslaan"}
         </Button>
         {result ? (

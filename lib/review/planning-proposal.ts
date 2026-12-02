@@ -5,6 +5,7 @@ import { PlanningExtractionSchema, type PlanningExtraction } from "@/lib/llm/sch
 import { normalizeCompanyName, tokenOverlap } from "@/lib/normalize";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { weekLabelToEndDate } from "@/lib/weeks";
+import { eindeKort } from "@/lib/labels";
 import { effectiveContract } from "@/lib/contracts/effective";
 import { klantMatchSterk, scoreKlant, type Kandidaat } from "./proposal";
 import { matchMedewerker } from "./medewerker";
@@ -124,7 +125,7 @@ export async function buildPlanningProposal(email: EmailIn, ctx: Context, databa
       const c = i.contract ? effectiveContract(i.contract) : null;
       return {
         id: i.id,
-        label: `${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? i.contractnummerTekst ?? "-"} · tot ${i.einddatum ?? i.einddatumType}`,
+        label: `${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? i.contractnummerTekst ?? "-"} · ${eindeKort(i.einddatumType, i.einddatum)}`,
         klantId: i.klantId,
         einddatum: i.einddatum,
         einddatumType: i.einddatumType,
