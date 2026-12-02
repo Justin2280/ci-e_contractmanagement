@@ -4,12 +4,10 @@ import { PageHeader } from "@/components/app/page-header";
 import { InzetStatusBadge } from "@/components/app/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Button } from "@/components/ui/button";
 import { getKlant } from "@/lib/queries/master";
-import { fmtDateShort, fmtMoney } from "@/lib/format";
-import { CONTRACT_SOORT_LABELS } from "@/lib/labels";
-import { KlantForm, ContactpersoonForm, ContactBewerkForm } from "./klant-form";
-import { deleteContactpersoon } from "../actions";
+import { fmtDateShort, fmtGetal, fmtMoney } from "@/lib/format";
+import { aantal, CONTRACT_SOORT_LABELS, CONTRACT_STATUS_LABELS, eindeTekst, INDEXATIE_LABELS, label } from "@/lib/labels";
+import { ContactRij, ContactToevoegen, KlantForm } from "./klant-form";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { enqueteReacties } from "@/lib/db/schema";
@@ -26,7 +24,7 @@ export default async function KlantPage({ params }: PageProps<"/klanten/[id]">) 
 
   return (
     <div className="space-y-6">
-      <PageHeader title={k.naam} description={`${k.inzetten.length} inzetten · ${k.contracten.length} contracten`} />
+      <PageHeader title={k.naam} description={`${aantal(k.inzetten.length, "inzet", "inzetten")} · ${aantal(k.contracten.length, "contract", "contracten")}`} />
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
@@ -41,28 +39,19 @@ export default async function KlantPage({ params }: PageProps<"/klanten/[id]">) 
             <CardTitle>Contactpersonen</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {k.contactpersonen.map((c) => (
-              <div key={c.id} className="flex items-start justify-between gap-2 text-sm">
-                <details className="min-w-0 flex-1">
-                  <summary className="cursor-pointer list-none">
-                    <div className="font-medium">
-                      {c.naam}
-                      {c.enqueteJaarlijks ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal">jaarlijks tevredenheidsformulier</span> : null}
-                    </div>
-                    <div className="text-xs text-muted-foreground">{[c.rol, c.email ?? "geen e-mail", c.telefoon].filter(Boolean).join(" · ")}</div>
-                  </summary>
-                  <ContactBewerkForm klantId={k.id} contact={c} />
-                </details>
-                <form action={deleteContactpersoon}>
-                  <input type="hidden" name="id" value={c.id} />
-                  <input type="hidden" name="klantId" value={k.id} />
-                  <Button variant="ghost" size="sm" type="submit" className="h-7 px-2 text-xs">
-                    Verwijder
-                  </Button>
-                </form>
-              </div>
+            {k.contactpersonen.length === 0 ? <p className="text-sm text-muted-foreground">Nog geen contactpersonen.</p> : null}
+            {[...k.contactpersonen]
+              .sort((a, b) => a.naam.localeCompare(b.naam))
+              .map((c) => (
+              <ContactRij
+                key={c.id}
+                klantId={k.id}
+                contact={c}
+                inzetten={Array.from(new Set(k.inzetten.filter((i) => i.contactpersoonId === c.id || i.enqueteContactpersoonId === c.id).map((i) => i.medewerker.naam)))}
+                huidigeJaarlijks={k.contactpersonen.filter((x) => x.enqueteJaarlijks && x.id !== c.id).map((x) => x.naam).join(" en ") || null}
+              />
             ))}
-            <ContactpersoonForm klantId={k.id} />
+            <ContactToevoegen klantId={k.id} />
           </CardContent>
         </Card>
       </div>
@@ -96,7 +85,7 @@ export default async function KlantPage({ params }: PageProps<"/klanten/[id]">) 
                   <TableCell className="font-mono text-xs">{i.contract?.nummer ?? i.contractnummerTekst ?? "—"}</TableCell>
                   <TableCell className="text-right tabular-nums">{fmtMoney(i.tarief)}</TableCell>
                   <TableCell className="tabular-nums">{fmtDateShort(i.startdatum)}</TableCell>
-                  <TableCell className="tabular-nums">{i.einddatum ? fmtDateShort(i.einddatum) : i.einddatumType}</TableCell>
+                  <TableCell className="tabular-nums">{eindeTekst(i.einddatumType, i.einddatum, fmtDateShort)}</TableCell>
                   <TableCell>
                     <InzetStatusBadge status={i.status} />
                   </TableCell>
@@ -133,8 +122,8 @@ export default async function KlantPage({ params }: PageProps<"/klanten/[id]">) 
                     </TableCell>
                     <TableCell>{r.soort === "jaarlijks" ? "CI-Engineers (jaarlijks)" : (r.medewerker?.naam ?? r.medewerkerTekst ?? "?")}</TableCell>
                     <TableCell>{[r.naam, r.functie].filter(Boolean).join(", ") || "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{r.gemiddelde ?? "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{r.nps ?? "—"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{fmtGetal(r.gemiddelde, 1)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.nps === null || r.nps === undefined ? "—" : `${r.nps}/10`}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -166,12 +155,12 @@ export default async function KlantPage({ params }: PageProps<"/klanten/[id]">) 
                       {c.nummer}
                     </Link>
                   </TableCell>
-                  <TableCell>{CONTRACT_SOORT_LABELS[c.soort]}</TableCell>
+                  <TableCell>{label(CONTRACT_SOORT_LABELS, c.soort)}</TableCell>
                   <TableCell className="tabular-nums">
-                    {fmtDateShort(c.startdatum)} – {c.einddatum ? fmtDateShort(c.einddatum) : c.einddatumType}
+                    {fmtDateShort(c.startdatum)} – {eindeTekst(c.einddatumType, c.einddatum, fmtDateShort)}
                   </TableCell>
-                  <TableCell>{c.indexatie}</TableCell>
-                  <TableCell>{c.status}</TableCell>
+                  <TableCell>{label(INDEXATIE_LABELS, c.indexatie)}</TableCell>
+                  <TableCell>{label(CONTRACT_STATUS_LABELS, c.status)}</TableCell>
                 </TableRow>
               ))}
               {k.contracten.length === 0 ? (
