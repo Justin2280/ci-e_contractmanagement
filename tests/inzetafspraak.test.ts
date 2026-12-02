@@ -7,7 +7,7 @@ process.env.DATABASE_URL = "pglite://memory";
 
 const { db } = await import("@/lib/db");
 const { runMigrations } = await import("@/lib/db/migrate");
-const { contactpersonen, emailsIn, inzetten, klanten, medewerkers, users } = await import("@/lib/db/schema");
+const { acties, contactpersonen, emailsIn, inzetten, klanten, medewerkers, users } = await import("@/lib/db/schema");
 const { buildInzetafspraakProposal } = await import("@/lib/review/inzetafspraak-proposal");
 const { applyInzetafspraak } = await import("@/lib/review/apply-inzetafspraak");
 const { runDailyRules } = await import("@/lib/rules/run");
@@ -131,8 +131,16 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     expect(await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "contract_opvragen") })).toHaveLength(0);
     expect(await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "indexatie_voorstellen") })).toHaveLength(0);
 
-    // Na de startdatum wordt het wel urgent.
+    // Na de startdatum wordt het wel urgent, maar de open "overeenkomst opvragen" uit de Inbox is die vraag al (3D-D8):
+    // geen tweede "Contract opvragen" ernaast.
     await runDailyRules({ today: "2026-11-20" });
+    expect(await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "contract_opvragen") })).toHaveLength(0);
+    const overeenkomst = await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "overeenkomst_opvragen") });
+    expect(overeenkomst.map((a) => a.status)).toEqual(["open"]);
+
+    // Is die afgerond terwijl het contract er nog niet is, dan vraagt de dagelijkse controle het contract wel op.
+    await db.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, overeenkomst[0].id));
+    await runDailyRules({ today: "2026-11-21" });
     const opvragen = await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "contract_opvragen") });
     expect(opvragen).toHaveLength(1);
     expect(opvragen[0].omschrijving).toContain("per 02-11-2026 gestart");

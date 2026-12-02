@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { differenceInCalendarDays, parseISO } from "date-fns";
 import { db } from "@/lib/db";
 import { acties, inzetten } from "@/lib/db/schema";
@@ -128,6 +128,13 @@ const OPRUIMBAAR_NA_VERSTUREN: string[] = ["verlenging_uitvragen", "einde_beoord
  * verjaardag) maakt geen tweede actie zolang de vorige van dezelfde inzet nog open of verstuurd is.
  */
 const EEN_TEGELIJK: string[] = ["einddatum_controleren", "contract_opvragen", "indexatie_voorstellen"];
+/**
+ * Soorten die in beeld één soort zijn (3D-D8): "Overeenkomst opvragen" uit een inzetafspraak in de Inbox en
+ * "Contract opvragen" van de dagelijkse controle. Staat er voor de inzet al één open, dan komt er geen tweede bij.
+ */
+const ZELFDE_VRAAG: Record<string, ActieVoorstel["soort"][]> = {
+  contract_opvragen: ["contract_opvragen", "overeenkomst_opvragen"],
+};
 /** Een bewust genegeerde periodieke vraag komt pas na zoveel dagen terug (niet vanzelf op 1 januari). */
 const NEGEREN_GELDT_DAGEN = 90;
 
@@ -136,7 +143,8 @@ async function bewaarVoorstel(v: ActieVoorstel, today: string): Promise<{ aangem
   let heropend = 0;
   if (EEN_TEGELIJK.includes(v.soort) && v.inzetId) {
     const eerdere = await db.query.acties.findMany({
-      where: and(eq(acties.soort, v.soort), eq(acties.inzetId, v.inzetId), ne(acties.dedupeKey, v.dedupeKey)),
+      // Ook een handmatig aangemaakte actie (zonder sleutel) telt mee.
+      where: and(inArray(acties.soort, ZELFDE_VRAAG[v.soort] ?? [v.soort]), eq(acties.inzetId, v.inzetId), or(isNull(acties.dedupeKey), ne(acties.dedupeKey, v.dedupeKey))),
       columns: { status: true, afgerondOp: true },
     });
     const loopt = eerdere.some((a) => ["open", "conceptmail_klaar", "verstuurd"].includes(a.status));
