@@ -70,7 +70,12 @@ export function IndexatiePanel({
       akkoordOp: str(akkoordOp),
       periodeTmWeek: proposal.periodeTmWeek,
       correcties: proposal.correcties,
-      regels: regels.map(({ naam, inzetId, nieuwTarief, toepassen }) => ({ naam, inzetId, nieuwTarief, toepassen })),
+      regels: regels.map(({ naam, inzetId, nieuwTarief, toepassen }, idx) => {
+        // Een aangevinkte regel met een lager tarief is een bewuste keuze van de beoordelaar; zonder dit past de server hem niet toe.
+        const huidigT = proposal.regels[idx]?.inzetten.find((i) => i.id === inzetId)?.huidigTarief ?? null;
+        const lager = huidigT !== null && nieuwTarief !== null && nieuwTarief < huidigT;
+        return { naam, inzetId, nieuwTarief, toepassen, verlagingAkkoord: toepassen && lager };
+      }),
     };
     startTransition(async () => {
       const r = await applyIndexatieAction(payload);
@@ -231,7 +236,7 @@ export function IndexatiePanel({
                     <TableCell>
                       <Input className="h-8 w-24 text-xs" value={r.nieuwTarief ?? ""} onChange={(ev) => set({ nieuwTarief: num(ev.target.value) })} />
                       {gekozen?.huidigTarief != null && r.nieuwTarief !== null && r.nieuwTarief < gekozen.huidigTarief ? (
-                        <div className="text-xs font-medium text-amber-800">Lager dan nu; niet vanzelf aangevinkt.</div>
+                        <div className="text-xs font-medium text-amber-800">{r.toepassen ? "Lager dan nu: je verlaagt dit tarief bewust." : "Lager dan nu; niet vanzelf aangevinkt."}</div>
                       ) : null}
                     </TableCell>
                   </TableRow>

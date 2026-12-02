@@ -25,6 +25,8 @@ export const ApplyIndexatieSchema = z.object({
       inzetId: z.string().uuid().nullable(),
       nieuwTarief: z.number().positive().nullable(),
       toepassen: z.boolean(),
+      /** De beoordelaar heeft deze regel bewust aangevinkt terwijl het tarief lager is dan het huidige (B-112, 3C-F2). */
+      verlagingAkkoord: z.boolean().optional(),
     }),
   ),
 });
@@ -61,7 +63,7 @@ async function pasIndexatieToe(p: ApplyIndexatiePayload, userId: string | null, 
   for (const r of p.regels) if (!rows.includes(r)) overgeslagen.push(r.naam);
 
   // Groeperen op het contract dat de indexatie-afspraak draagt.
-  const perContract = new Map<string, Array<{ inzetId: string; nieuwTarief: number; naam: string }>>();
+  const perContract = new Map<string, Array<{ inzetId: string; nieuwTarief: number; naam: string; verlagingAkkoord: boolean }>>();
   for (const r of rows) {
     const inzet = await database.query.inzetten.findFirst({ where: eq(inzetten.id, r.inzetId!), with: { contract: { with: { parent: true } } } });
     // Een bon raakt alleen inzetten van de klant van de bon (B-112).
@@ -74,7 +76,7 @@ async function pasIndexatieToe(p: ApplyIndexatiePayload, userId: string | null, 
       continue;
     }
     const bron = inzet.contract.indexatie === "onbekend" && inzet.contract.parent ? inzet.contract.parent : inzet.contract;
-    perContract.set(bron.id, [...(perContract.get(bron.id) ?? []), { inzetId: inzet.id, nieuwTarief: r.nieuwTarief!, naam: r.naam }]);
+    perContract.set(bron.id, [...(perContract.get(bron.id) ?? []), { inzetId: inzet.id, nieuwTarief: r.nieuwTarief!, naam: r.naam, verlagingAkkoord: r.verlagingAkkoord === true }]);
   }
 
   const email = await database.query.emailsIn.findFirst({ where: eq(emailsIn.id, p.emailId) });
@@ -107,7 +109,7 @@ async function pasIndexatieToe(p: ApplyIndexatiePayload, userId: string | null, 
         ingangsdatum: p.ingangsdatum,
         afronding: "cent",
         inzetIds: list.map((x) => x.inzetId),
-        nieuweTarieven: list.map((x) => ({ inzetId: x.inzetId, nieuwTarief: x.nieuwTarief })),
+        nieuweTarieven: list.map((x) => ({ inzetId: x.inzetId, nieuwTarief: x.nieuwTarief, verlagingToestaan: x.verlagingAkkoord })),
         akkoordOp: p.akkoordOp,
         toelichting: bron,
         correctie: { tmWeek: p.periodeTmWeek, bedragen: p.correcties, bron },

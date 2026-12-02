@@ -20,7 +20,7 @@ export const IndexatieVerwerkSchema = z.object({
   akkoordOp: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   toelichting: z.string().nullable().optional(),
   /** Expliciete nieuwe tarieven (bv. uit een indexatiebon); winnen van percentage × afronding. */
-  nieuweTarieven: z.array(z.object({ inzetId: z.string().uuid(), nieuwTarief: z.number().positive() })).optional(),
+  nieuweTarieven: z.array(z.object({ inzetId: z.string().uuid(), nieuwTarief: z.number().positive(), verlagingToestaan: z.boolean().optional() })).optional(),
   /** Correctie uit een bon: t/m welke week en de bedragen per project; komt in de correctie-actie. */
   correctie: z
     .object({
@@ -66,6 +66,8 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
     const contractIds = [contract.id, ...kinderen.map((k) => k.id)];
 
     const expliciet = new Map((v.nieuweTarieven ?? []).map((t) => [t.inzetId, t.nieuwTarief]));
+    /** Per inzet uitdrukkelijk bevestigd dat het tarief omlaag mag (het vinkje van de beoordelaar bij een bon). */
+    const magOmlaag = new Set((v.nieuweTarieven ?? []).filter((t) => t.verlagingToestaan).map((t) => t.inzetId));
     const rows = v.inzetIds.length ? await tx.query.inzetten.findMany({ where: and(inArray(inzetten.id, v.inzetIds), inArray(inzetten.contractId, contractIds)), with: { medewerker: true } }) : [];
     const resultaat: Array<{ inzetId: string; naam: string; van: number | null; naar: number | null }> = [];
     /** Niet toegepast, met de reden in gewone taal (al verwerkt, of het tarief zou omlaag gaan). */
@@ -89,7 +91,7 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
       }
       const nieuw = opgegeven ?? indexeerBedrag(huidig!, v.percentage, v.afronding);
       // Een indexatie verlaagt nooit stil een tarief (3C-F2).
-      if (huidig !== null && nieuw < huidig && !v.verlagingToestaan) {
+      if (huidig !== null && nieuw < huidig && !v.verlagingToestaan && !magOmlaag.has(i.id)) {
         resultaat.push({ inzetId: i.id, naam: i.medewerker.naam, van: huidig, naar: null });
         overgeslagen.push({ inzetId: i.id, naam: i.medewerker.naam, reden: `nieuw tarief € ${nieuw.toFixed(2)} is lager dan het huidige € ${huidig.toFixed(2)}` });
         continue;

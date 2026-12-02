@@ -118,13 +118,28 @@ describe("blok 3: tarieven", () => {
     const i = await inzetMet({ tarief: "108.15", vanaf: "2026-01-01", start: "2024-01-01", historie: [["105.00", "2024-01-01", "initieel"], ["108.15", "2026-01-01", "indexatie"]] });
     const [mail] = await db.insert(emailsIn).values({ graphMessageId: `bon-${++nr}`, verwerkstatus: "te_beoordelen" }).returning();
     await applyIndexatie(
-      { emailId: mail.id, klantId, percentage: -3.8, ingangsdatum: "2025-01-01", akkoordOp: null, periodeTmWeek: null, correcties: [], regels: [{ naam: "x", inzetId: i.id, nieuwTarief: 101, toepassen: true }] },
+      { emailId: mail.id, klantId, percentage: -3.8, ingangsdatum: "2025-01-01", akkoordOp: null, periodeTmWeek: null, correcties: [], regels: [{ naam: "x", inzetId: i.id, nieuwTarief: 101, toepassen: true, verlagingAkkoord: true }] },
       userId,
       db,
       { today: VANDAAG },
     );
     expect((await inzet(i.id)).tarief).toBe("108.15");
     expect(await historie(i.id)).toContainEqual(["2025-01-01", "101.00", "indexatie"]);
+  });
+
+  it("B-112/3C-F2: een bon met een lager tarief wordt zonder uitdrukkelijk akkoord niet toegepast, ook niet als de regel is aangevinkt", async () => {
+    const i = await inzetMet({ tarief: "105.00", vanaf: "2024-01-01", start: "2024-01-01", historie: [["105.00", "2024-01-01", "initieel"]] });
+    const [mail] = await db.insert(emailsIn).values({ graphMessageId: `bon-${++nr}`, verwerkstatus: "te_beoordelen" }).returning();
+    const r = await applyIndexatie(
+      { emailId: mail.id, klantId, percentage: -3.8, ingangsdatum: "2026-01-01", akkoordOp: null, periodeTmWeek: null, correcties: [], regels: [{ naam: "x", inzetId: i.id, nieuwTarief: 101, toepassen: true }] },
+      userId,
+      db,
+      { today: VANDAAG },
+    );
+    expect((await inzet(i.id)).tarief).toBe("105.00");
+    expect(r.bijgewerkt).toEqual([]);
+    expect(r.overgeslagen.join(" ")).toMatch(/lager/);
+    expect(await historie(i.id)).toEqual([["2024-01-01", "105.00", "initieel"]]);
   });
 
   it("B-113: een ingangsdatum vóór de start van de inzet wordt begrensd op de startdatum en gemeld", async () => {
