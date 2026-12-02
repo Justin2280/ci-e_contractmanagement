@@ -4,6 +4,8 @@
  * De jaarmutatie van een kwartaal is het percentage dat CI-Engineers voor de indexatie gebruikt
  * (gebruikelijk: 2e kwartaal van het indexatiejaar, beschikbaar vanaf september).
  */
+import { todayIso } from "@/lib/format";
+
 export const CBS_TABEL = "85817NED";
 export const CBS_CPA_7112 = "A024468";
 export const CBS_STATLINE_URL = `https://opendata.cbs.nl/statline/#/CBS/nl/dataset/${CBS_TABEL}/table`;
@@ -104,7 +106,7 @@ export async function cbsIndexcijfer(
   opts: { today?: string; fetchImpl?: typeof fetch } = {},
 ): Promise<CbsJaarmutatie | null> {
   const { getSetting, setSetting } = await import("@/lib/settings");
-  const today = opts.today ?? new Date().toISOString().slice(0, 10);
+  const today = opts.today ?? todayIso();
   const key = `cbs:7112:${jaar}Q${kwartaal}`;
   const cached = await getSetting<CbsCache>(key);
   if (cached?.opgehaaldOp) {

@@ -21,9 +21,14 @@ export function fmtMoney(value: string | number | null | undefined): string {
   return eur.format(n);
 }
 
-/** Today's date as YYYY-MM-DD (UTC-safe for Europe/Amsterdam business use). */
+const NL_DATUM = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Amsterdam", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/**
+ * De datum van vandaag in Nederland als YYYY-MM-DD, ongeacht de tijdzone van de server (Vercel draait in UTC):
+ * tussen 00:00 en 01:00/02:00 Nederlandse tijd is het hier al morgen (B-052). Zelfde aanpak als `dagdeel()`.
+ */
 export function todayIso(now: Date = new Date()): string {
-  return format(now, "yyyy-MM-dd");
+  return NL_DATUM.format(now);
 }
 
 export function toIsoDate(d: Date): string {

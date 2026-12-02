@@ -188,6 +188,8 @@ const SaveSchema = z.object({
   mode: z.enum(["save", "outlook", "send"]),
 });
 
+const AL_VERSTUURD = "Deze mail is al verstuurd en wordt niet nog eens verstuurd. Maak zo nodig een nieuw concept (bijvoorbeeld een herinnering).";
+
 function splitAddresses(s: string): string[] {
   return s
     .split(/[,;\s]+/)
@@ -202,6 +204,8 @@ export async function saveConcept(_prev: ActionState, formData: FormData): Promi
   const d = parsed.data;
   const mail = await db.query.emailsUit.findFirst({ where: eq(emailsUit.id, d.id) });
   if (!mail) return { ok: false, message: "Concept niet gevonden" };
+  // Een verstuurde mail is geen concept meer: niet bewerken en zeker niet nog eens versturen (dubbelklik, terugknop; B-050).
+  if (mail.status === "verstuurd") return { ok: false, message: AL_VERSTUURD };
 
   // Andere ontvanger gekozen (een bekend contact): de aanhef wisselt mee als die nog de vorige naam heeft.
   const aanhef = await aanhefVoorNieuweOntvanger(d.actieId, mail.aan, d.aan, d.body);
@@ -237,7 +241,20 @@ export async function saveConcept(_prev: ActionState, formData: FormData): Promi
       revalidate(d.actieId);
       return { ok: true, message: `Concept staat in de map Concepten van ${mailbox}` };
     }
-    await sendMail(mailbox, { to, cc: splitAddresses(d.cc), subject: d.onderwerp, bodyText: d.body, replyTo });
+    // Eerst het concept "claimen" (in één voorwaardelijke update), dan pas versturen: van twee gelijktijdige klikken
+    // verstuurt er maar één (B-050). Mislukt het versturen, dan wordt het weer een concept.
+    const geclaimd = await db
+      .update(emailsUit)
+      .set({ status: "verstuurd" })
+      .where(and(eq(emailsUit.id, d.id), inArray(emailsUit.status, ["concept", "in_outlook"])))
+      .returning({ id: emailsUit.id });
+    if (geclaimd.length === 0) return { ok: false, message: AL_VERSTUURD };
+    try {
+      await sendMail(mailbox, { to, cc: splitAddresses(d.cc), subject: d.onderwerp, bodyText: d.body, replyTo });
+    } catch (err) {
+      await db.update(emailsUit).set({ status: mail.status }).where(eq(emailsUit.id, d.id));
+      throw err;
+    }
     // Opvolging: zonder reactie binnen N dagen komt de actie terug als "op te volgen".
     const settings = await getSettings();
     await verzendingVastleggen({ actieId: d.actieId, mailId: d.id, aan: to, onderwerp: d.onderwerp, opvolgenNaDagen: settings.opvolgenNaDagen, mailbox, body: d.body, internDomein: internDomein() });
