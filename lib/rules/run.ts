@@ -1,4 +1,5 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
+import { differenceInCalendarDays, parseISO } from "date-fns";
 import { db } from "@/lib/db";
 import { acties, inzetten } from "@/lib/db/schema";
 import { getSettings } from "@/lib/settings";
@@ -7,6 +8,7 @@ import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { ensurePeriodesEnRegels } from "@/lib/facturatie/periodes";
 import { evalueerRegels, indexatieMomentOngeldig, type ActieVoorstel, type RegelInzet } from "./engine";
 import { effectiveContract } from "@/lib/contracts/effective";
+import { isBesluitMailActie } from "@/lib/inzetten/einde";
 import { activeerGeplandeTarieven, tariefStanden } from "@/lib/inzetten/tarieven";
 import { cbsIndexcijfer, cbsPercentage, cbsTekst } from "@/lib/indexatie/cbs";
 import { indexatieKwartaalVan } from "@/lib/indexatie/kwartaal";
@@ -114,9 +116,31 @@ export async function ververseIndexatieAanvraag(actieId: string, opts: { today?:
   return true;
 }
 
+/** Vragen over een inzet die na versturen achterhaald kunnen raken (niet: tevredenheid en indexatie, die hun eigen afhandeling hebben). */
+const OPRUIMBAAR_NA_VERSTUREN: string[] = ["verlenging_uitvragen", "einde_beoordelen", "einddatum_controleren", "indexatie_voorstellen", "contract_opvragen", "overeenkomst_opvragen"];
+
+/**
+ * Terugkerende vragen per inzet: er staat er hooguit één tegelijk open (B-046, B-047). Een nieuwe periode (kwartaal, jaar,
+ * verjaardag) maakt geen tweede actie zolang de vorige van dezelfde inzet nog open of verstuurd is.
+ */
+const EEN_TEGELIJK: string[] = ["einddatum_controleren", "contract_opvragen", "indexatie_voorstellen"];
+/** Een bewust genegeerde periodieke vraag komt pas na zoveel dagen terug (niet vanzelf op 1 januari). */
+const NEGEREN_GELDT_DAGEN = 90;
+
 /** Slaat één voorstel van de engine op (nieuw op dedupe-sleutel, of een bestaande indexatie-aanvraag bijwerken/heropenen). */
-async function bewaarVoorstel(v: ActieVoorstel): Promise<{ aangemaakt: number; heropend: number }> {
+async function bewaarVoorstel(v: ActieVoorstel, today: string): Promise<{ aangemaakt: number; heropend: number }> {
   let heropend = 0;
+  if (EEN_TEGELIJK.includes(v.soort) && v.inzetId) {
+    const eerdere = await db.query.acties.findMany({
+      where: and(eq(acties.soort, v.soort), eq(acties.inzetId, v.inzetId), ne(acties.dedupeKey, v.dedupeKey)),
+      columns: { status: true, afgerondOp: true },
+    });
+    const loopt = eerdere.some((a) => ["open", "conceptmail_klaar", "verstuurd"].includes(a.status));
+    const netGenegeerd =
+      v.soort !== "indexatie_voorstellen" &&
+      eerdere.some((a) => a.status === "genegeerd" && a.afgerondOp && differenceInCalendarDays(parseISO(today), a.afgerondOp) < NEGEREN_GELDT_DAGEN);
+    if (loopt || netGenegeerd) return { aangemaakt: 0, heropend };
+  }
   // Einde beoordelen: loopt er nog een verlengingsverzoek voor dezelfde einddatum, dan wordt daar beslist
   // (de besluitvorm staat op die actie) en komt er geen tweede actie bij.
   if (v.soort === "einde_beoordelen" && v.inzetId) {
@@ -184,7 +208,7 @@ export async function runDailyRules(opts: { today?: string } = {}) {
   let heropend = 0;
   for (const v of voorstellen) {
     try {
-      const r = await bewaarVoorstel(v);
+      const r = await bewaarVoorstel(v, today);
       aangemaakt += r.aangemaakt;
       heropend += r.heropend;
     } catch (err) {
@@ -217,12 +241,17 @@ export async function runDailyRules(opts: { today?: string } = {}) {
   }
 
   // Close stale acties: inzet ended, or a verlenging-actie whose einddatum changed.
-  const open = await db.query.acties.findMany({
-    where: and(inArray(acties.status, ["open", "conceptmail_klaar"])),
-    with: { inzet: true },
-  });
+  // Ook verstuurde vragen (wacht op reactie) over de inzet zelf: na een beëindiging of nieuwe einddatum is er geen antwoord meer nodig (B-044).
+  const open = (
+    await db.query.acties.findMany({
+      where: and(inArray(acties.status, ["open", "conceptmail_klaar", "verstuurd"])),
+      with: { inzet: true },
+    })
+  ).filter((a) => a.status !== "verstuurd" || OPRUIMBAAR_NA_VERSTUREN.includes(a.soort));
   for (const a of open) {
     if (!a.inzet) continue;
+    // De mail-actie van een einde-besluit blijft staan tot de mail verstuurd is (B-040).
+    if (isBesluitMailActie(a) && a.status !== "verstuurd") continue;
     // Indexatie-acties horen bij het contract, niet bij hun ankerinzet: die sluiten via verwerkIndexatie en de jaargrens.
     if (a.soort === "indexatie_aanvragen" || a.soort === "indexatie_verwerken") continue;
     if (a.inzet.status === "beeindigd") {
@@ -231,7 +260,7 @@ export async function runDailyRules(opts: { today?: string } = {}) {
       continue;
     }
     // Verlenging- en einde-acties horen bij één einddatum: is die veranderd, dan is de actie achterhaald.
-    if ((a.soort === "verlenging_uitvragen" || a.soort === "einde_beoordelen") && a.dedupeKey && a.inzet.einddatumType === "vast" && a.inzet.einddatum && !a.dedupeKey.endsWith(`:${a.inzet.einddatum}`)) {
+    if ((a.soort === "verlenging_uitvragen" || a.soort === "einde_beoordelen") && a.dedupeKey && !isBesluitMailActie(a) && a.inzet.einddatumType === "vast" && a.inzet.einddatum && !a.dedupeKey.endsWith(`:${a.inzet.einddatum}`)) {
       await db.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, a.id));
       gesloten++;
       continue;

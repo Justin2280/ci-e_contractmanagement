@@ -24,6 +24,27 @@ function inzet(over: Partial<RegelInzet> = {}): RegelInzet {
 
 const base = { settings: DEFAULT_SETTINGS };
 
+describe("opzegtermijn langer dan de voorlooptijd (B-045)", () => {
+  const lang = (today: string, einddatum = "2026-12-31") =>
+    evalueerRegels({ ...base, today, inzetten: [inzet({ einddatum, contract: { ...inzet().contract!, opzegtermijnDagen: 90 } })] }).find((a) => a.soort === "verlenging_uitvragen");
+
+  it("verschijnt opzegtermijn + 14 dagen voor het einde, met een uiterste datum die nog niet voorbij is", () => {
+    // Instelling 60 dagen, opzegtermijn 90: drempel = max(60, 90 + 14) = 104 dagen.
+    expect(lang("2026-09-17")).toBeUndefined();
+    const v = lang("2026-09-18")!;
+    expect(v).toBeTruthy();
+    expect(v.omschrijving).toContain("uiterlijk 2026-10-02");
+    expect(v.vervaldatum).toBe("2026-10-02");
+  });
+
+  it("noemt geen uiterste datum in het verleden als de inzet pas na de opzegdatum in beeld komt", () => {
+    const v = lang("2026-11-20")!;
+    expect(v.vervaldatum).toBe("2026-11-20");
+    expect(v.omschrijving).not.toContain("uiterlijk 2026-10-02");
+    expect(v.omschrijving).toContain("al verstreken");
+  });
+});
+
 describe("regels-engine", () => {
   it("vraagt verlenging uit binnen de termijn, met opzegtermijn verrekend", () => {
     const out = evalueerRegels({ ...base, today: "2026-08-15", inzetten: [inzet()] });

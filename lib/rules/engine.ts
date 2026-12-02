@@ -156,14 +156,21 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
   for (const i of lopend) perItem(`verlenging ${i.id}`, () => {
     if (i.einddatumType !== "vast" || !i.einddatum || nogNietGestart(i)) return;
     const dagenTotEinde = daysBetween(today, i.einddatum);
-    if (dagenTotEinde > settings.verlengingDagenVooraf || dagenTotEinde < 0) return;
     const opzeg = i.contract?.opzegtermijnDagen ?? 0;
+    // Een lange opzegtermijn haalt de vraag naar voren: altijd minstens twee weken vóór de opzegdatum.
+    const voorloop = Math.max(settings.verlengingDagenVooraf, opzeg + 14);
+    if (dagenTotEinde > voorloop || dagenTotEinde < 0) return;
     const uiterlijk = toIsoDate(addDays(parseISO(i.einddatum), -Math.max(opzeg, 14)));
     const wie = `${i.medewerkerNaam} bij ${i.klantNaam ?? "?"}${i.projectNaam ? ` (${i.projectNaam})` : ""}`;
+    const opzegZin = !opzeg
+      ? ""
+      : uiterlijk >= today
+        ? ` Opzegtermijn ${opzeg} dagen: uiterlijk ${uiterlijk} duidelijkheid.`
+        : ` Opzegtermijn ${opzeg} dagen: de opzegdatum is al verstreken; zo snel mogelijk duidelijkheid.`;
     out.push({
       soort: "verlenging_uitvragen",
       titel: `Verlenging uitvragen: ${wie}`,
-      omschrijving: `Inzet eindigt op ${i.einddatum} (over ${dagenTotEinde} dagen).${opzeg ? ` Opzegtermijn ${opzeg} dagen: uiterlijk ${uiterlijk} duidelijkheid.` : ""}`,
+      omschrijving: `Inzet eindigt op ${i.einddatum} (over ${dagenTotEinde} dagen).${opzegZin}`,
       vervaldatum: laterOf(today, uiterlijk),
       dedupeKey: `verlenging_uitvragen:${i.id}:${i.einddatum}`,
       inzetId: i.id,
