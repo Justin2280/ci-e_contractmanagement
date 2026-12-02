@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
 import { InzetStatusBadge } from "@/components/app/status-badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ContractStatus } from "@/components/app/contract-status";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { buttonVariants } from "@/components/ui/button";
 import { getContract, listContracten, listKlanten } from "@/lib/queries/master";
@@ -89,6 +90,9 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle>Contractgegevens</CardTitle>
+            <CardDescription>
+              Status: <ContractStatus contract={c} metEinddatum />
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {ongeldigeMomenten.map((m) => (

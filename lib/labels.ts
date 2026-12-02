@@ -74,12 +74,7 @@ export const KLANT_SOORT_LABELS: Record<string, string> = {
   overig: "Overig",
 };
 
-export const CONTRACT_STATUS_LABELS: Record<string, string> = {
-  concept: "Concept",
-  actief: "Actief",
-  verlopen: "Verlopen",
-  beeindigd: "Beëindigd",
-};
+// De contractstatus wordt uitgerekend en getoond via `lib/contracts/status.ts` (Loopt, Verlopen op …, Concept, Beëindigd).
 
 export const TARIEF_REDEN_LABELS: Record<string, string> = {
   initieel: "Begintarief",
