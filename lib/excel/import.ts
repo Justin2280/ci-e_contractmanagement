@@ -17,6 +17,7 @@ import { normalizeCompanyName, normalizeContractNumber, normalizeText, personMat
 import { vindOfMaakMedewerker } from "@/lib/review/medewerker";
 import { periodesVoorJaar } from "@/lib/periods";
 import { heeftEindbesluit } from "@/lib/inzetten/fase";
+import { legTariefVast } from "@/lib/inzetten/tarieven";
 import { findChildrenByPrefix, findParentByPrefix } from "@/lib/contracts/numbers";
 import type { ExcelInzetRow, ParsedFactureerOverzicht } from "./parse-factureeroverzicht";
 
@@ -37,6 +38,8 @@ export interface ImportResult {
   periodes: number;
   facturatieRegels: number;
   waarschuwingen: string[];
+  /** Bestaande inzetten waarvan het tarief in het bestand afwijkt; die tarieven zijn niet overgenomen (B1). */
+  tariefAfwijkend: number;
 }
 
 // Drizzle's transaction type is a subset of Db; this keeps helper signatures simple.
@@ -159,6 +162,7 @@ export async function importFactureerOverzicht(db: Db, parsed: ParsedFactureerOv
     periodes: 0,
     facturatieRegels: 0,
     waarschuwingen: [...parsed.waarschuwingen],
+    tariefAfwijkend: 0,
   };
 
   await db.transaction(async (tx) => {
@@ -197,8 +201,6 @@ export async function importFactureerOverzicht(db: Db, parsed: ParsedFactureerOv
         contractnummerTekst: row.contractnummer,
         klantId: klant?.id ?? null,
         projectId: project?.id ?? null,
-        tarief: row.tarief !== null ? row.tarief.toFixed(2) : null,
-        tariefGeldigVanaf: row.tarief !== null ? (row.startdatum ?? today) : null,
         startdatum: row.startdatum,
         einddatum: row.einddatum,
         einddatumType: row.einddatumType,
@@ -213,29 +215,33 @@ export async function importFactureerOverzicht(db: Db, parsed: ParsedFactureerOv
       let inzetId: string;
       if (existing) {
         // Opnieuw importeren: een inzet die sinds de import met de hand of via een goedgekeurde mail is gewijzigd
-        // (tariefhistorie van buiten de import, of later bijgewerkt) houdt zijn tarief, status, einddatum en notities (B-071).
+        // (tariefhistorie van buiten de import, of later bijgewerkt) houdt zijn status, einddatum en notities (B-071).
         const historie = await tx.query.tarieven.findMany({ where: eq(tarieven.inzetId, existing.id), columns: { bron: true } });
         const gewijzigd =
           historie.some((t) => t.bron !== "Excel-import") || existing.updatedAt.getTime() - existing.createdAt.getTime() > 60_000;
         const set: Partial<typeof values> = { ...values };
         if (gewijzigd) {
-          for (const k of ["tarief", "tariefGeldigVanaf", "status", "einddatum", "einddatumType", "notities"] as const) delete set[k];
+          for (const k of ["status", "einddatum", "einddatumType", "notities"] as const) delete set[k];
           result.waarschuwingen.push(`Rij ${row.rij}: ${medewerker.naam} is sinds de import gewijzigd; tarief, status, einddatum en notities niet overschreven`);
         }
         await tx.update(inzetten).set(set).where(eq(inzetten.id, existing.id));
         inzetId = existing.id;
+        // Tarief via de historie (B1): een bestaand tarief blijft altijd staan; alleen een inzet zonder tarief krijgt
+        // het tarief uit het bestand (als beginregel). Een afwijkend tarief in het bestand wordt geteld, niet overgenomen.
+        if (row.tarief !== null) {
+          if (existing.tarief === null) {
+            await legTariefVast(tx, { inzetId, bedrag: row.tarief, geldigVanaf: row.startdatum ?? today, reden: "initieel", bron: "Excel-import", today, verlagingAkkoord: true });
+          } else if (Number(existing.tarief).toFixed(2) !== row.tarief.toFixed(2)) {
+            result.tariefAfwijkend++;
+          }
+        }
       } else {
         const [created] = await tx.insert(inzetten).values(values).returning();
         inzetId = created.id;
         result.inzetten++;
+        // Nieuwe inzet: het tarief uit het bestand wordt de beginregel; het tarief op de inzet volgt daaruit (B1).
         if (row.tarief !== null) {
-          await tx.insert(tarieven).values({
-            inzetId,
-            bedrag: row.tarief.toFixed(2),
-            geldigVanaf: row.startdatum ?? today,
-            reden: "initieel",
-            bron: "Excel-import",
-          });
+          await legTariefVast(tx, { inzetId, bedrag: row.tarief, geldigVanaf: row.startdatum ?? today, reden: "initieel", bron: "Excel-import", today, verlagingAkkoord: true });
         }
       }
       inzetIdByRij.set(row.rij, inzetId);
@@ -350,6 +356,13 @@ export async function importFactureerOverzicht(db: Db, parsed: ParsedFactureerOv
     result.contracten = (await tx.query.contracten.findMany()).length - contractCount;
     result.projecten = (await tx.query.projecten.findMany()).length - projectCount;
   });
+  if (result.tariefAfwijkend) {
+    result.waarschuwingen.push(
+      result.tariefAfwijkend === 1
+        ? "1 tarief in het bestand wijkt af en is niet overgenomen (een bestaand tarief wijzig je met ‘Tarief wijzigen’ op de inzet)"
+        : `${result.tariefAfwijkend} tarieven in het bestand wijken af en zijn niet overgenomen (een bestaand tarief wijzig je met ‘Tarief wijzigen’ op de inzet)`,
+    );
+  }
 
   log(`Import klaar: ${JSON.stringify({ ...result, waarschuwingen: result.waarschuwingen.length })}`);
   return result;

@@ -29,7 +29,8 @@ export interface InzetafspraakPersoonVoorstel {
   medewerkerKeuzeNodig: boolean;
   /** Lopende inzet van deze medewerker bij dezelfde klant; dan gaat het om een wijziging, niet om een nieuwe inzet. */
   bestaandeInzetId: string | null;
-  bestaandeInzetten: Array<{ id: string; label: string }>;
+  /** `huidigTarief`: het tarief op die inzet nu, om een verlaging te laten bevestigen. */
+  bestaandeInzetten: Array<{ id: string; label: string; huidigTarief: number | null }>;
   waarschuwing: string | null;
 }
 
@@ -116,6 +117,7 @@ export async function buildInzetafspraakProposal(email: EmailIn, ctx: Context, d
     const mine = match.voorgesteldId ? rows.filter((i) => i.medewerkerId === match.voorgesteldId) : [];
     const keuzes = mine.map((i) => ({
       id: i.id,
+      huidigTarief: i.tarief !== null ? Number(i.tarief) : null,
       label: `${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? i.contractnummerTekst ?? "geen contract"} · ${eindeKort(i.einddatumType, i.einddatum)}`,
     }));
     // Alleen voorselecteren bij dezelfde klant én als het dezelfde opdracht kan zijn: een lopende inzet die

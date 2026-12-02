@@ -363,6 +363,8 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
         if (wachtend.length === 1) bestaandeInzetId = wachtend[0].id;
       }
       const tariefStr = persoon.tarief !== null ? persoon.tarief.toFixed(2) : null;
+      // Het tarief staat niet in `values`: het loopt alleen via de historie (B1).
+      const tariefPer = persoon.tariefGeldigVanaf ?? persoon.startdatum ?? today;
       const values = {
         medewerkerId,
         contractId,
@@ -370,8 +372,6 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
         klantId,
         projectId,
         functie: persoon.functie,
-        tarief: tariefStr,
-        tariefGeldigVanaf: tariefStr ? (persoon.tariefGeldigVanaf ?? persoon.startdatum ?? today) : null,
         startdatum: persoon.startdatum,
         einddatum: uitDienst ? uitDienstOp : persoon.einddatumType === "vast" ? persoon.einddatum : null,
         einddatumType: uitDienst ? ("vast" as const) : persoon.einddatumType,
@@ -390,8 +390,6 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
         // Het eerste contract bij een inzet die erop wachtte: het tarief is het begintarief (A2: was status contract_wachten).
         const wasVoorlopig = Boolean(current && !current.contractId);
         // Het tarief loopt via de historie (B-069): een toekomstig tarief is gepland, een oud tarief alleen historie.
-        delete patch.tarief;
-        delete patch.tariefGeldigVanaf;
         // Een lager tarief dan het huidige alleen met het vinkje van de beoordelaar; de server weigert het anders (B-113).
         if (tariefStr && current?.tarief && Number(tariefStr) < Number(current.tarief) && !persoon.verlagingAkkoord) {
           throw new Error(verlagingTekst(persoon.naam, current.tarief, tariefStr));
@@ -411,7 +409,7 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
           const r = await legTariefVast(tx, {
             inzetId: bestaandeInzetId,
             bedrag: persoon.tarief!,
-            geldigVanaf: values.tariefGeldigVanaf ?? today,
+            geldigVanaf: tariefPer,
             reden: wasVoorlopig ? "initieel" : p.contract.soort === "tarievenbrief" || p.contract.soort === "verlenging" ? "indexatie" : "verlenging",
             bron: `E-mail ${p.emailId}`,
             functie: persoon.functie,
@@ -425,10 +423,10 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
       } else {
         const [i] = await tx.insert(inzetten).values(values).returning();
         const uitHistorie = await schrijfTariefHistorie(i.id, persoon.tariefHistorie ?? [], persoon.functie);
-        // Nieuwe inzet: tarief en historie worden hier samen geschreven; de kopie volgt uit de historie.
+        // Nieuwe inzet: eerst de historie, daarna volgt het tarief op de inzet daaruit.
         if (uitHistorie) await herberekenHuidigTarief(tx, i.id, today, { soort: "klopt" });
         if (!uitHistorie && tariefStr) {
-          await tx.insert(tarieven).values({ inzetId: i.id, bedrag: tariefStr, geldigVanaf: values.tariefGeldigVanaf ?? today, reden: "initieel", bron: `E-mail ${p.emailId}` });
+          await legTariefVast(tx, { inzetId: i.id, bedrag: persoon.tarief!, geldigVanaf: tariefPer, reden: "initieel", bron: `E-mail ${p.emailId}`, functie: persoon.functie, today, verlagingAkkoord: true });
         }
         inzetIds.push(i.id);
       }
@@ -493,7 +491,7 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-function tariefMelding(naam: string, bedrag: string, r: TariefVastgelegd): string[] {
+export function tariefMelding(naam: string, bedrag: string, r: TariefVastgelegd): string[] {
   const m: string[] = [];
   if (r.begrensdOpStart) m.push(`${naam}: ingangsdatum van € ${bedrag} begrensd op de startdatum ${r.geldigVanaf}`);
   if (r.resultaat === "gepland") m.push(`${naam}: € ${bedrag} gaat in op ${r.geldigVanaf} (gepland)`);

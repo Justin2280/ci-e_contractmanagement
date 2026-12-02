@@ -154,7 +154,7 @@ export async function applyInzetafspraakAction(payload: ApplyInzetafspraakPayloa
     revalidatePath("/");
     return {
       ok: true,
-      message: `Goedgekeurd: ${aantal(r.inzetIds.length, "inzet", "inzetten")} opgeslagen met status "contract afwachten"${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen` : ""}; ${aantal(r.actieIds.length, "actie", "acties")} om het contract op te vragen`,
+      message: `Goedgekeurd: ${aantal(r.inzetIds.length, "inzet", "inzetten")} opgeslagen met status "contract afwachten"${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen` : ""}; ${aantal(r.actieIds.length, "actie", "acties")} om het contract op te vragen${r.tariefMeldingen.length ? `. ${isoDatumsNaarNl(r.tariefMeldingen.join("; "))}` : ""}`,
     };
   } catch (err) {
     return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
