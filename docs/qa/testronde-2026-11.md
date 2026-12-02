@@ -27,10 +27,17 @@ Voortgangsindex. **Hervatten:** lees dit bestand en ga verder bij het eerste ond
 | 4D | Fixes beoordelen, intake, tarieven, facturatieregels (B-065 t/m B-085, B-112 t/m B-115, B-119, B-100, B-102 logica); branch `qa-fix/beoordelen` (5 commits) | Opus | klaar: overgenomen op de PR-branch (2 dec); 347 tests groen, rooktest 18/18 |
 | 4E-1 | Schermen Dashboard, Acties, menu: B-111, B-098, B-087, B-116 (toewijzen), klanttevredenheid in een apart venster, één kaart per inzet (M3), dubbele actiesoorten (D8/W5), tegels klikken door, menuvolgorde; branch `qa-fix/schermen-acties` (4 commits) | Opus | klaar: overgenomen op de PR-branch (2 dec); 362 tests groen; Acties van 18 kaarten/56 knoppen naar 9/35 |
 | 4E-2 | Schermen Facturatie (F1, F3, F4), Inzet (M1, R11, B-099, B-105, B-106), meldingen en notatie (B-104, B-097, B-110, B-089), Klanten/Contracten/Instellingen/Klanttevredenheid (D9, M7, M2, M5, D7, M6, B-091, B-093, B-107); branch `qa-fix/schermen-overig` (4 commits) | Opus | klaar: overgenomen op de PR-branch (2 dec); 398 tests groen, build en rooktest 18/18 |
-| 4E-3 | Nabeurt: toelichtingen van acties in gewone notatie, geen tweede "Contract opvragen" (D8), bevestiging uit dienst (B-102), Inbox (W7/R10, B-119, W3); branch `qa-fix/nabeurt` vanaf 71647c7. Daarna door de orchestrator: B-100 handmatig opslaan, B-081 contract bijwerken | Opus + orchestrator | bezig: 3 commits klaar (toelichtingen 009e27f, één "Contract opvragen" 15ec8cb, uit dienst 8b143a8); Inbox-onderdeel nog niet gecommit; onderbroken door het gebruikslimiet en om 11:45 UTC hervat. B-100, B-081 en B-101 zijn door de orchestrator al gedaan |
+| 4E-3 | Nabeurt: toelichtingen van acties in gewone notatie, geen tweede "Contract opvragen" (D8), bevestiging uit dienst (B-102), Inbox (W7/R10, B-119, W3); branch `qa-fix/nabeurt` (5 commits). Door de orchestrator: B-100 handmatig opslaan, B-081 contract bijwerken, B-101, correctie-actie in gewone notatie | Opus + orchestrator | klaar: overgenomen op de PR-branch (2 dec); 411 tests groen, build en rooktest 18/18 |
 | 4F | Keuzelijst voor Justin uit 3D | orchestrator | klaar (besluiten van 2 december staan onderaan) |
 | 4G | Vervolgproject uitschrijven (`docs/qa/vervolg-vereenvoudiging.md`): B3, B4, B5/B6, M8 | orchestrator | klaar |
 | 5 | Hertest, rooktest, eindcontrole in de draaiende app, slotrapport | Sonnet + orchestrator | open |
+
+## Stand na het overnemen van 4E-3 (2 december 2026) — golf 4 is hiermee klaar
+
+- typecheck en lint schoon; 72 testbestanden, 411 tests geslaagd; build geslaagd; rooktest 18 van 18.
+- Nieuw in het logboek: `email.genegeerd` en `email.teruggehaald`. Geen migratie.
+- Blijft liggen (bewust, staat in het slotrapport): beoordeelformulier van een overeenkomst nog ~35 velden (M4/3C-F19); de indexatietabel in de Inbox is op 390 px een tabel die binnen zijn kader scrolt; een planningsmail kan iemand aan zijn inzet bij een andere klant koppelen (`lib/review/planning-proposal`, de beoordelaar ziet en kiest dat zelf); geen bevestiging bij "Negeren" ("Terughalen" staat in beeld).
+- Volgende stap: golf 5 (hertest door Sonnet-agents per gebied, daarna de eindcontrole door de orchestrator).
 
 ## Stand na het overnemen van 4E-2 (2 december 2026)
 
@@ -197,14 +204,14 @@ Ernst: blokkerend / hoog / middel / laag / smaak.
 | B-092 | middel | Klanttevredenheid | "Overslaan" werkt direct, zonder bevestiging en zonder terugweg. | 3A-10 | gefixt (hertest in golf 5) | qa-fix/tevredenheid fec20c3 |
 | B-093 | middel | Klanten | Contact bewerken is onvindbaar (achter een klik op de naam), geeft geen terugkoppeling na Opslaan; twee contacten kunnen tegelijk het vinkje jaarlijks hebben. | 3A-11 | gefixt (hertest in golf 5) | febf0d9 |
 | B-094 | middel | Klanttevredenheid | Excel-import zegt niets over niet-herkende reacties: "Onbekende Medewerker"/"Onbekende Bouw BV" komen als gewone regels in de cijfers per medewerker en klant. | 3A-12 | gefixt (hertest in golf 5) | qa-fix/tevredenheid 0aae330 |
-| B-095 | middel | Inbox | Verwerkte tevredenheidsmails staan kaal in de Inbox (classificatie leeg, ontvangen "—"); "Opnieuw verwerken" erop geeft een fout; wat de app automatisch deed is maar half te volgen (logboek noemt nieuw contact/wissel van projectleider niet; afgeronde actie houdt oude tekst). | 3A-13, 3A-14 | in 4E-3 (Inbox) |  |
+| B-095 | middel | Inbox | Verwerkte tevredenheidsmails staan kaal in de Inbox (classificatie leeg, ontvangen "—"); "Opnieuw verwerken" erop geeft een fout; wat de app automatisch deed is maar half te volgen (logboek noemt nieuw contact/wissel van projectleider niet; afgeronde actie houdt oude tekst). | 3A-13, 3A-14 | deels gefixt: een verwerkte tevredenheidsmail toont nu "Verwerkt op … " met toelichting (f7f75ee); soort en ontvangstdatum blijven leeg | f7f75ee |
 | B-096 | smaak | Klanttevredenheid | Vier wegen naar de te versturen formulieren (menu Klanttevredenheid, Dashboard, Acties, actiekaart); projectleider kiezen is een omweg via het inzetformulier met 20+ velden; drie overlappende velden op de inzet (contactpersoon, projectleider, leidinggevende). → meenemen in 3D. | 3A-6, 3A-15, 3A-16 | deels: eigen blok op Dashboard en Acties (04ba816); de overige routes blijven (Justin koos "alleen via Acties" niet) | 04ba816 |
-| B-097 | laag | Hele app | Ruwe waarden in beeld ("einde_opdracht", "jaarlijks_cbs"), getalnotatie wisselend ("€ 92.5" naast "€ 104,00"; gemiddelden met punt), "Choose File No file chosen", NPS bij één reactie (100/−100) zonder uitleg. | 3A-17 t/m 3A-20, 3B-32, 3B-37, 3B-38, 3B-39 (ook ISO-datums op meerdere plekken, "1 inzet(ten)") | gefixt (hertest in golf 5); toelichtingen van acties volgen in 4E-3 | 80b4c41 |
+| B-097 | laag | Hele app | Ruwe waarden in beeld ("einde_opdracht", "jaarlijks_cbs"), getalnotatie wisselend ("€ 92.5" naast "€ 104,00"; gemiddelden met punt), "Choose File No file chosen", NPS bij één reactie (100/−100) zonder uitleg. | 3A-17 t/m 3A-20, 3B-32, 3B-37, 3B-38, 3B-39 (ook ISO-datums op meerdere plekken, "1 inzet(ten)") | gefixt (hertest in golf 5): schermen (80b4c41), toelichtingen van acties (15a284b), correctie-actie (ba26905); bestaande acties houden hun oude tekst tot ze worden herschreven | 80b4c41, 15a284b, ba26905 |
 | B-098 | hoog | Dashboard | Getallen kloppen onderling niet: "Mails te beoordelen" tegel 5 / menu 6 / lijst 6; "Open acties" tegel 12 / menu 14; "Loopt af binnen 90 dagen" tegel 1 met subtekst 2. | 3B-2, 3C-F12, in de browser (oorzaak: de tegel telt de lijst die op 12 is afgekapt) | gefixt (hertest in golf 5) | be90c75 |
 | B-099 | middel | Inzetten | Zoeken vindt het contractnummer niet terwijl het zoekveld "contract…" belooft; ook contactpersoon en "nieuw zuid" (zonder streepje) geven 0. | 3B-6 | gefixt (hertest in golf 5) | 5fdcfe6 |
 | B-100 | middel | Inzetten | Tariefhistorie: tarief 0 geaccepteerd, het oorspronkelijke tarief komt nooit in de historie, twee regels met dezelfde ingangsdatum mogelijk. | 3B-5 | gefixt (hertest in golf 5): beginregel "initieel" ook bij handmatig opslaan; tarief 0 geweigerd. Handmatig tarief zet het huidige tarief nog direct (via de historie = vervolgproject) | 612fec7, f574218 |
 | B-101 | middel | Inzetten | Klant wisselen op een inzet: keuzelijsten tonen tot het opslaan mensen van de oude klant, het contract van de oude klant blijft gekoppeld, de actietitel noemt de oude klant. Hangt samen met B-011, B-080. | 3B-7 | gefixt (hertest in golf 5): contactlijsten leeg bij een andere klant, waarschuwing als het contract bij de vorige klant hoort; de actietitel volgt bij de eerstvolgende run | f0bcf08 |
-| B-102 | middel | Medewerkers | Uit dienst melden beëindigt de inzetten zonder bevestiging of lijst van wat geraakt wordt; "Weer in dienst" herstelt ze niet en zegt dat niet. Hangt samen met B-083. | 3B-8, 3B-20 | deels gefixt: logica uit dienst/weer in dienst; bevestiging in het scherm volgt in 4E-3 | 623d246 |
+| B-102 | middel | Medewerkers | Uit dienst melden beëindigt de inzetten zonder bevestiging of lijst van wat geraakt wordt; "Weer in dienst" herstelt ze niet en zegt dat niet. Hangt samen met B-083. | 3B-8, 3B-20 | gefixt (hertest in golf 5): logica (623d246) en bevestigingsvenster dat zegt wat er gebeurt (95c365d) | 623d246, 95c365d |
 | B-103 | middel | Acties | Na beëindigen of verlengen op de inzetpagina blijven "Einde beoordelen" en "Tariefverhoging voorstellen" openstaan; na verlengen verschijnt een nieuwe "Einde beoordelen". Hangt samen met B-040, B-044. | 3B-13 | gefixt (hertest in golf 5) | qa-fix/regels 2d64111 |
 | B-104 | middel | Hele app | Foutmeldingen zijn technisch of Engels (veldnaam + regex/zod-tekst) en het formulier gooit de invoer weg bij een fout. | 3B-11, 3B-26 | gefixt (hertest in golf 5) | 80b4c41 |
 | B-105 | middel | Inzetten | Geen manier om handmatig een inzet, medewerker of contract aan te maken, en nergens uitleg hoe het dan moet; lege lijst toont ontwikkelaarstekst ("pnpm import:excel"). | 3B-16, 3B-18, 3B-43 | gefixt (hertest in golf 5): knop "Nieuwe inzet"; contract en medewerker los aanmaken bewust niet | 5fdcfe6 |
@@ -221,7 +228,7 @@ Ernst: blokkerend / hoog / middel / laag / smaak.
 | B-116 | middel | Acties | Het indexatieformulier op een actie is twee keer te verwerken (zie B-042); toewijzen vergt twee handelingen en geeft geen terugkoppeling; kaart "Bewaking: indexatie en CBS" is onbegrijpelijk voor een niet-technische gebruiker. | 3C-F8, F13, F20 | gefixt (hertest in golf 5): dubbel verwerken (4C), toewijzen als keuzelijst die direct opslaat, terugkoppeling met "Ongedaan maken" | qa-fix/regels, be90c75 |
 | B-117 | middel | Facturatie | Geen bevestiging dat een vinkje is opgeslagen, geen "alles afvinken"; "Periode afronden" doet zichtbaar niets. | 3C-F10, F11 | gefixt (hertest in golf 5) | 4d6fb30 |
 | B-118 | middel | Instellingen | Accepteert onzin zonder foutmelding; knoppen die een koppeling nodig hebben zijn uitgeschakeld zonder uitleg; technische en Engelse termen. | 3C-F14, F15, F16 | deels gefixt: validatie met meldingen (4B/4C), uitleg onder uitgeschakelde knoppen (80b4c41); hertest in golf 5 | 80b4c41 |
-| B-119 | laag | Inbox | Planningsmail: kolommen smal en afgekapt; afzendernamen wisselend ("Weert, Justin de" naast "Nancy Hage"); "Afzender als contactpersoon toevoegen" maakt een dubbel contact. | 3C-F21, F26, F27 | deels gefixt: dubbel contact; smalle kolommen en afzendernamen volgen in 4E-3 | 76c78d7 |
+| B-119 | laag | Inbox | Planningsmail: kolommen smal en afgekapt; afzendernamen wisselend ("Weert, Justin de" naast "Nancy Hage"); "Afzender als contactpersoon toevoegen" maakt een dubbel contact. | 3C-F21, F26, F27 | gefixt (hertest in golf 5): dubbel contact (76c78d7); lijst leesbaar op 1400 px en als kaartjes op 390 px, afzenders als "Voornaam Achternaam" (f7f75ee) | 76c78d7, f7f75ee |
 | B-120 | hoog | Instellingen | Opslaan van één instellingenformulier zet alle ANDERE instellingen terug op de standaard (zod 4 vult bij `partial()` de standaardwaarden in): wie "Bewakingsregels" opslaat wist o.a. de standaard-cc en de afzendernaam en zet de tevredenheidsinstellingen terug; wie het blok Klanttevredenheid opslaat zet de bewakingsregels terug. Speelt nu op productie. | 4C, door de orchestrator bevestigd met zod | gefixt (hertest in golf 5) | qa-fix/regels 9388c3a |
 
 ## Voorstellen uit 3D (eenvoud en helderheid)
@@ -236,7 +243,7 @@ Volledige uitwerking per voorstel (nu / voorstel / winst / ingreep / risico) in 
 | D7 | Forms-instellingen op één plek | gedaan (febf0d9) |
 | D9 | Contactpersoon bewerken zichtbaar maken (potlood/knop), met terugkoppeling | gedaan (febf0d9), zonder het label "via Inbox/formulier" en zonder "Tekst kopiëren" |
 | D10 | Kleine herhalingen op detailpagina's weg | gedaan (5fdcfe6) |
-| R10 | Op een verwerkte mail tonen wat eruit voortkwam, met links | open |
+| R10 | Op een verwerkte mail tonen wat eruit voortkwam, met links | gedaan (f7f75ee): blok "Verwerkt op … door …" met links naar contract, inzetten, medewerker en acties |
 | M2 | Contractformulier: ~10 velden in beeld, indexatie en voorwaarden in uitklapblokken | gedaan (febf0d9) |
 | M4a/b | Inbox-beoordelen: bovenaan alleen wat verandert (oud → nieuw), rest ingeklapt; lijst standaard op "Te beoordelen" | open |
 | M5 | Instellingen: technische koppelingen in één ingeklapt blok "Koppelingen en beheer" | gedaan (febf0d9) |
@@ -244,9 +251,9 @@ Volledige uitwerking per voorstel (nu / voorstel / winst / ingreep / risico) in 
 | M7 | "Nieuwe klant" als knop i.p.v. altijd open formulier | gedaan (febf0d9) |
 | W1 | Eén woord per begrip (zeven woorden voor "klaar", vier voor goedkeuren) | gedaan op Dashboard en Acties (0ea99d8); overige pagina's in 4E-2 |
 | W2 | "Indexatie verwerken" niet én knop én soort actie | gedaan (0ea99d8) |
-| W3 | Knoppen die zeggen wat ze doen ("Regels nu uitvoeren", "Vastleggen", "Opnieuw verwerken", …) | "Acties bijwerken" gedaan (0ea99d8); overige knoppen in 4E-2/4E-3 |
+| W3 | Knoppen die zeggen wat ze doen ("Regels nu uitvoeren", "Vastleggen", "Opnieuw verwerken", …) | gedaan: "Acties bijwerken" (0ea99d8), Inbox: "Goedkeuren: …", "Opnieuw laten lezen", "Nieuwe mails ophalen" (f7f75ee) |
 | W6 | Menu: volgorde naar gebruik, in twee groepen | gedaan (be90c75) |
-| W7 | Uitleg korter en zonder jargon | open |
+| W7 | Uitleg korter en zonder jargon | gedaan (f7f75ee) |
 | F3 | Knop "Periodes aanvullen" weg (de nachtelijke run doet het al; knop meldt altijd 0, B-082) | gedaan (4d6fb30) |
 | F4 | Factuureisen van de klant als hint per regel op de facturatiepagina | gedaan (4d6fb30) |
 
@@ -259,7 +266,7 @@ Volledige uitwerking per voorstel (nu / voorstel / winst / ingreep / risico) in 
 | D3 | Einde van een inzet vastleggen: zeven plekken → één blok | niet gekozen (2 dec): niet doen |
 | D4 | Indexatie-/tariefformulier op vier plekken → alleen actie + inbox | niet gekozen (2 dec): niet doen |
 | D6 | Tevredenheidsformulieren versturen alleen via Acties; Klanttevredenheid toont resultaten | niet gekozen (2 dec): niet doen |
-| D8 | "Contract opvragen" en "Overeenkomst opvragen" → één soort actie | gedaan in de UI (0ea99d8); de dagelijkse controle kan nog een tweede actie van dezelfde soort maken |
+| D8 | "Contract opvragen" en "Overeenkomst opvragen" → één soort actie | gedaan: één label in de UI (0ea99d8) en de dagelijkse controle maakt geen tweede actie naast een bestaande (40b2d30) |
 | B3 | Tarief: de historie is de bron; op de inzet een knop "Tarief wijzigen" | akkoord als vervolgproject (uitwerken, niet in deze PR) |
 | B4 | Inzetstatus volgt uit de datums (5 statussen waarvan 4 voor de app hetzelfde zijn) | akkoord als vervolgproject (uitwerken, niet in deze PR) |
 | B5/B6 | Contractstatus en beoordelingsstatus uitrekenen i.p.v. bijhouden | akkoord als vervolgproject (uitwerken, niet in deze PR) |
