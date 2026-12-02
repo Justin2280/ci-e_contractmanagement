@@ -10,10 +10,17 @@ export type SortRichting = "asc" | "desc";
 /** Zonder keuze: op startdatum, oudste eerst (zoals het overzicht altijd was). */
 export const STANDAARD_SORT: { kolom: SortKolom; dir: SortRichting } = { kolom: "start", dir: "asc" };
 
+/** Per medewerker (A3) is de standaard: op achternaam. */
+export const STANDAARD_SORT_PER_MEDEWERKER: { kolom: SortKolom; dir: SortRichting } = { kolom: "medewerker", dir: "asc" };
+
 /** Leest `?sort=…&dir=…` uit de URL; onbekende waarden vallen terug op de standaard. */
-export function parseSort(sp: { sort?: string | string[]; dir?: string | string[] }): { kolom: SortKolom; dir: SortRichting } {
-  const kolom = typeof sp.sort === "string" && (SORT_KOLOMMEN as readonly string[]).includes(sp.sort) ? (sp.sort as SortKolom) : STANDAARD_SORT.kolom;
-  const dir: SortRichting = sp.dir === "desc" ? "desc" : sp.dir === "asc" ? "asc" : STANDAARD_SORT.dir;
+export function parseSort(
+  sp: { sort?: string | string[]; dir?: string | string[] },
+  standaard: { kolom: SortKolom; dir: SortRichting } = STANDAARD_SORT,
+): { kolom: SortKolom; dir: SortRichting } {
+  const gekozen = typeof sp.sort === "string" && (SORT_KOLOMMEN as readonly string[]).includes(sp.sort);
+  const kolom = gekozen ? (sp.sort as SortKolom) : standaard.kolom;
+  const dir: SortRichting = sp.dir === "desc" ? "desc" : sp.dir === "asc" ? "asc" : gekozen ? "asc" : standaard.dir;
   return { kolom, dir };
 }
 
@@ -99,4 +106,27 @@ export function sorteerInzetten<T extends SorteerbareInzet>(rows: T[], kolom: So
       x.id.localeCompare(y.id)
     );
   });
+}
+
+/** Een medewerker met zijn inzetten, zoals in Inzetten per medewerker. */
+export interface SorteerbareMedewerkerRegel<T extends SorteerbareInzet> {
+  medewerker: { naam: string };
+  inzetten: T[];
+}
+
+/**
+ * Sorteert Inzetten per medewerker (A3). Op "medewerker": op achternaam (ook wie geen inzet heeft). Op een andere
+ * kolom: de inzetten van elke medewerker op die kolom en de medewerkers in de volgorde van hun eerste inzet;
+ * medewerkers zonder inzet staan dan onderaan, op achternaam.
+ */
+export function sorteerPerMedewerker<T extends SorteerbareInzet, R extends SorteerbareMedewerkerRegel<T>>(regels: R[], kolom: SortKolom, dir: SortRichting, today: string = todayIso()): R[] {
+  const opNaam = (a: R, b: R) => collator.compare(achternaamSleutel(a.medewerker.naam), achternaamSleutel(b.medewerker.naam)) || collator.compare(a.medewerker.naam, b.medewerker.naam);
+  const binnen = regels.map((r) => ({ ...r, inzetten: sorteerInzetten(r.inzetten, kolom === "medewerker" ? STANDAARD_SORT.kolom : kolom, kolom === "medewerker" ? STANDAARD_SORT.dir : dir, today) }));
+  if (kolom === "medewerker") return binnen.sort((a, b) => opNaam(a, b) * (dir === "desc" ? -1 : 1));
+  const met = binnen.filter((r) => r.inzetten.length);
+  const zonder = binnen.filter((r) => !r.inzetten.length).sort(opNaam);
+  // Volgorde van de eerste inzet: sorteer alle eerste inzetten met dezelfde regel als de lijst per inzet.
+  const eerste = sorteerInzetten(met.map((r) => r.inzetten[0]), kolom, dir, today);
+  const plek = new Map(eerste.map((i, n) => [i.id, n]));
+  return [...met.sort((a, b) => plek.get(a.inzetten[0].id)! - plek.get(b.inzetten[0].id)!), ...zonder];
 }
