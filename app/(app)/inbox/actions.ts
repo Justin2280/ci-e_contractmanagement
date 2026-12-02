@@ -135,7 +135,7 @@ export async function applyIndexatieAction(payload: ApplyIndexatiePayload): Prom
     revalidatePath("/");
     return {
       ok: true,
-      message: `Goedgekeurd: ${aantal(r.bijgewerkt.length, "tarief", "tarieven")} bijgewerkt${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen (${isoDatumsNaarNl(r.overgeslagen.join("; "))})` : ""}${r.correctieActies.length ? `; correctie-actie voor de facturatie aangemaakt` : ""}`,
+      message: `Goedgekeurd: ${aantal(r.bijgewerkt.length, "tarief", "tarieven")} bijgewerkt${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen (${isoDatumsNaarNl(r.overgeslagen.join("; "))})` : ""}${r.correctieActies.length ? `; correctie-actie voor de facturatie aangemaakt` : ""}${r.meldingen.length ? `. ${isoDatumsNaarNl(r.meldingen.join("; "))}` : ""}`,
     };
   } catch (err) {
     return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };

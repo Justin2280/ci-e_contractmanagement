@@ -150,7 +150,9 @@ export async function verwerkIndexatieAction(_prev: ActionState, formData: FormD
     const gedaan = n
       ? `Verwerkt: ${n} tarief(ven) geïndexeerd${r.correctieActieId ? "; correctie-actie voor de facturatie aangemaakt" : ""}.`
       : "Niets gewijzigd.";
-    return { ok: n > 0 || r.overgeslagen.every((o) => o.reden.startsWith("al geïndexeerd")), message: `${gedaan}${overgeslagen}` };
+    // Gepland (ingangsdatum later), begrensd op de startdatum, of niet op de inzet gezet omdat die al afweek (B1).
+    const meldingen = r.meldingen.length ? ` ${r.meldingen.join("; ")}.` : "";
+    return { ok: n > 0 || r.overgeslagen.every((o) => o.reden.startsWith("al geïndexeerd")), message: `${gedaan}${overgeslagen}${meldingen}` };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }

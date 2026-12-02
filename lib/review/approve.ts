@@ -3,7 +3,8 @@ import { verhuisContractNaarKlant } from "@/lib/contracts/verhuis";
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { claimMailVoorVerwerken } from "./mail-status";
-import { herberekenHuidigTarief, legTariefVast, zorgVoorBeginregel, type TariefVastgelegd } from "@/lib/inzetten/tarieven";
+import { controleVan, herberekenHuidigTarief, legTariefVast, zorgVoorBeginregel, type TariefVastgelegd } from "@/lib/inzetten/tarieven";
+import { fmtMoney } from "@/lib/format";
 import { db } from "@/lib/db";
 import {
   acties,
@@ -90,7 +91,17 @@ export const ApprovePayloadSchema = z.object({
   contractTarieven: z.array(z.object({ functie: z.string().nullable(), bedrag: z.number(), geldigVanaf: optDate })),
   /** Tarievenbrief: nieuwe tarieven voor lopende inzetten op het contract en zijn kinderen. */
   inzetTarieven: z
-    .array(z.object({ inzetId: z.string().uuid(), bedrag: z.number(), geldigVanaf: optDate, functie: z.string().nullable(), toepassen: z.boolean() }))
+    .array(
+      z.object({
+        inzetId: z.string().uuid(),
+        bedrag: z.number(),
+        geldigVanaf: optDate,
+        functie: z.string().nullable(),
+        toepassen: z.boolean(),
+        /** De beoordelaar heeft bevestigd dat dit tarief lager mag zijn dan het huidige (B-113; de server weigert het anders). */
+        verlagingAkkoord: z.boolean().optional(),
+      }),
+    )
     .optional(),
   personen: z.array(
     z.object({
@@ -113,6 +124,8 @@ export const ApprovePayloadSchema = z.object({
       /** Medewerker is niet meer in dienst: inzet(ten) beëindigen en medewerker inactief maken. */
       uitDienst: z.boolean().optional(),
       uitDienstOp: optDate.optional(),
+      /** De beoordelaar heeft bevestigd dat het tarief van de bestaande inzet omlaag mag (B-113; de server weigert het anders). */
+      verlagingAkkoord: z.boolean().optional(),
     }),
   ),
 });
@@ -379,14 +392,22 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
         // Het tarief loopt via de historie (B-069): een toekomstig tarief is gepland, een oud tarief alleen historie.
         delete patch.tarief;
         delete patch.tariefGeldigVanaf;
+        // Een lager tarief dan het huidige alleen met het vinkje van de beoordelaar; de server weigert het anders (B-113).
+        if (tariefStr && current?.tarief && Number(tariefStr) < Number(current.tarief) && !persoon.verlagingAkkoord) {
+          throw new Error(verlagingTekst(persoon.naam, current.tarief, tariefStr));
+        }
         if (tariefStr || (persoon.tariefHistorie ?? []).length) await zorgVoorBeginregel(tx, bestaandeInzetId);
+        // Hoe het tarief op de inzet zich vóór deze mail verhield tot de historie: een bestaande afwijking blijft staan.
+        const voor = await controleVan(tx, bestaandeInzetId, today);
         await tx
           .update(inzetten)
           .set({ ...patch, ...(values.startdatum ? { startdatumVoorlopig: false } : {}) })
           .where(eq(inzetten.id, bestaandeInzetId));
         const uitHistorie = await schrijfTariefHistorie(bestaandeInzetId, persoon.tariefHistorie ?? [], persoon.functie);
-        if (uitHistorie) await herberekenHuidigTarief(tx, bestaandeInzetId, today);
-        else if (tariefStr && current?.tarief !== tariefStr) {
+        if (uitHistorie) {
+          const k = await herberekenHuidigTarief(tx, bestaandeInzetId, today, voor);
+          if (k?.afwijking) tariefMeldingen.push(afwijkingTekst(persoon.naam));
+        } else if (tariefStr && current?.tarief !== tariefStr) {
           const r = await legTariefVast(tx, {
             inzetId: bestaandeInzetId,
             bedrag: persoon.tarief!,
@@ -395,6 +416,8 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
             bron: `E-mail ${p.emailId}`,
             functie: persoon.functie,
             today,
+            // Hierboven al gecontroleerd tegen het huidige tarief (zoals het scherm het toont).
+            verlagingAkkoord: true,
           });
           tariefMeldingen.push(...tariefMelding(persoon.naam, tariefStr, r));
         }
@@ -402,7 +425,8 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
       } else {
         const [i] = await tx.insert(inzetten).values(values).returning();
         const uitHistorie = await schrijfTariefHistorie(i.id, persoon.tariefHistorie ?? [], persoon.functie);
-        if (uitHistorie) await herberekenHuidigTarief(tx, i.id, today);
+        // Nieuwe inzet: tarief en historie worden hier samen geschreven; de kopie volgt uit de historie.
+        if (uitHistorie) await herberekenHuidigTarief(tx, i.id, today, { soort: "klopt" });
         if (!uitHistorie && tariefStr) {
           await tx.insert(tarieven).values({ inzetId: i.id, bedrag: tariefStr, geldigVanaf: values.tariefGeldigVanaf ?? today, reden: "initieel", bron: `E-mail ${p.emailId}` });
         }
@@ -422,10 +446,12 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
       const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, t.inzetId) });
       if (!inzet) continue;
       const geldigVanaf = t.geldigVanaf ?? p.contract.startdatum ?? today;
+      const med = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.id, inzet.medewerkerId), columns: { naam: true } });
+      // Lager dan het huidige tarief alleen met het vinkje van de beoordelaar; de server weigert het anders (B-113).
+      if (inzet.tarief && t.bedrag < Number(inzet.tarief) && !t.verlagingAkkoord) throw new Error(verlagingTekst(med?.naam ?? "inzet", inzet.tarief, t.bedrag.toFixed(2)));
       if (!inzet.functie && t.functie) await tx.update(inzetten).set({ functie: t.functie }).where(eq(inzetten.id, inzet.id));
       // Via de historie (B-069/B-113): toekomst = gepland, vóór een latere regel = alleen historie, vóór de start = begrensd.
-      const r = await legTariefVast(tx, { inzetId: inzet.id, bedrag: t.bedrag, geldigVanaf, reden: "indexatie", bron: `E-mail ${p.emailId}`, functie: t.functie, today });
-      const med = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.id, inzet.medewerkerId), columns: { naam: true } });
+      const r = await legTariefVast(tx, { inzetId: inzet.id, bedrag: t.bedrag, geldigVanaf, reden: "indexatie", bron: `E-mail ${p.emailId}`, functie: t.functie, today, verlagingAkkoord: true });
       tariefMeldingen.push(...tariefMelding(med?.naam ?? "inzet", t.bedrag.toFixed(2), r));
       geindexeerd.push(inzet.id);
     }
@@ -472,7 +498,16 @@ function tariefMelding(naam: string, bedrag: string, r: TariefVastgelegd): strin
   if (r.begrensdOpStart) m.push(`${naam}: ingangsdatum van € ${bedrag} begrensd op de startdatum ${r.geldigVanaf}`);
   if (r.resultaat === "gepland") m.push(`${naam}: € ${bedrag} gaat in op ${r.geldigVanaf} (gepland)`);
   if (r.resultaat === "historie") m.push(`${naam}: € ${bedrag} per ${r.geldigVanaf} alleen in de historie gezet; er geldt al een nieuwer tarief`);
+  if (r.afwijking) m.push(afwijkingTekst(naam));
   return m;
+}
+
+function afwijkingTekst(naam: string): string {
+  return `${naam}: het tarief op de inzet klopte al niet met de historie en is niet bijgewerkt; loop het na op de pagina Inzetten`;
+}
+
+function verlagingTekst(naam: string, van: string, naar: string): string {
+  return `Het tarief van ${naam} gaat omlaag van ${fmtMoney(van)} naar ${fmtMoney(naar)}. Dat gebeurt alleen als je het uitdrukkelijk bevestigt: vink de verlaging aan en keur opnieuw goed.`;
 }
 
 /** Weigert als de gekozen inzet bij een andere medewerker hoort dan de gekozen/nieuwe medewerker. */

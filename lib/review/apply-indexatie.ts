@@ -1,8 +1,7 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "@/lib/db";
-import { auditLog, contactpersonen, emailsIn, inzetten, tarieven } from "@/lib/db/schema";
-import { herberekenHuidigTarief, zorgVoorBeginregel } from "@/lib/inzetten/tarieven";
+import { auditLog, contactpersonen, emailsIn, inzetten } from "@/lib/db/schema";
 import { verwerkIndexatie } from "@/lib/indexatie/verwerk";
 import { afzenderUitThread } from "@/lib/acties/correspondentie";
 import { todayIso } from "@/lib/format";
@@ -36,6 +35,8 @@ export interface ApplyIndexatieResult {
   bijgewerkt: string[];
   overgeslagen: string[];
   correctieActies: string[];
+  /** Gepland, begrensd op de startdatum, of niet op de inzet gezet omdat die al afweek van de historie. */
+  meldingen: string[];
 }
 
 /**
@@ -58,6 +59,7 @@ async function pasIndexatieToe(p: ApplyIndexatiePayload, userId: string | null, 
   const bijgewerkt: string[] = [];
   const overgeslagen: string[] = [];
   const correctieActies: string[] = [];
+  const meldingen: string[] = [];
 
   const rows = p.regels.filter((r) => r.toepassen && r.inzetId && r.nieuwTarief !== null);
   // Met de reden erbij: dezelfde naam kan op de bon twee keer voorkomen (één regel toegepast, één niet).
@@ -91,17 +93,8 @@ async function pasIndexatieToe(p: ApplyIndexatiePayload, userId: string | null, 
   }
   const bron = `Indexatiebon${p.periodeTmWeek ? ` t/m ${p.periodeTmWeek.replace(/^(\d{4})-W(\d{1,2})$/, "week $2/$1")}` : ""} (e-mail "${email?.onderwerp ?? p.emailId}")`;
 
-  // Tarieven via de historie (B-069, B-100): eerst het oorspronkelijke tarief vastleggen, na het verwerken het
-  // huidige tarief uit de historie afleiden en een ingangsdatum vóór de start van de inzet begrenzen.
-  const tx = database as unknown as Parameters<typeof zorgVoorBeginregel>[0];
-  const today = opts.today ?? todayIso();
-  const alleInzetIds = [...perContract.values()].flat().map((x) => x.inzetId);
-  const bekendeRegels = new Set<string>();
-  for (const inzetId of alleInzetIds) {
-    await zorgVoorBeginregel(tx, inzetId);
-    for (const t of await database.query.tarieven.findMany({ where: eq(tarieven.inzetId, inzetId), columns: { id: true } })) bekendeRegels.add(t.id);
-  }
-
+  // Tarieven via de historie (B1): `verwerkIndexatie` legt elke regel vast met `legTariefVast` (beginregel, begrenzing op
+  // de startdatum, gepland/historie) en het tarief op de inzet volgt uit de historie, behalve als het al afweek.
   for (const [contractId, list] of perContract) {
     const r = await verwerkIndexatie(
       {
@@ -125,23 +118,15 @@ async function pasIndexatieToe(p: ApplyIndexatiePayload, userId: string | null, 
     for (const x of r.resultaat) if (x.naar !== null) bijgewerkt.push(x.inzetId);
     // Al eerder verwerkt of een verlaging: niet toegepast, en dat staat met de reden in het resultaat (B-042, 3C-F2).
     for (const o of r.overgeslagen) overgeslagen.push(`${o.naam} (${o.reden})`);
+    meldingen.push(...r.meldingen);
     if (r.correctieActieId) correctieActies.push(r.correctieActieId);
   }
-  for (const inzetId of alleInzetIds) {
-    const inzet = await database.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { startdatum: true } });
-    if (inzet?.startdatum) {
-      const nieuw = (await database.query.tarieven.findMany({ where: eq(tarieven.inzetId, inzetId) })).filter((t) => !bekendeRegels.has(t.id) && t.geldigVanaf < inzet.startdatum!);
-      for (const t of nieuw) await database.update(tarieven).set({ geldigVanaf: inzet.startdatum }).where(eq(tarieven.id, t.id));
-    }
-    await herberekenHuidigTarief(tx, inzetId, today);
-  }
-
   await database.insert(auditLog).values({
     userId,
     actie: "indexatie.toegepast",
     entiteit: "email",
     entiteitId: p.emailId,
-    details: { klantId: p.klantId, percentage: p.percentage, ingangsdatum: p.ingangsdatum, bijgewerkt, overgeslagen, correctieActies },
+    details: { klantId: p.klantId, percentage: p.percentage, ingangsdatum: p.ingangsdatum, bijgewerkt, overgeslagen, meldingen, correctieActies },
   });
-  return { bijgewerkt, overgeslagen, correctieActies };
+  return { bijgewerkt, overgeslagen, correctieActies, meldingen };
 }

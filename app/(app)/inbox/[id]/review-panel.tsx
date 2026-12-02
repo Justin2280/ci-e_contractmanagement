@@ -193,8 +193,16 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       project,
       contactpersonen: contacten.filter((c) => c.include).map((c) => ({ naam: c.naam, email: c.email, telefoon: c.telefoon, rol: c.rol })),
       contractTarieven: tarieven.filter((t) => Number.isFinite(t.bedrag) && t.bedrag > 0),
-      inzetTarieven: inzetTarieven.map(({ inzetId, bedrag, geldigVanaf, functie, toepassen }) => ({ inzetId, bedrag, geldigVanaf, functie, toepassen })),
-      personen: personen.map((p, i) => ({ ...p, medewerkerId: medewerkerKeuze[i] && medewerkerKeuze[i] !== NIEUW ? medewerkerKeuze[i] : null })),
+      // Een aangevinkte regel met een lager tarief is een bewuste keuze; de server past een verlaging alleen toe met dit akkoord (B-113).
+      inzetTarieven: inzetTarieven.map(({ inzetId, bedrag, geldigVanaf, functie, toepassen, huidigTarief }) => ({
+        inzetId,
+        bedrag,
+        geldigVanaf,
+        functie,
+        toepassen,
+        verlagingAkkoord: toepassen && huidigTarief !== null && bedrag < huidigTarief,
+      })),
+      personen: personen.map((p, i) => ({ ...p, medewerkerId: medewerkerKeuze[i] && medewerkerKeuze[i] !== NIEUW ? medewerkerKeuze[i] : null, verlagingAkkoord: isVerlaging(i) && verlagingAkkoord[i] })),
     };
     startTransition(async () => {
       const r = await approveExtractionAction(payload);

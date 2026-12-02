@@ -10,7 +10,7 @@ import { ensurePeriodesEnRegels } from "@/lib/facturatie/periodes";
 import { evalueerRegels, indexatieMomentOngeldig, type ActieVoorstel, type RegelInzet } from "./engine";
 import { effectiveContract } from "@/lib/contracts/effective";
 import { isBesluitMailActie } from "@/lib/inzetten/einde";
-import { activeerGeplandeTarieven, tariefStanden } from "@/lib/inzetten/tarieven";
+import { activeerGeplandeTarieven, maakOntbrekendeBeginregels, tariefStanden } from "@/lib/inzetten/tarieven";
 import { cbsIndexcijfer, cbsPercentage, cbsTekst } from "@/lib/indexatie/cbs";
 import { indexatieKwartaalVan } from "@/lib/indexatie/kwartaal";
 import { indexatieMonitor } from "@/lib/indexatie/monitor";
@@ -221,7 +221,15 @@ export async function runDailyRules(opts: { today?: string } = {}) {
   const today = opts.today ?? todayIso();
 
   await ensurePeriodesEnRegels(today);
-  // Tarieven die volgens de historie vandaag ingaan (werkopdracht met een toekomstige wijziging).
+  // Tarief via de historie (B1): eerst een beginregel voor elke inzet met een tarief maar zonder historie (verandert
+  // geen tarief), dan de tarieven die volgens de historie vandaag ingaan. Een afwijking tussen de inzet en de historie
+  // blijft staan (lijst op de pagina Inzetten); deze stap trekt die nooit gelijk.
+  let beginregels = { aangemaakt: [] as string[], zonderDatum: [] as string[], fouten: [] as string[] };
+  try {
+    beginregels = await maakOntbrekendeBeginregels();
+  } catch (err) {
+    console.error("Regels: beginregels tarieven overgeslagen", err);
+  }
   const geactiveerd = await activeerGeplandeTarieven({ today });
   const { voorstellen, standen } = await bepaalVoorstellen(today);
 
@@ -335,5 +343,5 @@ export async function runDailyRules(opts: { today?: string } = {}) {
     tevredenheid = { fout: err instanceof Error ? err.message : String(err) };
   }
 
-  return { voorstellen: voorstellen.length, aangemaakt, heropend, gesloten, tarievenGeactiveerd: geactiveerd.bijgewerkt.length, cbsBekend, tevredenheid };
+  return { voorstellen: voorstellen.length, aangemaakt, heropend, gesloten, tarievenGeactiveerd: geactiveerd.bijgewerkt.length, tariefBeginregels: beginregels.aangemaakt.length, tariefAfwijkingen: geactiveerd.afwijkingen.length, cbsBekend, tevredenheid };
 }
