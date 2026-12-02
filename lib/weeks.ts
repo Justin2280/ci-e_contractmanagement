@@ -1,4 +1,4 @@
-import { endOfISOWeek, setISOWeek, setISOWeekYear, startOfISOWeek } from "date-fns";
+import { endOfISOWeek, getISOWeeksInYear, setISOWeek, setISOWeekYear, startOfISOWeek } from "date-fns";
 import { toIsoDate } from "@/lib/format";
 
 export interface WeekRef {
@@ -24,6 +24,8 @@ export function parseWeekLabel(raw: string | null | undefined): WeekRef | null {
 
 function valid(jaar: number, week: number): WeekRef | null {
   if (jaar < 2000 || jaar > 2100 || week < 1 || week > 53) return null;
+  // Week 53 bestaat alleen in jaren met 53 ISO-weken (B-056); midden in het jaar valt altijd in het eigen ISO-jaar.
+  if (week === 53 && getISOWeeksInYear(new Date(jaar, 5, 15)) < 53) return null;
   return { jaar, week };
 }
 

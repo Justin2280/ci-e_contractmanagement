@@ -1,8 +1,10 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { claimMailVoorVerwerken } from "./mail-status";
 import { db as defaultDb, type Db } from "@/lib/db";
-import { acties, auditLog, contactpersonen, emailsIn, inzetten } from "@/lib/db/schema";
+import { acties, auditLog, contactpersonen, inzetten } from "@/lib/db/schema";
 import { effectiveContract } from "@/lib/contracts/effective";
+import { vindContact } from "./koppelen";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -50,6 +52,8 @@ export async function applyPlanning(payload: ApplyPlanningPayload, userId: strin
   const p = ApplyPlanningSchema.parse(payload);
   const today = new Date().toISOString().slice(0, 10);
   return database.transaction(async (tx) => {
+    // Eenmalig: een al verwerkte of genegeerde mail wordt geweigerd (B-066, B-114).
+    await claimMailVoorVerwerken(tx, p.emailId);
     const bijgewerkt: string[] = [];
     const overgeslagen: string[] = [];
     const contractActies: string[] = [];
@@ -66,6 +70,11 @@ export async function applyPlanning(payload: ApplyPlanningPayload, userId: strin
       });
       if (!inzet) {
         overgeslagen.push(r.naam);
+        continue;
+      }
+      // Einddatum vóór de startdatum is geen geldige looptijd (B-081).
+      if (r.nieuweEinddatum && inzet.startdatum && r.nieuweEinddatum < inzet.startdatum) {
+        overgeslagen.push(`${r.naam} (einddatum ${r.nieuweEinddatum} ligt vóór de startdatum ${inzet.startdatum})`);
         continue;
       }
       const notitie = zonderDatum ? `Verlenging bevestigd per mail (${today})${r.eindIndicatie ? `: ${r.eindIndicatie}` : ""}; verlengingscontract/addendum volgt.` : null;
@@ -116,11 +125,12 @@ export async function applyPlanning(payload: ApplyPlanningPayload, userId: strin
 
     if (p.klantId && p.contactpersoon?.toevoegen && p.contactpersoon.naam) {
       const bestaand = await tx.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, p.klantId) });
-      const dup = bestaand.find((c) => (p.contactpersoon!.email && c.email?.toLowerCase() === p.contactpersoon!.email.toLowerCase()) || c.naam.toLowerCase() === p.contactpersoon!.naam!.toLowerCase());
+      // Geen dubbel contact: zelfde e-mail of zelfde volledige naam ("Hage, Nancy" = "Nancy Hage") (B-119).
+      const dup = vindContact(bestaand, p.contactpersoon);
       if (!dup) await tx.insert(contactpersonen).values({ klantId: p.klantId, naam: p.contactpersoon.naam, email: p.contactpersoon.email, rol: p.contactpersoon.rol });
+      else if (!dup.email && p.contactpersoon.email) await tx.update(contactpersonen).set({ email: p.contactpersoon.email }).where(eq(contactpersonen.id, dup.id));
     }
 
-    await tx.update(emailsIn).set({ verwerkstatus: "verwerkt" }).where(eq(emailsIn.id, p.emailId));
     await tx.insert(auditLog).values({ userId, actie: "planning.toegepast", entiteit: "email", entiteitId: p.emailId, details: { bijgewerkt, overgeslagen, contractActies } });
     return { bijgewerkt, overgeslagen, contractActies };
   });

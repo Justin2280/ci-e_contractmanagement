@@ -289,7 +289,12 @@ export async function sendMaandoverzicht(opts: { today?: string; force?: boolean
     .split(/[,;\s]+/)
     .map((a) => a.trim())
     .filter((a) => a.includes("@"));
-  if (!opts.force && (!settings.maandoverzichtActief || dag !== settings.maandoverzichtDag)) return { sent: false, reason: "niet aan de beurt", maand };
+  // Op de ingestelde dag, of daarna als die dag gemist is (cron viel uit of de mail mislukte): dan de eerstvolgende dag
+  // inhalen (B-049). Inhalen alleen als er al eens een overzicht is verstuurd (`maandoverzicht:laatste`), zodat een
+  // nieuwe installatie halverwege de maand niet meteen een overzicht stuurt.
+  const laatste = await getSetting<{ maand: string }>("maandoverzicht:laatste");
+  const aanDeBeurt = dag === settings.maandoverzichtDag || (dag > settings.maandoverzichtDag && laatste !== null && laatste.maand < maand);
+  if (!opts.force && (!settings.maandoverzichtActief || !aanDeBeurt)) return { sent: false, reason: "niet aan de beurt", maand };
   const state = await getSetting<MaandState>(`maandoverzicht:${maand}`);
   if (!opts.force && state) return { sent: false, reason: `deze maand al verstuurd op ${state.verstuurdOp}`, maand };
   if (aan.length === 0) return { sent: false, reason: "geen ontvangers ingesteld", maand };
@@ -298,5 +303,6 @@ export async function sendMaandoverzicht(opts: { today?: string; force?: boolean
   const { onderwerp, html, tekst } = bouwMaandoverzicht(await laadOverzichtInput(today));
   await sendMail(sharedMailbox(), { to: aan, subject: onderwerp, bodyText: tekst, bodyHtml: html });
   await setSetting(`maandoverzicht:${maand}`, { verstuurdOp: today, aan } satisfies MaandState);
+  if (!laatste || laatste.maand < maand) await setSetting("maandoverzicht:laatste", { maand });
   return { sent: true, reason: `naar ${aan.join(", ")}`, maand };
 }

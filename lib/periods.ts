@@ -19,8 +19,9 @@ export const PERIODES_PER_JAAR = 13;
 
 export function periodesVoorJaar(jaar: number): Periode[] {
   const result: Periode[] = [];
-  const jaarStart = new Date(Date.UTC(jaar, 0, 1));
-  const jaarEind = new Date(Date.UTC(jaar, 11, 31));
+  // Kalenderdatums in lokale tijd (zoals parseISO en toIsoDate), zodat de uitkomst niet van de tijdzone van de server afhangt (B-052).
+  const jaarStart = new Date(jaar, 0, 1);
+  const jaarEind = new Date(jaar, 11, 31);
   for (let n = 1; n <= PERIODES_PER_JAAR; n++) {
     const start = addDays(jaarStart, (n - 1) * PERIODE_LENGTE_DAGEN);
     let eind = addDays(start, PERIODE_LENGTE_DAGEN - 1);
@@ -38,8 +39,10 @@ export function periodesVoorJaar(jaar: number): Periode[] {
 
 export function periodeVoorDatum(date: Date | string): Periode {
   const d = typeof date === "string" ? parseISO(date) : date;
-  const jaar = d.getUTCFullYear();
-  const dayIndex = differenceInCalendarDays(d, new Date(Date.UTC(jaar, 0, 1)));
+  // Het jaar van de kalenderdatum zelf (parseISO geeft lokale middernacht); getUTCFullYear gaf op 1 januari onder
+  // Nederlandse tijd nog het vorige jaar (B-052).
+  const jaar = typeof date === "string" ? Number(date.slice(0, 4)) : d.getFullYear();
+  const dayIndex = differenceInCalendarDays(d, new Date(jaar, 0, 1));
   const nummer = Math.min(PERIODES_PER_JAAR, Math.floor(dayIndex / PERIODE_LENGTE_DAGEN) + 1);
   return periodesVoorJaar(jaar)[nummer - 1];
 }
@@ -75,4 +78,16 @@ export function correctieEindPeriode(today: Date | string, marge = 7): Periode &
   const dagenTotEinde = differenceInCalendarDays(parseISO(lopend.einddatum), typeof today === "string" ? parseISO(today) : today);
   if (dagenTotEinde <= marge) return { ...lopend, eindWeek: lopend.nummer * 4, lopend: true };
   return { ...laatstAfgeslotenPeriode(today), lopend: false };
+}
+
+/**
+ * De correctieperiode in woorden, voor het verzoek aan de klant én de correctie-actie na verwerken (één bron, B-043):
+ * `tm` = "week 44 (periode 11, afgesloten 2026-11-04)", `vanaf` = "periode 12 (week 45)", en na periode 13
+ * "periode 1 van 2027" in plaats van een niet-bestaande periode 14 (B-053).
+ */
+export function correctieTekst(today: Date | string): { periode: Periode & { eindWeek: number; lopend: boolean }; tm: string; vanaf: string } {
+  const p = correctieEindPeriode(today);
+  const tm = `week ${p.eindWeek} (periode ${p.nummer}, ${p.lopend ? "loopt t/m" : "afgesloten"} ${p.einddatum})`;
+  const vanaf = p.nummer >= PERIODES_PER_JAAR ? `periode 1 van ${p.jaar + 1}` : `periode ${p.nummer + 1} (week ${p.eindWeek + 1})`;
+  return { periode: p, tm, vanaf };
 }

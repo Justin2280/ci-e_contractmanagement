@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { bedragNl, isoDatumsNaarNl } from "@/lib/rules/tekst";
+import { fmtDateShort } from "@/lib/format";
 import { useRouter } from "next/navigation";
 import type { ReviewProposal } from "@/lib/review/proposal";
 import type { ApprovePayload } from "@/lib/review/approve";
@@ -10,7 +12,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { CONTRACT_SOORT_LABELS, EINDDATUM_TYPE_LABELS, INDEXATIE_LABELS, INDEXATIE_WIJZE_LABELS } from "@/lib/labels";
+import { BESCHERMDE_CONTRACTVELDEN, beschermBestaandContract, CONTRACTVELD_LABELS } from "@/lib/contracts/behoud-indexatie";
+import { CONTRACT_SOORT_LABELS, EINDDATUM_TYPE_LABELS, INDEXATIE_LABELS, INDEXATIE_WIJZE_LABELS, label, maandDagTekst } from "@/lib/labels";
+import { BedragInvoer, EinddatumVeld, MaandDagKeuze } from "./velden";
 
 interface Option {
   id: string;
@@ -26,8 +30,10 @@ interface Options {
 }
 
 type PersoonState = ApprovePayload["personen"][number];
+const NIEUW = "__nieuw__";
+const normalizeNummer = (n: string | null | undefined) => String(n ?? "").toUpperCase().replace(/\s+/g, "").replace(/[–—]/g, "-");
 type TariefState = ApprovePayload["contractTarieven"][number];
-type InzetTariefState = NonNullable<ApprovePayload["inzetTarieven"]>[number] & { label: string; huidigTarief: number | null; tariefIndex: number | null };
+type InzetTariefState = NonNullable<ApprovePayload["inzetTarieven"]>[number] & { label: string; huidigTarief: number | null; tariefIndex: number | null; startdatum: string | null };
 
 export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { emailId: string; proposal: ReviewProposal; options: Options; alreadyApproved: boolean }) {
   const e = proposal.extractie;
@@ -76,13 +82,16 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       bedrag: v.nieuwTarief ?? v.huidigTarief ?? 0,
       geldigVanaf: (v.tariefIndex !== null ? e.tarieven[v.tariefIndex]?.geldigVanaf : null) ?? tariefGeldigVanafDefault,
       functie: v.tariefIndex !== null ? (e.tarieven[v.tariefIndex]?.functie ?? v.functie) : v.functie,
-      toepassen: v.tariefIndex !== null,
+      // Een lager tarief wordt niet vanzelf toegepast (B-113): eerst zelf aanvinken.
+      toepassen: v.tariefIndex !== null && !(v.nieuwTarief !== null && v.huidigTarief !== null && v.nieuwTarief < v.huidigTarief),
+      startdatum: v.startdatum,
     })),
   );
   const [klant, setKlant] = useState<ApprovePayload["klant"]>({
     id: proposal.klantId,
     nieuweNaam: e.opdrachtgever?.naam ?? null,
-    aliasToevoegen: e.opdrachtgever?.naam ?? null,
+    // Alleen bij een sterke treffer vooringevuld; bij een zwakke treffer zou een fout gekozen klant een blijvende alias krijgen (B-079).
+    aliasToevoegen: proposal.klantId && proposal.klantMatch !== "contract" ? (e.opdrachtgever?.naam ?? null) : null,
     kvk: e.opdrachtgever?.kvk ?? null,
     factuurEmail: e.facturatie?.email ?? null,
   });
@@ -90,6 +99,8 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
     naam: e.project?.naam ?? null,
     code: e.project?.code ?? null,
     locatie: e.project?.locatie ?? null,
+    id: proposal.projectVoorstel?.id ?? null,
+    nieuw: false,
   });
   const [contacten, setContacten] = useState<Array<ApprovePayload["contactpersonen"][number] & { include: boolean }>>(
     e.contactpersonen.map((c) => ({ naam: c.naam, email: c.email, telefoon: c.telefoon, rol: [c.rol, c.organisatie].filter(Boolean).join(" · ") || null, include: true })),
@@ -114,8 +125,53 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
     })),
   );
 
+  // Medewerkerkeuze per persoon: id, NIEUW of "" (nog niet gekozen; alleen de achternaam kwam overeen) (B-065).
+  const [medewerkerKeuze, setMedewerkerKeuze] = useState<string[]>(proposal.personen.map((p) => p.medewerkerId ?? (p.medewerkerKeuzeNodig ? "" : NIEUW)));
+  const keuzeOpen = personen.some((p, i) => !p.overslaan && medewerkerKeuze[i] === "");
+  // Een tarief dat lager wordt dan het huidige vraagt een expliciet vinkje (B-113).
+  const [verlagingAkkoord, setVerlagingAkkoord] = useState<boolean[]>(proposal.personen.map(() => false));
+  const huidigTariefVan = (idx: number) => proposal.personen[idx].bestaandeInzetten.find((i) => i.id === personen[idx].bestaandeInzetId)?.huidigTarief ?? null;
+  const isVerlaging = (idx: number) => {
+    const huidigT = huidigTariefVan(idx);
+    const p = personen[idx];
+    return !p.overslaan && huidigT !== null && p.tarief !== null && p.tarief < huidigT;
+  };
+  const verlagingenOpen = personen.filter((_, i) => isVerlaging(i) && !verlagingAkkoord[i]).length;
+  const verlagingOpen = verlagingenOpen > 0;
+
   const upd = <T,>(setter: React.Dispatch<React.SetStateAction<T>>) => (patch: Partial<T>) => setter((s) => ({ ...s, ...patch }));
-  const setC = upd(setContract);
+  // Bestaand contract: velden die de beoordelaar zelf aanpast, worden overschreven; de rest alleen aangevuld als ze leeg zijn (B-068).
+  const [overschrijven, setOverschrijven] = useState<string[]>([]);
+  const setC = (patch: Partial<ApprovePayload["contract"]>) => {
+    setContract((c) => ({ ...c, ...patch }));
+    setOverschrijven((o) => [...new Set([...o, ...Object.keys(patch)])]);
+  };
+  const huidig = proposal.bestaandContract && contract.bestaandContractId === proposal.bestaandContractId ? proposal.bestaandContract : null;
+  const isTariefdocument = contract.soort === "tarievenbrief" || contract.soort === "verlenging";
+  const contractPreview = (() => {
+    if (!huidig) return null;
+    const waarden: Record<string, unknown> = {
+      ...Object.fromEntries(BESCHERMDE_CONTRACTVELDEN.filter((v) => v in contract).map((v) => [v, (contract as Record<string, unknown>)[v]])),
+      einddatum: contract.einddatumType === "vast" ? contract.einddatum : null,
+      indexatieWijze: contract.indexatieWijze ?? "vooraf",
+    };
+    const patch = Object.fromEntries(Object.entries(waarden).filter(([, v]) => v !== null && v !== undefined));
+    return beschermBestaandContract(patch, huidig, { isTariefdocument, overschrijven, indexatieToelichting: contract.indexatieToelichting, indexatieKwartaal: contract.indexatieKwartaal });
+  })();
+  // Waarden in gewone woorden: labels in plaats van codes ("vast" → "Vaste prijzen"), "07-01" → "1 juli".
+  const toon = (veld: string, v: unknown) => {
+    if (v === null || v === undefined || v === "") return "—";
+    const s = String(v);
+    if (veld === "indexatie") return label(INDEXATIE_LABELS, s);
+    if (veld === "einddatumType") return label(EINDDATUM_TYPE_LABELS, s);
+    if (veld === "indexatieWijze") return s === "achteraf_correctie" ? "Achteraf (correctie)" : label(INDEXATIE_WIJZE_LABELS, s);
+    if (veld === "indexatieMoment" || veld === "indexatieAanvraagMoment") return maandDagTekst(s);
+    if (veld === "indexatieKwartaal") return `${s}e kwartaal`;
+    return /^[0-9a-f-]{36}$/.test(s) ? "(gekoppeld)" : isoDatumsNaarNl(s);
+  };
+  // Dag + maand die nog niet compleet of geldig zijn houden het goedkeuren tegen (met de melding bij het veld).
+  const [momentFouten, setMomentFouten] = useState<Record<string, string | null>>({});
+  const momentFout = Object.values(momentFouten).some(Boolean);
   const setK = upd(setKlant);
   const setP = upd(setProject);
   const str = (v: string) => (v.trim() === "" ? null : v);
@@ -127,6 +183,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       emailId,
       contract: {
         ...contract,
+        overschrijven,
         contractnummerAlternatieven: alternatievenTekst
           .split(/[,;\n]/)
           .map((n) => n.trim())
@@ -137,7 +194,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       contactpersonen: contacten.filter((c) => c.include).map((c) => ({ naam: c.naam, email: c.email, telefoon: c.telefoon, rol: c.rol })),
       contractTarieven: tarieven.filter((t) => Number.isFinite(t.bedrag) && t.bedrag > 0),
       inzetTarieven: inzetTarieven.map(({ inzetId, bedrag, geldigVanaf, functie, toepassen }) => ({ inzetId, bedrag, geldigVanaf, functie, toepassen })),
-      personen,
+      personen: personen.map((p, i) => ({ ...p, medewerkerId: medewerkerKeuze[i] && medewerkerKeuze[i] !== NIEUW ? medewerkerKeuze[i] : null })),
     };
     startTransition(async () => {
       const r = await approveExtractionAction(payload);
@@ -150,7 +207,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
     <div className="space-y-6">
       {proposal.parseFout ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          De extractie week af van het verwachte formaat ({proposal.parseFout}). Controleer de velden extra goed.
+          De mail kon niet helemaal worden gelezen ({proposal.parseFout}). Controleer de velden extra goed.
         </div>
       ) : null}
 
@@ -175,8 +232,8 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </>
           ) : (
             <>
-              Dit is een tarievenbrief/verlenging voor een bestaand contract: soort en PDF van dat contract blijven staan, einddatum en indexatie worden bijgewerkt. De nieuwe
-              tarieven kun je hieronder op de lopende inzetten toepassen.
+              Dit is een tarievenbrief/verlenging voor een bestaand contract: alleen de einddatum wordt bijgewerkt; nummer, status, titel, startdatum, indexatie en
+              termijnen blijven staan tenzij je een veld zelf aanpast. De nieuwe tarieven kun je hieronder op de lopende inzetten toepassen.
             </>
           )}
         </div>
@@ -236,6 +293,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                 ))}
             </select>
           </F>
+          {proposal.klantWaarschuwing && !klant.id ? <p className="text-xs text-amber-800 md:col-span-2">{proposal.klantWaarschuwing}</p> : null}
           {proposal.klantMatch === "gelijkenis" && klant.id === proposal.klantId ? (
             <p className="text-xs text-amber-800 md:col-span-2">
               Deze klant is gekozen op naamgelijkenis met “{e.opdrachtgever?.naam ?? "?"}”. Controleer of dat klopt; kies anders ‘Nieuwe klant aanmaken’ of een andere klant.
@@ -254,7 +312,19 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </F>
           )}
           <F label="Project">
-            <Input value={project.naam ?? ""} onChange={(ev) => setP({ naam: str(ev.target.value) })} />
+            {proposal.projectVoorstel && klant.id === proposal.klantId ? (
+              <select
+                value={project.nieuw ? NIEUW : (project.id ?? "")}
+                onChange={(ev) => setP(ev.target.value === NIEUW ? { id: null, nieuw: true } : { id: proposal.projectVoorstel!.id, nieuw: false })}
+                className="mb-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
+              >
+                <option value={proposal.projectVoorstel.id}>Bestaand project: {proposal.projectVoorstel.naam}</option>
+                <option value={NIEUW}>Nieuw project: {project.naam ?? "(naam invullen)"}</option>
+              </select>
+            ) : null}
+            {!proposal.projectVoorstel || klant.id !== proposal.klantId || project.nieuw ? (
+              <Input value={project.naam ?? ""} onChange={(ev) => setP({ naam: str(ev.target.value) })} />
+            ) : null}
           </F>
           <F label="Projectcode / locatie">
             <div className="flex gap-2">
@@ -270,6 +340,40 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
           <CardTitle>Contract</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-2">
+          {huidig && contractPreview ? (
+            <div className="rounded-md border bg-muted/30 p-2 text-xs md:col-span-2">
+              <div className="mb-1 font-medium">Bestaand contract {huidig.nummer}: wat er verandert</div>
+              {normalizeNummer(contract.nummer) !== normalizeNummer(huidig.nummer) && contract.nummer ? (
+                <div>
+                  Nummer blijft <span className="font-mono">{huidig.nummer}</span>; <span className="font-mono">{contract.nummer}</span> wordt als alternatief nummer toegevoegd.
+                </div>
+              ) : null}
+              {huidig.status === "beeindigd" || huidig.status === "verlopen" ? <div>Status blijft “{huidig.status === "beeindigd" ? "beëindigd" : "verlopen"}”.</div> : null}
+              {contractPreview.wijzigingen.length === 0 ? <div className="text-muted-foreground">Geen wijzigingen aan de contractgegevens.</div> : null}
+              <ul>
+                {contractPreview.wijzigingen.map((w) => (
+                  <li key={w.veld}>
+                    {CONTRACTVELD_LABELS[w.veld] ?? w.veld}: nu {toon(w.veld, w.nu)} → wordt <span className="font-medium">{toon(w.veld, w.wordt)}</span>
+                  </li>
+                ))}
+              </ul>
+              {contractPreview.nietOvergenomen.length ? (
+                <div className="mt-1 text-muted-foreground">
+                  Blijft staan (staat al ingevuld{isTariefdocument ? "; een tarievenbrief/verlenging wijzigt alleen de einddatum" : ""}); vink aan om toch over te nemen:
+                  <ul>
+                    {contractPreview.nietOvergenomen.map((w) => (
+                      <li key={w.veld}>
+                        <label className="inline-flex items-center gap-1">
+                          <input type="checkbox" checked={false} onChange={() => setOverschrijven((o) => [...new Set([...o, w.veld])])} />
+                          {CONTRACTVELD_LABELS[w.veld] ?? w.veld}: nu {toon(w.veld, w.nu)}, document {toon(w.veld, w.wordt)}
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <F label="Bestaand contract bijwerken of nieuw">
             <select value={contract.bestaandContractId ?? ""} onChange={(ev) => setC({ bestaandContractId: str(ev.target.value) })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
               <option value="">Nieuw contract</option>
@@ -353,7 +457,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </select>
           </F>
           <F label="Einddatum">
-            <Input type="date" value={contract.einddatum ?? ""} onChange={(ev) => setC({ einddatum: str(ev.target.value) })} disabled={contract.einddatumType !== "vast"} />
+            <EinddatumVeld soort={contract.einddatumType} waarde={contract.einddatum ?? null} onChange={(v) => setC({ einddatum: v })} />
           </F>
           <F label="Opzegtermijn (dagen)">
             <Input value={contract.opzegtermijnDagen ?? ""} onChange={(ev) => setC({ opzegtermijnDagen: num(ev.target.value) })} />
@@ -379,13 +483,30 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               ))}
             </select>
           </F>
-          <F label="Indexatiemoment (MM-DD) en toelichting">
-            <div className="flex gap-2">
-              <Input className="w-24" value={contract.indexatieMoment ?? ""} onChange={(ev) => setC({ indexatieMoment: str(ev.target.value) })} placeholder="01-01" />
-              <Input value={contract.indexatieToelichting ?? ""} onChange={(ev) => setC({ indexatieToelichting: str(ev.target.value) })} />
-            </div>
+          <F label="Indexatiemoment">
+            <MaandDagKeuze
+              waarde={contract.indexatieMoment}
+              veld="Indexatiemoment"
+              onChange={(v, fout) => {
+                setC({ indexatieMoment: v });
+                setMomentFouten((f) => ({ ...f, indexatieMoment: fout }));
+              }}
+            />
           </F>
-          <F label="Indexatiewijze en aanvraagmoment (MM-DD)">
+          <F label="Toelichting indexatie">
+            <Input value={contract.indexatieToelichting ?? ""} onChange={(ev) => setC({ indexatieToelichting: str(ev.target.value) })} />
+          </F>
+          <F label="Aanvraagmoment indexatie (leeg = gelijk aan het indexatiemoment)">
+            <MaandDagKeuze
+              waarde={contract.indexatieAanvraagMoment ?? null}
+              veld="Aanvraagmoment indexatie"
+              onChange={(v, fout) => {
+                setC({ indexatieAanvraagMoment: v });
+                setMomentFouten((f) => ({ ...f, indexatieAanvraagMoment: fout }));
+              }}
+            />
+          </F>
+          <F label="Indexatiewijze en CBS-kwartaal">
             <div className="flex gap-2">
               <select
                 value={contract.indexatieWijze ?? "vooraf"}
@@ -398,7 +519,6 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   </option>
                 ))}
               </select>
-              <Input className="w-24" value={contract.indexatieAanvraagMoment ?? ""} onChange={(ev) => setC({ indexatieAanvraagMoment: str(ev.target.value) })} placeholder="09-15" />
               <select
                 value={contract.indexatieKwartaal ?? ""}
                 onChange={(ev) => setC({ indexatieKwartaal: ev.target.value ? Number(ev.target.value) : null })}
@@ -440,7 +560,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     <div key={i} className="flex flex-wrap items-center gap-2 rounded border px-2 py-1">
                       <Input className="h-8 min-w-40 flex-1" value={t.functie ?? ""} onChange={(ev) => set({ functie: str(ev.target.value) })} placeholder="functie" />
                       <span className="text-muted-foreground">€</span>
-                      <Input className="h-8 w-24" value={t.bedrag || ""} onChange={(ev) => set({ bedrag: num(ev.target.value) ?? 0 })} placeholder="bedrag" />
+                      <BedragInvoer className="h-8 w-24" wrapperClassName="inline-block" waarde={t.bedrag || null} onChange={(n) => set({ bedrag: n ?? 0 })} ariaLabel="Bedrag" />
                       <Input type="date" className="h-8 w-40" value={t.geldigVanaf ?? ""} onChange={(ev) => set({ geldigVanaf: str(ev.target.value) })} />
                       <Button type="button" variant="ghost" size="sm" onClick={() => setTarieven((l) => l.filter((_, j) => j !== i))}>
                         ✕
@@ -476,7 +596,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   <div className="min-w-56 flex-1">
                     <div className="font-medium">{it.label}</div>
                     <div className="text-xs text-muted-foreground">
-                      {it.functie ? `${it.functie} · ` : ""}huidig tarief: {it.huidigTarief !== null ? `€ ${it.huidigTarief.toFixed(2)}` : "onbekend"}
+                      {it.functie ? `${it.functie} · ` : ""}huidig tarief: {it.huidigTarief !== null ? bedragNl(it.huidigTarief) : "onbekend"}
                     </div>
                   </div>
                   <select
@@ -491,13 +611,23 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     <option value="">Handmatig bedrag</option>
                     {tarieven.map((t, idx) => (
                       <option key={idx} value={idx}>
-                        {t.functie ?? "Tarief"} · € {t.bedrag.toFixed(2)}
+                        {t.functie ?? "Tarief"} · {bedragNl(t.bedrag)}
                       </option>
                     ))}
                   </select>
                   <span className="text-muted-foreground">€</span>
-                  <Input className="h-8 w-24" value={it.bedrag || ""} onChange={(ev) => set({ bedrag: num(ev.target.value) ?? 0, tariefIndex: null })} />
+                  <BedragInvoer className="h-8 w-24" wrapperClassName="inline-block" waarde={it.bedrag || null} onChange={(n) => set({ bedrag: n ?? 0, tariefIndex: null })} ariaLabel="Nieuw tarief" />
                   <Input type="date" className="h-8 w-40" value={it.geldigVanaf ?? ""} onChange={(ev) => set({ geldigVanaf: str(ev.target.value) })} />
+                  {it.huidigTarief !== null && it.bedrag < it.huidigTarief ? (
+                    <div className="w-full text-xs font-medium text-amber-800">
+                      Let op: lager dan het huidige tarief ({bedragNl(it.huidigTarief)} → {bedragNl(it.bedrag)}); niet vanzelf aangevinkt. Vink alleen aan als dat klopt.
+                    </div>
+                  ) : null}
+                  {it.startdatum && it.geldigVanaf && it.geldigVanaf < it.startdatum ? (
+                    <div className="w-full text-xs text-amber-800">De inzet start pas op {fmtDateShort(it.startdatum)}: de ingangsdatum wordt begrensd op die startdatum.</div>
+                  ) : it.geldigVanaf && it.geldigVanaf > today ? (
+                    <div className="w-full text-xs text-muted-foreground">Gaat in op {fmtDateShort(it.geldigVanaf)}: tot dan blijft het huidige tarief gelden (gepland).</div>
+                  ) : null}
                 </div>
               );
             })}
@@ -540,13 +670,27 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     Deze inzet wordt beëindigd per de uitdienstdatum; ook andere lopende inzetten van deze medewerker worden beëindigd en de medewerker wordt inactief.
                   </p>
                 ) : null}
+                {voorstel.medewerkerWaarschuwing && (medewerkerKeuze[idx] === "" || (medewerkerKeuze[idx] === voorstel.voorgesteldeMedewerkerId && !voorstel.medewerkerId)) ? (
+                  <p className="mb-2 text-xs font-medium text-amber-800">
+                    {voorstel.medewerkerWaarschuwing} Kies hieronder een bestaande medewerker of “Nieuwe medewerker”.
+                  </p>
+                ) : null}
                 {voorstel.ambigu && !p.uitDienst ? (
                   <p className="mb-2 text-xs text-amber-800">Deze medewerker heeft meerdere lopende inzetten bij deze klant. Kies hieronder welke bij dit document hoort.</p>
                 ) : null}
                 <div className="grid gap-3 md:grid-cols-3">
                   <F label="Medewerker">
-                    <select value={p.medewerkerId ?? ""} onChange={(ev) => set({ medewerkerId: str(ev.target.value), bestaandeInzetId: null })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
-                      <option value="">Nieuwe medewerker: {p.naam}</option>
+                    <select
+                      value={medewerkerKeuze[idx]}
+                      onChange={(ev) => {
+                        const v = ev.target.value;
+                        setMedewerkerKeuze((l) => l.map((x, i) => (i === idx ? v : x)));
+                        set({ medewerkerId: v && v !== NIEUW ? v : null, bestaandeInzetId: null });
+                      }}
+                      className={`h-9 w-full rounded-md border bg-background px-2 text-sm ${medewerkerKeuze[idx] === "" ? "border-amber-500" : ""}`}
+                    >
+                      {medewerkerKeuze[idx] === "" ? <option value="">Kies medewerker…</option> : null}
+                      <option value={NIEUW}>Nieuwe medewerker: {p.naam}</option>
                       {voorstel.medewerkerKandidaten.map((k) => (
                         <option key={k.id} value={k.id}>
                           ★ {k.label}
@@ -564,7 +708,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   <F label="Bestaande inzet bijwerken?">
                     <select value={p.bestaandeInzetId ?? ""} onChange={(ev) => set({ bestaandeInzetId: str(ev.target.value) })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
                       <option value="">Nieuwe inzet aanmaken</option>
-                      {(p.medewerkerId === voorstel.medewerkerId ? voorstel.bestaandeInzetten : []).map((i) => (
+                      {(medewerkerKeuze[idx] && medewerkerKeuze[idx] === voorstel.voorgesteldeMedewerkerId ? voorstel.bestaandeInzetten : []).map((i) => (
                         <option key={i.id} value={i.id}>
                           {i.id === voorstel.bestaandeInzetId ? "★ " : ""}
                           {i.label}
@@ -587,9 +731,15 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   </F>
                   <F label="Tarief (€/uur) en geldig vanaf">
                     <div className="flex gap-2">
-                      <Input className="w-24" value={p.tarief ?? ""} onChange={(ev) => set({ tarief: num(ev.target.value) })} />
+                      <BedragInvoer className="w-24" wrapperClassName="inline-block" waarde={p.tarief} onChange={(n) => set({ tarief: n })} ariaLabel="Tarief" />
                       <Input type="date" value={p.tariefGeldigVanaf ?? ""} onChange={(ev) => set({ tariefGeldigVanaf: str(ev.target.value) })} />
                     </div>
+                    {isVerlaging(idx) ? (
+                      <label className="mt-1 flex items-start gap-1 text-xs font-medium text-amber-800">
+                        <input type="checkbox" checked={verlagingAkkoord[idx]} onChange={(ev) => setVerlagingAkkoord((l) => l.map((x, i) => (i === idx ? ev.target.checked : x)))} />
+                        Let op: het tarief gaat omlaag van {bedragNl(huidigTariefVan(idx)!)} naar {bedragNl(p.tarief!)}. Vink aan als dat klopt.
+                      </label>
+                    ) : null}
                     {voorstel.tariefHistorie.length > 1 ? (
                       <details className="mt-1 text-xs text-muted-foreground">
                         <summary className="cursor-pointer">
@@ -606,7 +756,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                         <ul className="mt-1 space-y-0.5">
                           {voorstel.tariefHistorie.map((h, i) => (
                             <li key={i} className={h.geldigVanaf > today ? "text-amber-800" : ""}>
-                              vanaf {h.geldigVanaf}: € {h.bedrag.toFixed(2)}
+                              vanaf {fmtDateShort(h.geldigVanaf)}: {bedragNl(h.bedrag)}
                               {h.toelichting ? ` · ${h.toelichting}` : ""}
                               {h.geldigVanaf > today ? " (gaat later in)" : ""}
                             </li>
@@ -631,7 +781,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     </select>
                   </F>
                   <F label="Einddatum">
-                    <Input type="date" value={p.einddatum ?? ""} onChange={(ev) => set({ einddatum: str(ev.target.value) })} disabled={p.einddatumType !== "vast"} />
+                    <EinddatumVeld soort={p.einddatumType} waarde={p.einddatum} onChange={(v) => set({ einddatum: v })} />
                   </F>
                 </div>
               </div>
@@ -658,8 +808,15 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       ) : null}
 
       <div className="flex items-center gap-3">
-        <Button onClick={submit} disabled={pending || alreadyApproved || !contract.nummer}>
-          {pending ? "Verwerken…" : alreadyApproved ? "Al goedgekeurd" : "Goedkeuren en verwerken"}
+        {keuzeOpen ? <span className="text-sm text-amber-800">Kies eerst bij elke medewerker wie het is (bestaand of nieuw).</span> : null}
+        {verlagingOpen ? (
+          <span className="text-sm text-amber-800">
+            {verlagingenOpen === 1 ? "Bevestig eerst de tariefverlaging hierboven." : `Bevestig eerst de ${verlagingenOpen} tariefverlagingen hierboven.`}
+          </span>
+        ) : null}
+        {momentFout ? <span className="text-sm text-amber-800">Controleer de dag en maand bij de indexatie (zie de melding bij het veld).</span> : null}
+        <Button onClick={submit} disabled={pending || alreadyApproved || !contract.nummer || keuzeOpen || verlagingOpen || momentFout}>
+          {pending ? "Bezig…" : alreadyApproved ? "Al afgehandeld" : "Goedkeuren: contract en inzetten opslaan"}
         </Button>
         {result ? (
           <span className={result.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>

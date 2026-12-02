@@ -7,7 +7,7 @@ process.env.DATABASE_URL = "pglite://memory";
 
 const { db } = await import("@/lib/db");
 const { runMigrations } = await import("@/lib/db/migrate");
-const { contactpersonen, emailsIn, inzetten, klanten, medewerkers, users } = await import("@/lib/db/schema");
+const { acties, contactpersonen, emailsIn, inzetten, klanten, medewerkers, users } = await import("@/lib/db/schema");
 const { buildInzetafspraakProposal } = await import("@/lib/review/inzetafspraak-proposal");
 const { applyInzetafspraak } = await import("@/lib/review/apply-inzetafspraak");
 const { runDailyRules } = await import("@/lib/rules/run");
@@ -131,11 +131,19 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     expect(await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "contract_opvragen") })).toHaveLength(0);
     expect(await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "indexatie_voorstellen") })).toHaveLength(0);
 
-    // Na de startdatum wordt het wel urgent.
+    // Na de startdatum wordt het wel urgent, maar de open "overeenkomst opvragen" uit de Inbox is die vraag al (3D-D8):
+    // geen tweede "Contract opvragen" ernaast.
     await runDailyRules({ today: "2026-11-20" });
+    expect(await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "contract_opvragen") })).toHaveLength(0);
+    const overeenkomst = await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "overeenkomst_opvragen") });
+    expect(overeenkomst.map((a) => a.status)).toEqual(["open"]);
+
+    // Is die afgerond terwijl het contract er nog niet is, dan vraagt de dagelijkse controle het contract wel op.
+    await db.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, overeenkomst[0].id));
+    await runDailyRules({ today: "2026-11-21" });
     const opvragen = await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "contract_opvragen") });
     expect(opvragen).toHaveLength(1);
-    expect(opvragen[0].omschrijving).toContain("per 2026-11-02 gestart");
+    expect(opvragen[0].omschrijving).toContain("per 02-11-2026 gestart");
   });
 
   it("does not merge the afspraak into a running inzet that ends before the new start or is on another project", async () => {
@@ -150,7 +158,7 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     const persoon = p.personen[0];
     expect(persoon.bestaandeInzetId).toBeNull();
     expect(persoon.waarschuwing).toContain("andere opdracht");
-    expect(persoon.waarschuwing).toContain("tot 2026-08-20");
+    expect(persoon.waarschuwing).toContain("tot 20-08-2026");
 
     // Staat de echte afspraak-inzet er wél (zelfde project), dan wordt díe voorgeselecteerd en niet de oude.
     await db.update(inzetten).set({ status: "contract_wachten" }).where(eq(inzetten.id, afspraakInzet.id));
@@ -163,7 +171,10 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     const mail = (await db.query.emailsIn.findFirst({ where: (e, { eq }) => eq(e.id, mailId) }))!;
     const p = await buildInzetafspraakProposal(mail, await ctx(), db);
     expect(p.personen[0].bestaandeInzetId).toBeTruthy(); // nu wél een lopende inzet bij deze klant
-    const r = await applyInzetafspraak(payloadFrom(p), userId, db, { today: "2026-09-11" });
+    // Dezelfde mail nogmaals toepassen wordt geweigerd (B-066); dezelfde afspraak in een tweede mail maakt geen tweede inzet.
+    await expect(applyInzetafspraak(payloadFrom(p), userId, db, { today: "2026-09-11" })).rejects.toThrow(/al verwerkt/);
+    const [kopie] = await db.insert(emailsIn).values({ graphMessageId: "afspraak-kopie", verwerkstatus: "te_beoordelen", extractieJson: mail.extractieJson }).returning();
+    const r = await applyInzetafspraak({ ...payloadFrom(p), emailId: kopie.id }, userId, db, { today: "2026-09-11" });
     expect(await db.query.inzetten.findMany()).toHaveLength(1);
     expect(r.actieIds).toHaveLength(0); // dedupeKey voorkomt een tweede actie
     expect(await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "overeenkomst_opvragen") })).toHaveLength(1);

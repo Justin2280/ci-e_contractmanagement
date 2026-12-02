@@ -8,12 +8,13 @@ import { buttonVariants } from "@/components/ui/button";
 import { getContract, listContracten, listKlanten } from "@/lib/queries/master";
 import { db } from "@/lib/db";
 import { fmtDateShort, fmtMoney } from "@/lib/format";
-import { CONTRACT_SOORT_LABELS } from "@/lib/labels";
+import { aantal, CONTRACT_SOORT_LABELS, eindeTekst, label } from "@/lib/labels";
 import { ContractForm } from "./contract-form";
 import { IndexatieForm } from "@/components/app/indexatie-form";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { effectiveContract } from "@/lib/contracts/effective";
-import { indexatieKwartaalVan } from "@/lib/indexatie/kwartaal";
+import { indexatieKwartaalBron, indexatieKwartaalVan } from "@/lib/indexatie/kwartaal";
+import { geldigeMaandDag, indexatieMomentOngeldig } from "@/lib/rules/engine";
 
 export default async function ContractPage({ params }: PageProps<"/contracten/[id]">) {
   const { id } = await params;
@@ -54,12 +55,21 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
     indexatie: c.indexatie,
     indexatieMoment: c.indexatieMoment,
     indexatieToelichting: c.indexatieToelichting,
+    indexatieKwartaal: c.indexatieKwartaal,
     betalingstermijnDagen: c.betalingstermijnDagen,
     facturatieFrequentie: c.facturatieFrequentie,
     factuurEisen: c.factuurEisen,
     samenvatting: c.samenvatting,
     notities: c.notities,
   };
+
+  // Oude data kan een onmogelijke maand-dag bevatten (bv. "31-12" in dag-maand-volgorde); de bewaking gebruikt dan 1 januari.
+  const ongeldigeMomenten = [
+    indexatieMomentOngeldig(c.indexatieMoment) ? `Indexatiemoment is ongeldig ("${c.indexatieMoment}"): kies dag en maand opnieuw. Tot dan rekent de bewaking met 1 januari.` : null,
+    indexatieMomentOngeldig(c.indexatieAanvraagMoment) ? `Aanvraagmoment indexatie is ongeldig ("${c.indexatieAanvraagMoment}"): kies dag en maand opnieuw. Tot dan geldt de instelling.` : null,
+  ].filter((x): x is string => Boolean(x));
+  const eff = effectiveContract(c);
+  const kwartaalBron = indexatieKwartaalBron(eff);
 
   return (
     <div className="space-y-6">
@@ -81,6 +91,11 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
             <CardTitle>Contractgegevens</CardTitle>
           </CardHeader>
           <CardContent>
+            {ongeldigeMomenten.map((m) => (
+              <p key={m} className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900" role="alert">
+                {m}
+              </p>
+            ))}
             <ContractForm
               contract={formData}
               klanten={klanten.map((k) => ({ id: k.id, label: k.naam }))}
@@ -141,7 +156,7 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
                           {k.nummer}
                         </Link>{" "}
                         <span className="text-xs text-muted-foreground">
-                          {CONTRACT_SOORT_LABELS[k.soort]} · {k.inzetten.length} inzet(ten)
+                          {label(CONTRACT_SOORT_LABELS, k.soort)} · {aantal(k.inzetten.length, "inzet", "inzetten")}
                         </span>
                       </li>
                     ))}
@@ -175,13 +190,17 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
                 <p className="mb-2 text-xs text-muted-foreground">
                   {effectiveContract(c).indexatieWijze === "achteraf_correctie" ? "Indexatie achteraf: percentage toepassen op de lopende inzetten en een correctie-actie voor de facturatie aanmaken." : "Percentage toepassen op de lopende inzetten van dit contract en de onderliggende contracten."}
                 </p>
+                <p className="mb-2 text-xs text-muted-foreground">
+                  CBS-kwartaal: {indexatieKwartaalVan(eff)}e
+                  {kwartaalBron === "standaard" ? <span className="text-amber-700"> (standaard; de clausule noemt geen kwartaal, controleer dit)</span> : kwartaalBron === "clausule" ? " (uit de clausule)" : " (ingesteld)"}
+                </p>
                 <IndexatieForm
                   contractId={c.id}
                   inzetten={alleInzetten
                     .filter((i) => LOPENDE_STATUSSEN.includes(i.status))
                     .map((i) => ({ id: i.id, label: `${i.medewerker.naam} · ${i.contractNummer}`, tarief: i.tarief !== null ? Number(i.tarief) : null }))}
                   wijze={effectiveContract(c).indexatieWijze ?? "vooraf"}
-                  defaultIngangsdatum={`${new Date().getFullYear()}-${effectiveContract(c).indexatieMoment ?? "01-01"}`}
+                  defaultIngangsdatum={`${new Date().getFullYear()}-${geldigeMaandDag(eff.indexatieMoment, "01-01")}`}
                   kwartaal={indexatieKwartaalVan(effectiveContract(c))}
                   compact
                 />
@@ -220,7 +239,7 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
                   <TableCell>{i.project?.naam ?? "—"}</TableCell>
                   <TableCell className="text-right tabular-nums">{fmtMoney(i.tarief)}</TableCell>
                   <TableCell className="tabular-nums">{fmtDateShort(i.startdatum)}</TableCell>
-                  <TableCell className="tabular-nums">{i.einddatum ? fmtDateShort(i.einddatum) : i.einddatumType}</TableCell>
+                  <TableCell className="tabular-nums">{eindeTekst(i.einddatumType, i.einddatum, fmtDateShort)}</TableCell>
                   <TableCell>
                     <InzetStatusBadge status={i.status} />
                   </TableCell>

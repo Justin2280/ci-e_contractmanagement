@@ -43,6 +43,17 @@ describe("CBS-indexcijfer (reeks 7112)", () => {
     expect(await cbsIndexcijfer(2099, 2, { today: "2026-10-30", fetchImpl: stuk as unknown as typeof fetch })).toBeNull();
   });
 
+  it("een gepubliceerde jaarmutatie van precies 0,0 % is een geldig cijfer, ook uit een verlopen cache (B-057)", async () => {
+    const { setSetting } = await import("@/lib/settings");
+    await setSetting("cbs:7112:2025Q2", { jaar: 2025, kwartaal: 2, periode: "2025KW02", prijsindex: 118, jaarmutatie: 0, basisPrijsindex: null, bron: "x", opgehaaldOp: "2026-01-01" });
+    const stuk = vi.fn(async () => {
+      throw new Error("network down");
+    });
+    const c = await cbsIndexcijfer(2025, 2, { today: "2026-10-30", fetchImpl: stuk as unknown as typeof fetch });
+    expect(c?.jaarmutatie).toBe(0);
+    expect(cbsPercentage(c)).toBe(0);
+  });
+
   it("formats the figure and computes a proposed tariff", () => {
     expect(cbsTekst({ jaar: 2026, kwartaal: 2, periode: "2026KW02", prijsindex: 122.9, jaarmutatie: 5, bron: "x" })).toBe("CBS 7112 jaarmutatie 2e kwartaal 2026: 5,0 %");
     expect(cbsTekst(null)).toBeNull();

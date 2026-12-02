@@ -4,13 +4,14 @@ import { PageHeader } from "@/components/app/page-header";
 import { InzetStatusBadge } from "@/components/app/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getMedewerker } from "@/lib/queries/master";
-import { fmtDateShort, fmtMoney } from "@/lib/format";
+import { fmtDateShort, fmtGetal, fmtMoney } from "@/lib/format";
 import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
 import { todayIso } from "@/lib/format";
 import { DienstForm } from "./dienst-form";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { enqueteReacties } from "@/lib/db/schema";
+import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 
 export default async function MedewerkerPage({ params }: PageProps<"/medewerkers/[id]">) {
   const { id } = await params;
@@ -21,12 +22,21 @@ export default async function MedewerkerPage({ params }: PageProps<"/medewerkers
     with: { klant: true, inzet: { with: { project: true } } },
     orderBy: [desc(enqueteReacties.ingediendOp)],
   });
+  const lopend = m.inzetten
+    .filter((i) => LOPENDE_STATUSSEN.includes(i.status))
+    .map((i) => ({
+      id: i.id,
+      label: `${i.klant?.naam ?? "?"}${i.project ? ` · ${i.project.naam}` : ""}`,
+      startdatum: i.startdatum,
+      einddatum: i.einddatum,
+      einddatumType: i.einddatumType,
+    }));
   return (
     <div>
       <PageHeader
         title={m.naam}
         description={[m.functie, m.email, m.actief ? null : `uit dienst${m.uitDienstOp ? ` per ${fmtDateShort(m.uitDienstOp)}` : ""}`].filter(Boolean).join(" · ") || undefined}
-        actions={<DienstForm id={m.id} actief={m.actief} uitDienstOp={m.uitDienstOp} today={todayIso()} />}
+        actions={<DienstForm id={m.id} naam={m.naam} actief={m.actief} uitDienstOp={m.uitDienstOp} today={todayIso()} inzetten={lopend} />}
       />
       <div className="rounded-lg border">
         <Table>
@@ -91,8 +101,8 @@ export default async function MedewerkerPage({ params }: PageProps<"/medewerkers
                       {r.inzet?.project ? ` · ${r.inzet.project.naam}` : r.projectTekst ? ` · ${r.projectTekst}` : ""}
                     </TableCell>
                     <TableCell>{[r.naam, r.functie].filter(Boolean).join(", ") || "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{r.gemiddelde ?? "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{r.nps ?? "—"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{fmtGetal(r.gemiddelde, 1)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.nps === null || r.nps === undefined ? "—" : `${r.nps}/10`}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

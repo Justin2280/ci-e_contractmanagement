@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne, notInArray } from "drizzle-orm";
 import type { Db } from "@/lib/db";
-import { contracten, inzetten, projecten } from "@/lib/db/schema";
+import { acties, contracten, enquetes, inzetten, projecten } from "@/lib/db/schema";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -40,6 +40,19 @@ export async function verhuisContractNaarKlant(tx: Tx, contract: { id: string; k
     for (const i of teVerhuizen) {
       const nieuwProject = i.projectId ? projectMap.get(i.projectId) : undefined;
       if (nieuwProject && nieuwProject !== i.projectId) await tx.update(inzetten).set({ projectId: nieuwProject }).where(eq(inzetten.id, i.id));
+    }
+    // Klanttevredenheid: de projectleider hoort bij de oude klant; open uitnodigingen en hun acties gaan mee naar de
+    // nieuwe klant, en een nog niet verstuurde uitnodiging krijgt bij het concept een nieuwe ontvanger.
+    await tx.update(inzetten).set({ enqueteContactpersoonId: null }).where(inArray(inzetten.id, verhuisdIds));
+    // Ook de contactpersoon van de inzet hoort bij de oude klant (B-080).
+    await tx.update(inzetten).set({ contactpersoonId: null }).where(inArray(inzetten.id, verhuisdIds));
+    const open = await tx.query.enquetes.findMany({ where: and(inArray(enquetes.inzetId, verhuisdIds), inArray(enquetes.status, ["klaar", "verstuurd", "andere_persoon"])) });
+    for (const e of open) {
+      await tx
+        .update(enquetes)
+        .set({ klantId: nieuweKlantId, ...(e.status === "klaar" ? { contactpersoonId: null, ontvangerNaam: null, ontvangerEmail: null } : {}) })
+        .where(eq(enquetes.id, e.id));
+      if (e.actieId) await tx.update(acties).set({ klantId: nieuweKlantId }).where(eq(acties.id, e.actieId));
     }
   }
   return verhuisdIds.length;

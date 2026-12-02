@@ -8,13 +8,19 @@ import { getSettings } from "@/lib/settings";
 import { effectieveStijl } from "@/lib/llm/default-stijl";
 import { graphConfigured } from "@/lib/graph/client";
 import { llmConfigured, LLM_MODEL } from "@/lib/llm/client";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, fmtDateShort } from "@/lib/format";
+import { label } from "@/lib/labels";
+import { Uitklapblok } from "@/components/app/uitklapblok";
+import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { RegelsForm, TevredenheidForm, StijlForm, VoorbeeldForm, UserForm, RenewButton, SentImport, MaandoverzichtButton } from "./forms";
 import { bouwMaandoverzicht, laadOverzichtInput } from "@/lib/reminders/maandoverzicht";
 import { deleteVoorbeeld, toggleVoorbeeld } from "./actions";
 
 export const metadata = { title: "Instellingen" };
+
+const STIJL_SOORT_LABELS: Record<string, string> = { algemeen: "Algemeen", verlenging: "Verlenging", indexatie: "Indexatie", contract_opvragen: "Contract opvragen" };
+const STIJL_BRON_LABELS: Record<string, string> = { handmatig: "Zelf toegevoegd", sent_items: "Uit Verzonden items", bewerkt_concept: "Uit een conceptmail" };
 
 export default async function InstellingenPage() {
   const [settings, voorbeelden, userRows, subs, delta, me, overzichtInput] = await Promise.all([
@@ -27,151 +33,172 @@ export default async function InstellingenPage() {
     laadOverzichtInput(),
   ]);
   const maandoverzicht = bouwMaandoverzicht(overzichtInput);
+  const isAdmin = me?.role === "admin";
+
+  const mailbox = graphConfigured();
+  const claude = llmConfigured();
+  const NIET_INGESTELD = "Niet ingesteld — vraag de beheerder";
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Instellingen" description="Regels, schrijfstijl, gebruikers en koppelingen." />
+      <PageHeader title="Instellingen" description="Bovenaan wat je af en toe aanpast; daaronder, ingeklapt, voorbeelden, gebruikers en de koppelingen." />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Bewakingsregels</CardTitle>
+            <p className="text-sm text-muted-foreground">Wanneer de app een actie klaarzet en wanneer de herinneringsmail gaat.</p>
           </CardHeader>
           <CardContent>
-            <RegelsForm settings={settings} />
+            <RegelsForm settings={settings} isAdmin={isAdmin} />
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader>
-            <CardTitle>Koppelingen</CardTitle>
+            <CardTitle>Klanttevredenheid</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Een week vóór de ronde staat bij Acties een uitnodiging klaar; jij verstuurt hem. Hoe antwoorden en ingevulde formulieren binnenkomen (Forms en Power Automate) staat
+              op de pagina{" "}
+              <Link href="/tevredenheid#koppeling" className="underline">
+                Klanttevredenheid
+              </Link>
+              .
+            </p>
           </CardHeader>
-          <CardContent className="space-y-3 text-sm">
-            <div>
-              <div className="font-medium">Microsoft Graph</div>
-              <div className="text-muted-foreground">
-                {graphConfigured()
-                  ? `Geconfigureerd · gedeelde mailbox ${process.env.GRAPH_SHARED_MAILBOX} (alleen inlezen van contracten en interne herinneringen; externe mails via de mailbox van de gebruiker)`
-                  : "Niet geconfigureerd (GRAPH_TENANT_ID / GRAPH_CLIENT_ID / GRAPH_CLIENT_SECRET)"}
-              </div>
-              {subs.map((s) => (
-                <div key={s.id} className="text-xs text-muted-foreground">
-                  Webhook-subscription geldig tot {fmtDate(s.expiration, "d MMM yyyy HH:mm")}
-                </div>
-              ))}
-              {subs.length === 0 ? <div className="text-xs text-muted-foreground">Geen webhook-subscription actief (wordt door de dagelijkse taak aangemaakt).</div> : null}
-              {delta.length ? <div className="text-xs text-muted-foreground">Delta-sync actief sinds {fmtDate(delta[0].updatedAt, "d MMM yyyy HH:mm")}</div> : null}
-              <div className="mt-2">
-                <RenewButton enabled={graphConfigured()} />
-              </div>
-            </div>
-            <div>
-              <div className="font-medium">Claude (Anthropic)</div>
-              <div className="text-muted-foreground">{llmConfigured() ? `Geconfigureerd · model ${LLM_MODEL}` : "Niet geconfigureerd (ANTHROPIC_API_KEY)"}</div>
-            </div>
-            <div>
-              <div className="font-medium">Dagelijkse taak</div>
-              <div className="text-muted-foreground">Vercel Cron roept /api/cron/daily elke dag aan (mailbox-sync, regels, herinneringen).</div>
-            </div>
+          <CardContent>
+            <TevredenheidForm settings={settings} isAdmin={isAdmin} />
           </CardContent>
         </Card>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Maandoverzicht voor de directie</CardTitle>
+          <CardTitle>Schrijfstijl en handtekening</CardTitle>
+          <p className="text-sm text-muted-foreground">Hoe de conceptmails klinken en waarmee ze eindigen.</p>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Op dag {settings.maandoverzichtDag} van de maand gaat dit overzicht van lopende en toekomstige inzetten vanuit de gedeelde mailbox naar {settings.maandoverzichtOntvangers || "(geen ontvangers)"}
-            {settings.maandoverzichtActief ? "." : " — nu uitgeschakeld."} Zo ziet het er vandaag uit:
-          </p>
-          <div className="max-h-[32rem] overflow-auto rounded-md border bg-white p-3 text-black">
-            <p className="mb-2 text-xs text-muted-foreground">Onderwerp: {maandoverzicht.onderwerp}</p>
-            {/* Eigen, ge-escapete HTML uit bouwMaandoverzicht; dit is wat de directie in de mail ziet. */}
-            <div dangerouslySetInnerHTML={{ __html: maandoverzicht.html }} />
+        <CardContent>
+          <StijlForm settings={{ ...settings, ...effectieveStijl(settings) }} isAdmin={isAdmin} />
+        </CardContent>
+      </Card>
+
+      <div className="space-y-3">
+        <h2 className="text-sm font-medium text-muted-foreground">Zelden nodig</h2>
+
+        <Uitklapblok
+          titel="Voorbeeld van het maandoverzicht"
+          samenvatting={`Op dag ${settings.maandoverzichtDag} van de maand naar ${settings.maandoverzichtOntvangers || "(geen ontvangers)"}${settings.maandoverzichtActief ? "" : " — nu uitgeschakeld"}. Ontvangers en dag stel je in bij Bewakingsregels.`}
+        >
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">Zo ziet het overzicht van lopende en toekomstige inzetten er vandaag uit:</p>
+            <div className="max-h-[32rem] overflow-auto rounded-md border bg-white p-3 text-black">
+              <p className="mb-2 text-xs text-muted-foreground">Onderwerp: {maandoverzicht.onderwerp}</p>
+              {/* Eigen, ge-escapete HTML uit bouwMaandoverzicht; dit is wat de directie in de mail ziet. */}
+              <div dangerouslySetInnerHTML={{ __html: maandoverzicht.html }} />
+            </div>
+            <MaandoverzichtButton enabled={mailbox} ontvangers={settings.maandoverzichtOntvangers} isAdmin={isAdmin} />
           </div>
-          <MaandoverzichtButton enabled={graphConfigured()} ontvangers={settings.maandoverzichtOntvangers} />
-        </CardContent>
-      </Card>
+        </Uitklapblok>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Klanttevredenheid</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Een week vóór de ronde staat bij Acties een uitnodiging klaar (mail in jouw stijl met de vooraf ingevulde formulierlink); jij verstuurt hem. Antwoorden en ingevulde formulieren
-            worden bijgehouden op de pagina Klanttevredenheid, waar ook de koppeling met Power Automate staat uitgelegd.
+        <Uitklapblok titel={`Voorbeeldmails (${voorbeelden.length})`} samenvatting="Mails die als toonvoorbeeld meegaan bij het schrijven van concepten.">
+          <p className="mb-3 text-xs text-muted-foreground">
+            Voeg eigen mails toe, haal ze op uit je Verzonden items, of vink bij een conceptmail ‘bewaar als stijlvoorbeeld’ aan.
           </p>
-          <TevredenheidForm settings={settings} />
-        </CardContent>
-      </Card>
+          <div className="space-y-2">
+            {voorbeelden.map((v) => (
+              <details key={v.id} className={`rounded-md border p-2 text-sm ${v.actief ? "" : "opacity-60"}`}>
+                <summary className="flex cursor-pointer items-center justify-between gap-2">
+                  <span>
+                    <span className="font-medium">{v.titel ?? "(zonder titel)"}</span>
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {label(STIJL_SOORT_LABELS, v.soort)} · {label(STIJL_BRON_LABELS, v.bron)} · {fmtDateShort(v.createdAt)}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <form action={toggleVoorbeeld}>
+                      <input type="hidden" name="id" value={v.id} />
+                      <input type="hidden" name="actief" value={v.actief ? "false" : "true"} />
+                      <Button type="submit" size="sm" variant="ghost" className="h-7 px-2 text-xs">
+                        {v.actief ? "Uitzetten" : "Aanzetten"}
+                      </Button>
+                    </form>
+                    <form action={deleteVoorbeeld}>
+                      <input type="hidden" name="id" value={v.id} />
+                      <Button type="submit" size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive">
+                        Verwijder
+                      </Button>
+                    </form>
+                  </span>
+                </summary>
+                <pre className="mt-2 whitespace-pre-wrap font-sans text-xs text-muted-foreground">{v.tekst}</pre>
+              </details>
+            ))}
+          </div>
+          <div className="mt-4 grid gap-6 md:grid-cols-2">
+            <VoorbeeldForm />
+            <SentImport enabled={mailbox} />
+          </div>
+        </Uitklapblok>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Schrijfstijl</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <StijlForm settings={{ ...settings, ...effectieveStijl(settings) }} />
-          <div>
-            <h3 className="mb-2 text-sm font-medium">Voorbeeldmails ({voorbeelden.length})</h3>
-            <p className="mb-3 text-xs text-muted-foreground">
-              Deze mails worden als toonvoorbeeld meegegeven bij het genereren van concepten. Voeg eigen mails toe, importeer ze uit je Verzonden items, of vink bij een conceptmail
-              ‘bewaar als stijlvoorbeeld’ aan.
+        <Uitklapblok titel={`Gebruikers (${userRows.length})`} samenvatting="Wie kan inloggen, met welke rol en welke eigen mailbox.">
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground">
+              Een gebruiker verschijnt hier na de eerste keer inloggen (wie mag inloggen, stelt de beheerder in). Actiehouders uit de oude Excel-lijst hebben soms nog een tijdelijk
+              adres; zet het juiste e-mailadres zodat herinneringen en Outlook-concepten goed terechtkomen.
             </p>
-            <div className="space-y-2">
-              {voorbeelden.map((v) => (
-                <details key={v.id} className={`rounded-md border p-2 text-sm ${v.actief ? "" : "opacity-60"}`}>
-                  <summary className="flex cursor-pointer items-center justify-between gap-2">
-                    <span>
-                      <span className="font-medium">{v.titel ?? "(zonder titel)"}</span>
-                      <span className="ml-2 text-xs text-muted-foreground">
-                        {v.soort} · {v.bron} · {fmtDate(v.createdAt)}
-                      </span>
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <form action={toggleVoorbeeld}>
-                        <input type="hidden" name="id" value={v.id} />
-                        <input type="hidden" name="actief" value={v.actief ? "false" : "true"} />
-                        <Button type="submit" size="sm" variant="ghost" className="h-7 px-2 text-xs">
-                          {v.actief ? "Uitzetten" : "Aanzetten"}
-                        </Button>
-                      </form>
-                      <form action={deleteVoorbeeld}>
-                        <input type="hidden" name="id" value={v.id} />
-                        <Button type="submit" size="sm" variant="ghost" className="h-7 px-2 text-xs text-destructive">
-                          Verwijder
-                        </Button>
-                      </form>
-                    </span>
-                  </summary>
-                  <pre className="mt-2 whitespace-pre-wrap font-sans text-xs text-muted-foreground">{v.tekst}</pre>
-                </details>
-              ))}
+            {userRows.map((u) => (
+              <UserForm key={u.id} user={u} canEdit={isAdmin} />
+            ))}
+          </div>
+        </Uitklapblok>
+
+        <Uitklapblok
+          titel="Koppelingen en beheer"
+          samenvatting={`Koppeling met de mailbox: ${mailbox ? "ingesteld" : "niet ingesteld"} · Automatisch schrijven en uitlezen: ${claude ? "ingesteld" : "niet ingesteld"}`}
+        >
+          <div className="space-y-4 text-sm">
+            <div>
+              <div className="font-medium">
+                Koppeling met de mailbox <span className="text-xs font-normal text-muted-foreground">Microsoft Graph</span>
+              </div>
+              <div className="text-muted-foreground">
+                {mailbox
+                  ? `Ingesteld · gedeelde mailbox ${process.env.GRAPH_SHARED_MAILBOX}: leest contracten in en stuurt interne herinneringen. Mails aan klanten gaan vanuit je eigen mailbox.`
+                  : `${NIET_INGESTELD}. Zonder deze koppeling komen er geen nieuwe mails binnen en kun je niet vanuit de app versturen.`}
+              </div>
             </div>
-            <div className="mt-4 grid gap-6 md:grid-cols-2">
-              <VoorbeeldForm />
-              <SentImport enabled={graphConfigured()} />
+            <div>
+              <div className="font-medium">
+                Nieuwe mails direct ontvangen <span className="text-xs font-normal text-muted-foreground">webhook</span>
+              </div>
+              {subs.map((sub) => (
+                <div key={sub.id} className="text-muted-foreground">
+                  Actief tot {fmtDate(sub.expiration, "dd-MM-yyyy HH:mm")}
+                </div>
+              ))}
+              {subs.length === 0 ? <div className="text-muted-foreground">Niet actief; de dagelijkse controle zet het aan zodra de mailbox gekoppeld is.</div> : null}
+              {delta.length ? <div className="text-xs text-muted-foreground">Mailbox bijgehouden sinds {fmtDate(delta[0].updatedAt, "dd-MM-yyyy HH:mm")}</div> : null}
+              <div className="mt-2">
+                <RenewButton enabled={mailbox} isAdmin={isAdmin} />
+              </div>
+            </div>
+            <div>
+              <div className="font-medium">
+                Automatisch schrijven en uitlezen <span className="text-xs font-normal text-muted-foreground">Claude</span>
+              </div>
+              <div className="text-muted-foreground">
+                {claude ? `Ingesteld (model ${LLM_MODEL}).` : `${NIET_INGESTELD}. Zonder deze koppeling worden mails niet automatisch uitgelezen en schrijft de app geen concepten.`}
+              </div>
+            </div>
+            <div>
+              <div className="font-medium">
+                Automatische dagelijkse controle <span className="text-xs font-normal text-muted-foreground">cron</span>
+              </div>
+              <div className="text-muted-foreground">Elke dag haalt de app nieuwe mails op, werkt de acties bij, maakt facturatieperiodes aan en stuurt de herinneringen.</div>
             </div>
           </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Gebruikers</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <p className="text-xs text-muted-foreground">
-            Gebruikers worden aangemaakt bij de eerste login (toegang via ALLOWED_EMAILS). Actiehouders uit de Excel-import staan hier met een placeholder-adres; zet het juiste
-            e-mailadres zodat herinneringen en Outlook-concepten goed terechtkomen.
-          </p>
-          {userRows.map((u) => (
-            <UserForm key={u.id} user={u} canEdit={me?.role === "admin"} />
-          ))}
-        </CardContent>
-      </Card>
+        </Uitklapblok>
+      </div>
     </div>
   );
 }

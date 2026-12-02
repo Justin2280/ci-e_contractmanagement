@@ -1,6 +1,9 @@
-import { behoudIndexatieInstellingen } from "@/lib/contracts/behoud-indexatie";
+import { beschermBestaandContract } from "@/lib/contracts/behoud-indexatie";
+import { verhuisContractNaarKlant } from "@/lib/contracts/verhuis";
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
+import { claimMailVoorVerwerken } from "./mail-status";
+import { herberekenHuidigTarief, legTariefVast, zorgVoorBeginregel, type TariefVastgelegd } from "@/lib/inzetten/tarieven";
 import { db } from "@/lib/db";
 import {
   acties,
@@ -9,7 +12,6 @@ import {
   contracten,
   contractSoort,
   einddatumType,
-  emailsIn,
   indexatieSoort,
   indexatieWijze,
   inzetten,
@@ -18,11 +20,20 @@ import {
   projecten,
   tarieven,
 } from "@/lib/db/schema";
-import { normalizeCompanyName, normalizeContractNumber, normalizePersonName } from "@/lib/normalize";
+import { normalizeCompanyName, normalizeContractNumber } from "@/lib/normalize";
+import { vindOfMaakMedewerker } from "./medewerker";
+import { vindContact, vindProject } from "./koppelen";
 import { findByNumber, findChildrenByPrefix } from "@/lib/contracts/numbers";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { normaliseerMaandDag } from "@/lib/settings-schema";
 
 const optDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable();
+/** "MM-DD" dat echt bestaat (29 februari → 28 februari); anders een foutmelding in gewone taal. */
+const maandDag = (veld: string) =>
+  z
+    .string()
+    .refine((v) => normaliseerMaandDag(v) !== null, `${veld} is geen bestaande datum: gebruik maand-dag, bijvoorbeeld 07-01 voor 1 juli.`)
+    .transform((v) => normaliseerMaandDag(v)!);
 
 export const ApprovePayloadSchema = z.object({
   emailId: z.string().uuid(),
@@ -45,10 +56,10 @@ export const ApprovePayloadSchema = z.object({
     intermediair: z.string().nullable(),
     eindklant: z.string().nullable(),
     indexatie: z.enum(indexatieSoort.enumValues),
-    indexatieMoment: z.string().regex(/^\d{2}-\d{2}$/).nullable(),
+    indexatieMoment: maandDag("Indexatiemoment").nullable(),
     indexatieToelichting: z.string().nullable(),
     indexatieWijze: z.enum(indexatieWijze.enumValues).optional(),
-    indexatieAanvraagMoment: z.string().regex(/^\d{2}-\d{2}$/).nullable().optional(),
+    indexatieAanvraagMoment: maandDag("Aanvraagmoment indexatie").nullable().optional(),
     indexatieKwartaal: z.number().int().min(1).max(4).nullable().optional(),
     betalingstermijnDagen: z.number().int().nullable(),
     facturatieFrequentie: z.string().nullable(),
@@ -56,6 +67,8 @@ export const ApprovePayloadSchema = z.object({
     getekendOp: optDate,
     samenvatting: z.string().nullable(),
     pdfBijlageId: z.string().uuid().nullable(),
+    /** Bestaand contract: velden die de beoordelaar expliciet wil overschrijven (anders alleen lege velden aanvullen, B-068). */
+    overschrijven: z.array(z.string()).optional(),
   }),
   klant: z.object({
     id: z.string().uuid().nullable(),
@@ -64,7 +77,15 @@ export const ApprovePayloadSchema = z.object({
     kvk: z.string().nullable(),
     factuurEmail: z.string().nullable(),
   }),
-  project: z.object({ naam: z.string().nullable(), code: z.string().nullable(), locatie: z.string().nullable() }),
+  project: z.object({
+    naam: z.string().nullable(),
+    code: z.string().nullable(),
+    locatie: z.string().nullable(),
+    /** Bestaand project van de klant dat de beoordelaar koos. */
+    id: z.string().uuid().nullable().optional(),
+    /** De beoordelaar koos uitdrukkelijk "nieuw project" (geen bijna-gelijk bestaand project gebruiken). */
+    nieuw: z.boolean().optional(),
+  }),
   contactpersonen: z.array(z.object({ naam: z.string(), email: z.string().nullable(), telefoon: z.string().nullable(), rol: z.string().nullable() })),
   contractTarieven: z.array(z.object({ functie: z.string().nullable(), bedrag: z.number(), geldigVanaf: optDate })),
   /** Tarievenbrief: nieuwe tarieven voor lopende inzetten op het contract en zijn kinderen. */
@@ -97,11 +118,28 @@ export const ApprovePayloadSchema = z.object({
 });
 export type ApprovePayload = z.infer<typeof ApprovePayloadSchema>;
 
-export async function approveExtraction(payload: ApprovePayload, userId: string) {
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export async function approveExtraction(payload: ApprovePayload, userId: string, opts: { today?: string } = {}) {
   const p = ApprovePayloadSchema.parse(payload);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = opts.today ?? new Date().toISOString().slice(0, 10);
+  /** Meldingen over tarieven voor de beoordelaar (gepland, begrensd op de startdatum, alleen historie). */
+  const tariefMeldingen: string[] = [];
+  // Einddatum vóór startdatum is geen geldige looptijd (B-081).
+  const eindVoorStart = (x: { startdatum: string | null; einddatum: string | null; einddatumType: string }) =>
+    x.einddatumType === "vast" && Boolean(x.einddatum && x.startdatum && x.einddatum < x.startdatum);
+  if (eindVoorStart(p.contract)) throw new Error("De einddatum van het contract ligt vóór de startdatum; pas een van beide aan.");
+  for (const persoon of p.personen) {
+    if (!persoon.overslaan && !persoon.uitDienst && eindVoorStart(persoon)) throw new Error(`De einddatum van ${persoon.naam} ligt vóór de startdatum; pas een van beide aan.`);
+  }
+  // Een ongeldig e-mailadres uit het document wordt niet opgeslagen (B-081).
+  const geldigeMail = (e: string | null) => (e && EMAIL.test(e.trim()) ? e.trim() : null);
+  p.klant.factuurEmail = geldigeMail(p.klant.factuurEmail);
+  p.contactpersonen = p.contactpersonen.map((c) => ({ ...c, email: geldigeMail(c.email) }));
 
   return db.transaction(async (tx) => {
+    // Eenmalig: een al verwerkte of genegeerde mail wordt geweigerd (B-066, B-114).
+    await claimMailVoorVerwerken(tx, p.emailId);
     // Klant
     let klantId = p.klant.id;
     if (!klantId && p.klant.nieuweNaam) {
@@ -123,26 +161,27 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
       }
     }
 
-    // Project
+    // Project: het gekozen project, anders een bestaand project met een bijna-gelijke naam (B-077), anders nieuw.
     let projectId: string | null = null;
-    if (klantId && p.project.naam) {
-      const existing = (await tx.query.projecten.findMany({ where: eq(projecten.klantId, klantId) })).find(
-        (pr) => pr.naam.toLowerCase() === p.project.naam!.toLowerCase(),
-      );
-      if (existing) projectId = existing.id;
-      else {
+    const projectExpliciet = Boolean(p.project.id || p.project.nieuw);
+    if (klantId && (p.project.naam || p.project.id)) {
+      const vanKlant = await tx.query.projecten.findMany({ where: eq(projecten.klantId, klantId) });
+      const gekozen = p.project.id ? vanKlant.find((pr) => pr.id === p.project.id) : undefined;
+      const bijna = !gekozen && !p.project.nieuw ? vindProject(vanKlant, p.project.naam) : null;
+      if (gekozen ?? bijna) projectId = (gekozen ?? bijna)!.id;
+      else if (p.project.naam) {
         const [pr] = await tx.insert(projecten).values({ klantId, naam: p.project.naam, code: p.project.code, locatie: p.project.locatie }).returning();
         projectId = pr.id;
       }
     }
 
-    // Contactpersonen
+    // Contactpersonen: geen dubbel contact bij hetzelfde e-mailadres of dezelfde volledige naam (B-119).
     if (klantId) {
       const existing = await tx.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, klantId) });
       for (const c of p.contactpersonen) {
-        const dup = existing.find((e) => (c.email && e.email?.toLowerCase() === c.email.toLowerCase()) || e.naam.toLowerCase() === c.naam.toLowerCase());
-        if (dup) continue;
-        await tx.insert(contactpersonen).values({ klantId, ...c });
+        if (vindContact(existing, c)) continue;
+        const [nieuw] = await tx.insert(contactpersonen).values({ klantId, ...c }).returning();
+        existing.push(nieuw);
       }
     }
 
@@ -189,21 +228,37 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
       pdfBijlageId: p.contract.pdfBijlageId,
     };
     let contractId: string;
+    let contractNummer = p.contract.nummer;
     if (p.contract.bestaandContractId) {
       contractId = p.contract.bestaandContractId;
       const current = await tx.query.contracten.findFirst({ where: eq(contracten.id, contractId) });
+      if (!current) throw new Error("Het gekozen bestaande contract bestaat niet meer; kies het contract opnieuw.");
+      contractNummer = current.nummer;
       // Only overwrite with non-null values so a tarievenbrief does not wipe known data.
       const patch: Record<string, unknown> = Object.fromEntries(Object.entries(contractValues).filter(([, v]) => v !== null && v !== undefined));
-      // Een gekozen indexatiewijze/-kwartaal en een bekende clausule blijven staan als het model of het formulier alleen de standaard meegeeft.
-      behoudIndexatieInstellingen(patch, current, { indexatieToelichting: p.contract.indexatieToelichting, indexatieKwartaal: p.contract.indexatieKwartaal });
-      // Alternatieve kenmerken samenvoegen met wat al bekend is.
-      const bekend = current?.nummerAlternatieven ?? [];
-      patch.nummerAlternatieven = [...bekend, ...alternatieven.filter((a) => !bekend.some((b) => normalizeContractNumber(b) === normalizeContractNumber(a)))];
-      let notities = current?.notities?.replace("document nog niet gekoppeld.", "document gekoppeld.") ?? current?.notities ?? null;
+      // Niets stilletjes overschrijven (B-068): alleen lege velden aanvullen (bij een tarievenbrief/verlenging alleen de
+      // einddatum), plus wat de beoordelaar expliciet aanpaste; nummer en status blijven; indexatie-afspraken blijven.
+      beschermBestaandContract(patch, current, {
+        isTariefdocument,
+        overschrijven: [...(p.contract.overschrijven ?? []), ...(projectExpliciet ? ["projectId"] : [])],
+        indexatieToelichting: p.contract.indexatieToelichting,
+        indexatieKwartaal: p.contract.indexatieKwartaal,
+      });
+      // Het nummer van het bestaande contract blijft; een ander nummer uit het document wordt een alternatief kenmerk.
+      const bekend = current.nummerAlternatieven ?? [];
+      const nieuweAlternatieven = [...alternatieven, p.contract.nummer].filter(
+        (a, i, l) =>
+          normalizeContractNumber(a) !== normalizeContractNumber(current.nummer) &&
+          !bekend.some((b) => normalizeContractNumber(b) === normalizeContractNumber(a)) &&
+          l.findIndex((x) => normalizeContractNumber(x) === normalizeContractNumber(a)) === i,
+      );
+      patch.nummerAlternatieven = [...bekend, ...nieuweAlternatieven];
+      // Naar een andere klant: de inzetten (en hun project) gaan mee; contactpersonen van de oude klant gaan eraf (B-080).
+      if (klantId && current.klantId && current.klantId !== klantId) await verhuisContractNaarKlant(tx, current, klantId);
+      let notities = current.notities?.replace("document nog niet gekoppeld.", "document gekoppeld.") ?? current.notities ?? null;
       if (isTariefdocument) {
         // Een tarievenbrief/verlenging verandert het contract zelf niet van soort en vervangt het contractdocument niet.
         delete patch.soort;
-        if (current?.pdfBijlageId) delete patch.pdfBijlageId;
         const regel = `${p.contract.soort === "verlenging" ? "Verlenging" : "Tarievenbrief"} verwerkt op ${today}${p.contract.einddatum ? `, looptijd tot ${p.contract.einddatum}` : ""}.`;
         notities = notities ? `${notities}\n${regel}` : regel;
       }
@@ -272,18 +327,12 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
     const uitDienstInzetIds = new Set<string>();
     for (const persoon of p.personen) {
       if (persoon.overslaan) continue;
-      let medewerkerId = persoon.medewerkerId;
-      if (!medewerkerId) {
-        const norm = normalizePersonName(persoon.naam);
-        const existing = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.naamGenormaliseerd, norm) });
-        if (existing) medewerkerId = existing.id;
-        else {
-          const [m] = await tx.insert(medewerkers).values({ naam: persoon.naam, naamGenormaliseerd: norm, functie: persoon.functie }).returning();
-          medewerkerId = m.id;
-        }
-      }
+      // Geen medewerker gekozen = de beoordelaar koos "Nieuwe medewerker": dan ook echt een nieuwe (B-070).
+      const medewerkerId = persoon.medewerkerId ?? (await vindOfMaakMedewerker(tx, persoon.naam, { functie: persoon.functie, nieuw: true })).id;
       const uitDienst = persoon.uitDienst === true;
       const uitDienstOp = uitDienst ? (persoon.uitDienstOp ?? persoon.einddatum ?? p.contract.einddatum ?? today) : null;
+      // De inzet van een andere medewerker wordt nooit overschreven (B-065).
+      if (persoon.bestaandeInzetId) await controleerInzetVanMedewerker(tx, persoon.bestaandeInzetId, medewerkerId, persoon.naam);
       // Geen duplicaat: bestaat er al een lopende inzet van deze medewerker op dit contract, werk die bij.
       let bestaandeInzetId = persoon.bestaandeInzetId;
       if (!bestaandeInzetId) {
@@ -303,7 +352,7 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
       const values = {
         medewerkerId,
         contractId,
-        contractnummerTekst: p.contract.nummer,
+        contractnummerTekst: contractNummer,
         klantId,
         projectId,
         functie: persoon.functie,
@@ -319,29 +368,40 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
       if (bestaandeInzetId) {
         const current = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, bestaandeInzetId) });
         const patch = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null && v !== undefined));
+        // Het project van een bestaande inzet blijft, tenzij de beoordelaar zelf een project koos (B-077).
+        if (current?.projectId && !projectExpliciet) delete patch.projectId;
         // einddatumType may legitimately switch to a non-fixed type
         patch.einddatumType = values.einddatumType;
         if (values.einddatumType !== "vast") patch.einddatum = null;
         // Het contract maakt een voorlopige startdatum definitief.
         const wasVoorlopig = current?.status === "contract_wachten";
+        // Het tarief loopt via de historie (B-069): een toekomstig tarief is gepland, een oud tarief alleen historie.
+        delete patch.tarief;
+        delete patch.tariefGeldigVanaf;
+        if (tariefStr || (persoon.tariefHistorie ?? []).length) await zorgVoorBeginregel(tx, bestaandeInzetId);
         await tx
           .update(inzetten)
           .set({ ...patch, ...(values.startdatum ? { startdatumVoorlopig: false } : {}) })
           .where(eq(inzetten.id, bestaandeInzetId));
         const uitHistorie = await schrijfTariefHistorie(bestaandeInzetId, persoon.tariefHistorie ?? [], persoon.functie);
-        if (!uitHistorie && tariefStr && current?.tarief !== tariefStr) {
-          await tx.insert(tarieven).values({
+        if (uitHistorie) await herberekenHuidigTarief(tx, bestaandeInzetId, today);
+        else if (tariefStr && current?.tarief !== tariefStr) {
+          const r = await legTariefVast(tx, {
             inzetId: bestaandeInzetId,
-            bedrag: tariefStr,
+            bedrag: persoon.tarief!,
             geldigVanaf: values.tariefGeldigVanaf ?? today,
             reden: wasVoorlopig ? "initieel" : p.contract.soort === "tarievenbrief" || p.contract.soort === "verlenging" ? "indexatie" : "verlenging",
             bron: `E-mail ${p.emailId}`,
+            functie: persoon.functie,
+            today,
           });
+          tariefMeldingen.push(...tariefMelding(persoon.naam, tariefStr, r));
         }
         inzetIds.push(bestaandeInzetId);
       } else {
         const [i] = await tx.insert(inzetten).values(values).returning();
         const uitHistorie = await schrijfTariefHistorie(i.id, persoon.tariefHistorie ?? [], persoon.functie);
+        if (uitHistorie) await herberekenHuidigTarief(tx, i.id, today);
         if (!uitHistorie && tariefStr) {
           await tx.insert(tarieven).values({ inzetId: i.id, bedrag: tariefStr, geldigVanaf: values.tariefGeldigVanaf ?? today, reden: "initieel", bron: `E-mail ${p.emailId}` });
         }
@@ -360,15 +420,12 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
       if (!t.toepassen) continue;
       const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, t.inzetId) });
       if (!inzet) continue;
-      const bedrag = t.bedrag.toFixed(2);
       const geldigVanaf = t.geldigVanaf ?? p.contract.startdatum ?? today;
-      await tx
-        .update(inzetten)
-        .set({ tarief: bedrag, tariefGeldigVanaf: geldigVanaf, functie: inzet.functie ?? t.functie })
-        .where(eq(inzetten.id, inzet.id));
-      if (inzet.tarief !== bedrag) {
-        await tx.insert(tarieven).values({ inzetId: inzet.id, functie: t.functie, bedrag, geldigVanaf, reden: "indexatie", bron: `E-mail ${p.emailId}` });
-      }
+      if (!inzet.functie && t.functie) await tx.update(inzetten).set({ functie: t.functie }).where(eq(inzetten.id, inzet.id));
+      // Via de historie (B-069/B-113): toekomst = gepland, vóór een latere regel = alleen historie, vóór de start = begrensd.
+      const r = await legTariefVast(tx, { inzetId: inzet.id, bedrag: t.bedrag, geldigVanaf, reden: "indexatie", bron: `E-mail ${p.emailId}`, functie: t.functie, today });
+      const med = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.id, inzet.medewerkerId), columns: { naam: true } });
+      tariefMeldingen.push(...tariefMelding(med?.naam ?? "inzet", t.bedrag.toFixed(2), r));
       geindexeerd.push(inzet.id);
     }
     // Indexatie-acties van dit contract en zijn kinderen zijn afgehandeld zodra een tarievenbrief is verwerkt
@@ -402,35 +459,80 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
         );
     }
 
-    await tx.update(emailsIn).set({ verwerkstatus: "verwerkt" }).where(eq(emailsIn.id, p.emailId));
     await tx.insert(auditLog).values({ userId, actie: "extractie.goedgekeurd", entiteit: "contract", entiteitId: contractId, details: { emailId: p.emailId, inzetIds, geindexeerd } });
-    return { contractId, inzetIds, geindexeerd };
+    return { contractId, inzetIds, geindexeerd, tariefMeldingen };
   });
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+function tariefMelding(naam: string, bedrag: string, r: TariefVastgelegd): string[] {
+  const m: string[] = [];
+  if (r.begrensdOpStart) m.push(`${naam}: ingangsdatum van € ${bedrag} begrensd op de startdatum ${r.geldigVanaf}`);
+  if (r.resultaat === "gepland") m.push(`${naam}: € ${bedrag} gaat in op ${r.geldigVanaf} (gepland)`);
+  if (r.resultaat === "historie") m.push(`${naam}: € ${bedrag} per ${r.geldigVanaf} alleen in de historie gezet; er geldt al een nieuwer tarief`);
+  return m;
+}
+
+/** Weigert als de gekozen inzet bij een andere medewerker hoort dan de gekozen/nieuwe medewerker. */
+export async function controleerInzetVanMedewerker(tx: Tx, inzetId: string, medewerkerId: string, naam: string): Promise<void> {
+  const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), with: { medewerker: true } });
+  if (inzet && inzet.medewerkerId !== medewerkerId) {
+    throw new Error(
+      `De gekozen inzet hoort bij ${inzet.medewerker?.naam ?? "een andere medewerker"}, niet bij ${naam}. Kies de juiste medewerker of laat een nieuwe inzet aanmaken.`,
+    );
+  }
+}
+
+export interface UitDienstAanpassing {
+  id: string;
+  /** Hoe de inzet vóór het uit dienst melden stond; "Weer in dienst" zet dit terug. */
+  vorige: { einddatum: string | null; einddatumType: string; status: string; notities: string | null };
+  naar: { einddatum: string | null; status: string };
+  /** De inzet zou pas na de uitdienstdatum starten: gaat niet door. */
+  nietGestart: boolean;
+}
+
+const UIT_DIENST_LOG = "inzet.uit_dienst_aangepast";
+
 /**
- * Markeert een medewerker als uit dienst: actief = false, alle lopende inzetten
- * beëindigd per de uitdienstdatum en hun open acties genegeerd.
+ * Markeert een medewerker als uit dienst (B-083/B-102): actief = false, en alleen de lopende inzetten
+ * die NA de uitdienstdatum doorlopen (einddatum later of geen einddatum) worden ingekort tot die datum.
+ * Een inzet met een eerdere einddatum blijft zoals hij is; een inzet die pas na de uitdienstdatum zou
+ * starten krijgt geen einddatum maar status "beëindigd" met een notitie dat hij niet doorgaat. De
+ * vorige stand komt per inzet in het audit-log, zodat "Weer in dienst" hem kan herstellen. Open acties
+ * van de aangepaste inzetten worden genegeerd.
  */
 export async function zetMedewerkerUitDienst(
   tx: Tx,
   medewerkerId: string,
   uitDienstOp: string,
-  opts: { extraInzetIds?: string[] } = {},
-): Promise<{ beeindigd: string[] }> {
+  opts: { extraInzetIds?: string[]; userId?: string | null } = {},
+): Promise<{ beeindigd: string[]; aangepast: UitDienstAanpassing[] }> {
   await tx.update(medewerkers).set({ actief: false, uitDienstOp }).where(eq(medewerkers.id, medewerkerId));
   const lopend = await tx.query.inzetten.findMany({
     where: and(eq(inzetten.medewerkerId, medewerkerId), inArray(inzetten.status, LOPENDE_STATUSSEN)),
   });
-  const ids = lopend.map((i) => i.id);
-  if (ids.length) {
-    await tx
-      .update(inzetten)
-      .set({ status: "beeindigd", einddatum: uitDienstOp, einddatumType: "vast" })
-      .where(inArray(inzetten.id, ids));
+  const aangepast: UitDienstAanpassing[] = [];
+  for (const i of lopend) {
+    const vorige = { einddatum: i.einddatum, einddatumType: i.einddatumType, status: i.status, notities: i.notities };
+    const nietGestart = Boolean(i.startdatum && i.startdatum > uitDienstOp);
+    if (nietGestart) {
+      const notitie = `Gaat niet door: medewerker uit dienst per ${uitDienstOp} (inzet zou starten op ${i.startdatum}).`;
+      await tx
+        .update(inzetten)
+        .set({ status: "beeindigd", notities: [i.notities, notitie].filter(Boolean).join("\n") })
+        .where(eq(inzetten.id, i.id));
+      aangepast.push({ id: i.id, vorige, naar: { einddatum: i.einddatum, status: "beeindigd" }, nietGestart });
+    } else if (i.einddatumType !== "vast" || !i.einddatum || i.einddatum > uitDienstOp) {
+      await tx.update(inzetten).set({ status: "beeindigd", einddatum: uitDienstOp, einddatumType: "vast" }).where(eq(inzetten.id, i.id));
+      aangepast.push({ id: i.id, vorige, naar: { einddatum: uitDienstOp, status: "beeindigd" }, nietGestart });
+    }
   }
+  for (const a of aangepast) {
+    await tx.insert(auditLog).values({ userId: opts.userId ?? null, actie: UIT_DIENST_LOG, entiteit: "inzet", entiteitId: a.id, details: { medewerkerId, uitDienstOp, vorige: a.vorige, naar: a.naar } });
+  }
+  const ids = aangepast.map((a) => a.id);
   const actieIds = [...new Set([...ids, ...(opts.extraInzetIds ?? [])])];
   if (actieIds.length) {
     await tx
@@ -438,12 +540,32 @@ export async function zetMedewerkerUitDienst(
       .set({ status: "genegeerd", afgerondOp: new Date() })
       .where(and(inArray(acties.inzetId, actieIds), inArray(acties.status, ["open", "conceptmail_klaar"])));
   }
-  return { beeindigd: ids };
+  return { beeindigd: ids, aangepast };
 }
 
-/** Maakt een uit-dienst-markering ongedaan (inzetten blijven zoals ze zijn). */
-export async function herstelMedewerkerInDienst(tx: Tx, medewerkerId: string): Promise<void> {
+/**
+ * Maakt een uit-dienst-markering ongedaan en zet de inzetten terug die door het uit dienst melden zijn
+ * aangepast (B-102), voor zover ze sindsdien niet anders zijn gewijzigd. Geeft de herstelde inzetten terug.
+ */
+export async function herstelMedewerkerInDienst(tx: Tx, medewerkerId: string): Promise<{ hersteld: string[] }> {
+  const m = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.id, medewerkerId) });
   await tx.update(medewerkers).set({ actief: true, uitDienstOp: null }).where(and(eq(medewerkers.id, medewerkerId), ne(medewerkers.actief, true)));
+  const hersteld: string[] = [];
+  if (!m?.uitDienstOp) return { hersteld };
+  const log = await tx.query.auditLog.findMany({ where: and(eq(auditLog.actie, UIT_DIENST_LOG), eq(auditLog.entiteit, "inzet")) });
+  for (const regel of log) {
+    const d = regel.details as { medewerkerId?: string; uitDienstOp?: string; vorige?: UitDienstAanpassing["vorige"]; naar?: UitDienstAanpassing["naar"] } | null;
+    if (!d?.vorige || d.medewerkerId !== medewerkerId || d.uitDienstOp !== m.uitDienstOp || !regel.entiteitId || hersteld.includes(regel.entiteitId)) continue;
+    const i = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, regel.entiteitId) });
+    // Alleen terugzetten als de inzet nog staat zoals het uit dienst melden hem achterliet.
+    if (!i || i.status !== d.naar?.status || (i.einddatum ?? null) !== (d.naar?.einddatum ?? null)) continue;
+    await tx
+      .update(inzetten)
+      .set({ einddatum: d.vorige.einddatum, einddatumType: d.vorige.einddatumType as typeof i.einddatumType, status: d.vorige.status as typeof i.status, notities: d.vorige.notities })
+      .where(eq(inzetten.id, i.id));
+    hersteld.push(i.id);
+  }
+  return { hersteld };
 }
 
 void isNull;

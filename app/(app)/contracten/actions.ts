@@ -7,7 +7,10 @@ import { db } from "@/lib/db";
 import { auditLog, contracten, contractSoort, contractStatus, einddatumType, indexatieSoort, indexatieWijze, projecten } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth/current-user";
 import { verhuisContractNaarKlant } from "@/lib/contracts/verhuis";
+import { optioneleMaandDag } from "@/lib/settings-schema";
 import type { ActionState } from "../inzetten/actions";
+import { formulierMelding } from "@/lib/formulier-meldingen";
+import { CONTRACT_LABELS } from "@/lib/formulier-labels";
 
 const opt = z
   .string()
@@ -40,7 +43,6 @@ const ContractSchema = z.object({
   intermediair: opt,
   eindklant: opt,
   indexatie: z.enum(indexatieSoort.enumValues),
-  indexatieMoment: opt.pipe(z.string().regex(/^\d{2}-\d{2}$/).nullable()),
   indexatieToelichting: opt,
   betalingstermijnDagen: optInt,
   facturatieFrequentie: opt,
@@ -49,7 +51,6 @@ const ContractSchema = z.object({
   samenvatting: opt,
   notities: opt,
   indexatieWijze: z.enum(indexatieWijze.enumValues).default("vooraf"),
-  indexatieAanvraagMoment: opt.pipe(z.string().regex(/^\d{2}-\d{2}$/).nullable()),
   indexatieKwartaal: optInt.pipe(z.number().int().min(1).max(4).nullable()),
   /** Bij een andere klant: inzetten en project van dit contract mee verhuizen. */
   verhuisInzetten: z.string().optional(),
@@ -57,11 +58,22 @@ const ContractSchema = z.object({
 
 export async function updateContract(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireUser();
-  const parsed = ContractSchema.safeParse(Object.fromEntries(formData.entries()));
+  const raw = Object.fromEntries(formData.entries());
+  // Indexatiemoment en aanvraagmoment: een dagveld en een maandkeuze (opslag "MM-DD"), zodat "1 juli" nooit "7 januari" wordt.
+  const moment = optioneleMaandDag(raw.indexatieMomentDag, raw.indexatieMomentMaand, "Indexatiemoment");
+  if (!moment.ok) return { ok: false, message: moment.fout };
+  const aanvraag = optioneleMaandDag(raw.indexatieAanvraagMomentDag, raw.indexatieAanvraagMomentMaand, "Aanvraagmoment indexatie");
+  if (!aanvraag.ok) return { ok: false, message: aanvraag.fout };
+  const parsed = ContractSchema.safeParse(raw);
   if (!parsed.success) {
-    return { ok: false, message: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+    return { ok: false, message: formulierMelding(parsed.error, CONTRACT_LABELS) };
   }
-  const { verhuisInzetten, ...d } = parsed.data;
+  // Een einddatum vóór de startdatum is geen geldige looptijd (B-081).
+  if (parsed.data.einddatumType === "vast" && parsed.data.einddatum && parsed.data.startdatum && parsed.data.einddatum < parsed.data.startdatum) {
+    return { ok: false, message: "Einddatum: deze ligt vóór de startdatum." };
+  }
+  const { verhuisInzetten, ...rest } = parsed.data;
+  const d = { ...rest, indexatieMoment: moment.waarde, indexatieAanvraagMoment: aanvraag.waarde };
   const current = await db.query.contracten.findFirst({ where: eq(contracten.id, d.id) });
   if (!current) return { ok: false, message: "Contract niet gevonden" };
   let verhuisd = 0;

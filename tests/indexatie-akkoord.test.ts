@@ -98,7 +98,7 @@ describe("indexatie-akkoord (indexatiebon Mobilis)", () => {
       db,
       { today: "2025-12-05" },
     );
-    expect(r.overgeslagen).toContain("Semere Fisseha");
+    expect(r.overgeslagen).toContain("Semere Fisseha (regel niet aangevinkt)");
     // 9 unieke inzetten (7 op OVT 1 zonder Semere + Paul/Boris op OVT 2); dubbele regels op dezelfde inzet tellen één keer per contract
     expect(new Set(r.bijgewerkt).size).toBe(9);
     expect(r.correctieActies).toHaveLength(1);
@@ -118,8 +118,8 @@ describe("indexatie-akkoord (indexatiebon Mobilis)", () => {
     expect(correctie.dedupeKey).toBe(`indexatie_verwerken:${contractId}:2025`);
     expect(correctie.emailInId).toBe(mailId);
     expect(correctie.omschrijving).toContain("week 44/2025");
-    expect(correctie.omschrijving).toContain("13812.48");
-    expect(correctie.omschrijving).toContain("25741.28");
+    expect(correctie.omschrijving).toContain("€ 13.812,48");
+    expect(correctie.omschrijving).toContain("€ 25.741,28");
     expect(correctie.vervaldatum).toBe("2025-12-19");
     expect((await db.query.emailsIn.findFirst({ where: (e, { eq }) => eq(e.id, mailId) }))!.verwerkstatus).toBe("verwerkt");
 
@@ -133,8 +133,10 @@ describe("indexatie-akkoord (indexatiebon Mobilis)", () => {
     const ctx = { klanten: await db.query.klanten.findMany(), medewerkers: await db.query.medewerkers.findMany() };
     const p = await buildIndexatieProposal(mail, ctx, db);
     const regels = p.regels.map((r) => ({ naam: r.naam, inzetId: r.inzetId, nieuwTarief: r.nieuwTarief, toepassen: Boolean(r.inzetId && r.nieuwTarief !== null) }));
+    // De bon is al verwerkt (B-066): dezelfde bon komt in een latere mail nogmaals binnen.
+    const [kopie] = await db.insert(emailsIn).values({ graphMessageId: "indexatie-kopie", verwerkstatus: "te_beoordelen", bodyText: mail.bodyText, extractieJson: mail.extractieJson }).returning();
     await applyIndexatie(
-      { emailId: mailId, klantId: p.klantId, percentage: 3, ingangsdatum: "2025-01-01", akkoordOp: "2025-12-02", periodeTmWeek: "2025-W44", correcties: p.correcties, regels },
+      { emailId: kopie.id, klantId: p.klantId, percentage: 3, ingangsdatum: "2025-01-01", akkoordOp: "2025-12-02", periodeTmWeek: "2025-W44", correcties: p.correcties, regels },
       null,
       db,
       { today: "2026-09-16" },

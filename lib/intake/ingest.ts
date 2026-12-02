@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { bijlagen, emailsIn } from "@/lib/db/schema";
 import { getMessage, listAttachments, downloadAttachment } from "@/lib/graph/mail";
 import { storeFile } from "@/lib/storage/blob";
+import { mimeUitInhoud, PDF_MIME } from "@/lib/storage/bestandstype";
 import { flattenFiles, isEmlFile, isMsgFile, nestedText, parseMime, parseMsg, type NestedMessage } from "./nested-mail";
 
 const MAX_BODY_CHARS = 60_000;
@@ -27,7 +28,9 @@ function isSupported(name: string, mime?: string): boolean {
  * already exists under another id is recognised on its `internetMessageId`.
  * Returns the emails_in row id and whether it was new.
  */
-export async function ingestMessage(graphMessageId: string): Promise<{ emailId: string; isNew: boolean }> {
+export const BIJLAGE_FOUT = "Bijlage(n) konden niet worden opgehaald";
+
+export async function ingestMessage(graphMessageId: string): Promise<{ emailId: string; isNew: boolean; bijlageFout?: boolean }> {
   const existing = await db.query.emailsIn.findFirst({ where: eq(emailsIn.graphMessageId, graphMessageId) });
   if (existing) return { emailId: existing.id, isNew: false };
 
@@ -62,7 +65,18 @@ export async function ingestMessage(graphMessageId: string): Promise<{ emailId: 
   }
 
   if (msg.hasAttachments) {
-    await ingestAttachments(row.id, messageId, row.bodyText);
+    // Een mislukte download breekt de sync niet af (B-067): de mail komt op "fout" met een melding en is
+    // met "Opnieuw verwerken" opnieuw op te halen; de rest van de run gaat door.
+    try {
+      await ingestAttachments(row.id, messageId, row.bodyText);
+    } catch (err) {
+      const reden = err instanceof Error ? err.message : String(err);
+      await db
+        .update(emailsIn)
+        .set({ verwerkstatus: "fout", fout: `${BIJLAGE_FOUT} (${reden}). Klik op ‘Opnieuw verwerken’ om het nog eens te proberen.` })
+        .where(eq(emailsIn.id, row.id));
+      return { emailId: row.id, isNew: true, bijlageFout: true };
+    }
   }
   return { emailId: row.id, isNew: true };
 }
@@ -80,9 +94,12 @@ export async function ingestAttachments(emailId: string, graphMessageId: string,
   const extraTekst: string[] = [];
   let ingesloten = 0;
 
-  const bewaar = async (attachmentId: string, naam: string, mime: string | null, buffer: Buffer, grootte?: number) => {
+  // Het type komt uit de inhoud (magic bytes), niet van de afzender: een `.pdf` met HTML erin
+  // wordt `application/octet-stream` en geen contract-PDF.
+  const bewaar = async (attachmentId: string, naam: string, buffer: Buffer, grootte?: number) => {
     if (bestaand.has(attachmentId)) return;
-    const stored = await storeFile(`contracten/${emailId}/${safeName(naam)}`, buffer, mime ?? undefined);
+    const mime = mimeUitInhoud(buffer, naam);
+    const stored = await storeFile(`contracten/${emailId}/${safeName(naam)}`, buffer, mime);
     await db.insert(bijlagen).values({
       emailInId: emailId,
       graphAttachmentId: attachmentId,
@@ -91,7 +108,7 @@ export async function ingestAttachments(emailId: string, graphMessageId: string,
       grootte: grootte ?? buffer.length,
       blobPathname: stored.pathname,
       blobUrl: stored.url,
-      isContract: /\.pdf$/i.test(naam),
+      isContract: mime === PDF_MIME,
     });
     bestaand.add(attachmentId);
     aantal++;
@@ -105,15 +122,15 @@ export async function ingestAttachments(emailId: string, graphMessageId: string,
       if (!isSupported(f.naam, f.mime ?? undefined)) continue;
       if (f.buffer.length > MAX_ATTACHMENT_BYTES) continue;
       const label = `${f.pad[f.pad.length - 1] ?? "ingesloten bericht"} › ${f.naam}`;
-      await bewaar(`${attachmentId}#${i}`, label, f.mime ?? (/\.pdf$/i.test(f.naam) ? "application/pdf" : null), f.buffer);
+      await bewaar(`${attachmentId}#${i}`, label, f.buffer);
     }
   };
 
   for (const meta of metas) {
     if (meta.isInline) continue;
     if (meta["@odata.type"] === "#microsoft.graph.itemAttachment") {
-      // Ingesloten Outlook-bericht: Graph levert de MIME-inhoud via $value.
-      if (bestaand.has(meta.id) || [...bestaand].some((id) => id?.startsWith(`${meta.id}#`))) continue;
+      // Ingesloten Outlook-bericht: Graph levert de MIME-inhoud via $value. Ook als de bestanden al zijn opgeslagen
+      // wordt het opnieuw uitgepakt, zodat de tekst in de body blijft staan (B-074); `bewaar` slaat bestaande over.
       try {
         const { buffer } = await downloadAttachment(graphMessageId, meta.id);
         await verwerkIngesloten(meta.id, await parseMime(buffer));
@@ -125,7 +142,6 @@ export async function ingestAttachments(emailId: string, graphMessageId: string,
     if (meta["@odata.type"] !== "#microsoft.graph.fileAttachment") continue;
     if ((meta.size ?? 0) > MAX_ATTACHMENT_BYTES) continue;
     if (isMsgFile(meta.name, meta.contentType) || isEmlFile(meta.name, meta.contentType)) {
-      if ([...bestaand].some((id) => id?.startsWith(`${meta.id}#`))) continue;
       try {
         const { buffer } = await downloadAttachment(graphMessageId, meta.id);
         await verwerkIngesloten(meta.id, isMsgFile(meta.name, meta.contentType) ? parseMsg(buffer) : await parseMime(buffer));
@@ -136,14 +152,36 @@ export async function ingestAttachments(emailId: string, graphMessageId: string,
     }
     if (!isSupported(meta.name, meta.contentType)) continue;
     if (bestaand.has(meta.id)) continue;
-    const { buffer, contentType } = await downloadAttachment(graphMessageId, meta.id);
-    await bewaar(meta.id, meta.name, meta.contentType ?? contentType ?? null, buffer, meta.size ?? buffer.length);
+    const { buffer } = await downloadAttachment(graphMessageId, meta.id);
+    await bewaar(meta.id, meta.name, buffer, meta.size ?? buffer.length);
   }
 
   if (extraTekst.length) {
-    const basis = (bodyText ?? "").split("\n--- Ingesloten bericht: ")[0];
-    const nieuw = `${basis}\n\n${extraTekst.join("\n\n")}`.slice(0, MAX_BODY_CHARS);
-    await db.update(emailsIn).set({ bodyText: nieuw }).where(eq(emailsIn.id, emailId));
+    const nieuw = voegIngeslotenTekstSamen(bodyText, extraTekst).slice(0, MAX_BODY_CHARS);
+    if (nieuw !== bodyText) await db.update(emailsIn).set({ bodyText: nieuw }).where(eq(emailsIn.id, emailId));
   }
   return { bijlagen: aantal, ingesloten };
+}
+
+const INGESLOTEN = "\n--- Ingesloten bericht: ";
+
+/**
+ * Bouwt de body opnieuw op uit de eigen tekst plus de tekst van de ingesloten berichten. Eerder
+ * uitgepakte tekst blijft staan als dat bericht nu niet (opnieuw) kon worden uitgepakt (B-074); een
+ * opnieuw uitgepakt bericht vervangt zijn oude tekst.
+ */
+export function voegIngeslotenTekstSamen(bodyText: string | null, extraTekst: string[]): string {
+  const [basis, ...oud] = (bodyText ?? "").split(INGESLOTEN);
+  const delen = (x: string[]) => x.map((d) => d.replace(/^--- Ingesloten bericht: /, "").trim()).filter(Boolean);
+  const oudeDelen = delen(oud);
+  const nieuweDelen = delen(`\n${extraTekst.join("\n\n")}`.split(INGESLOTEN));
+  const kop = (d: string) => d.split("\n")[0];
+  const resterend = [...nieuweDelen];
+  const samen: string[] = [];
+  for (const d of oudeDelen) {
+    const i = resterend.findIndex((n) => kop(n) === kop(d));
+    samen.push(i >= 0 ? resterend.splice(i, 1)[0] : d);
+  }
+  samen.push(...resterend);
+  return `${basis.trimEnd()}\n\n${samen.map((d) => `--- Ingesloten bericht: ${d}`).join("\n\n")}`;
 }

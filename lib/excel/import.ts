@@ -13,7 +13,8 @@ import {
   tarieven,
   users,
 } from "@/lib/db/schema";
-import { normalizeCompanyName, normalizeContractNumber, normalizePersonName, normalizeText, personMatchKey, tokenOverlap } from "@/lib/normalize";
+import { normalizeCompanyName, normalizeContractNumber, normalizeText, personMatchKey, tokenOverlap } from "@/lib/normalize";
+import { vindOfMaakMedewerker } from "@/lib/review/medewerker";
 import { periodesVoorJaar } from "@/lib/periods";
 import { findChildrenByPrefix, findParentByPrefix } from "@/lib/contracts/numbers";
 import type { ExcelInzetRow, ParsedFactureerOverzicht } from "./parse-factureeroverzicht";
@@ -82,14 +83,9 @@ async function ensureProject(tx: Tx, klantId: string, naam: string) {
 }
 
 async function ensureMedewerker(tx: Tx, naam: string) {
-  const norm = normalizePersonName(naam);
-  const existing = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.naamGenormaliseerd, norm) });
-  if (existing) return existing;
-  const [created] = await tx
-    .insert(medewerkers)
-    .values({ naam: naam.replace(/\s+/g, " ").trim(), naamGenormaliseerd: norm })
-    .returning();
-  return created;
+  // Identiteit op de volledige naam (B-070), berekend uit `naam` en niet uit de opgeslagen kolom.
+  const { id } = await vindOfMaakMedewerker(tx, naam);
+  return (await tx.query.medewerkers.findFirst({ where: eq(medewerkers.id, id) }))!;
 }
 
 async function ensureContactpersoon(tx: Tx, klantId: string, naam: string, email: string | null) {
@@ -215,7 +211,17 @@ export async function importFactureerOverzicht(db: Db, parsed: ParsedFactureerOv
 
       let inzetId: string;
       if (existing) {
-        await tx.update(inzetten).set(values).where(eq(inzetten.id, existing.id));
+        // Opnieuw importeren: een inzet die sinds de import met de hand of via een goedgekeurde mail is gewijzigd
+        // (tariefhistorie van buiten de import, of later bijgewerkt) houdt zijn tarief, status, einddatum en notities (B-071).
+        const historie = await tx.query.tarieven.findMany({ where: eq(tarieven.inzetId, existing.id), columns: { bron: true } });
+        const gewijzigd =
+          historie.some((t) => t.bron !== "Excel-import") || existing.updatedAt.getTime() - existing.createdAt.getTime() > 60_000;
+        const set: Partial<typeof values> = { ...values };
+        if (gewijzigd) {
+          for (const k of ["tarief", "tariefGeldigVanaf", "status", "einddatum", "einddatumType", "notities"] as const) delete set[k];
+          result.waarschuwingen.push(`Rij ${row.rij}: ${medewerker.naam} is sinds de import gewijzigd; tarief, status, einddatum en notities niet overschreven`);
+        }
+        await tx.update(inzetten).set(set).where(eq(inzetten.id, existing.id));
         inzetId = existing.id;
       } else {
         const [created] = await tx.insert(inzetten).values(values).returning();
@@ -330,7 +336,8 @@ export async function importFactureerOverzicht(db: Db, parsed: ParsedFactureerOv
           })
           .onConflictDoUpdate({
             target: [facturatieRegels.periodeId, facturatieRegels.inzetId],
-            set: { waar: regel.waar, opmerking: opmerking || null },
+            // Een bestaande opmerking (en de vinkjes) blijven staan; alleen een lege opmerking wordt aangevuld (B-071).
+            set: { waar: sql`coalesce(${facturatieRegels.waar}, excluded.waar)`, opmerking: sql`coalesce(${facturatieRegels.opmerking}, excluded.opmerking)` },
           })
           .returning();
         result.facturatieRegels += inserted.length;

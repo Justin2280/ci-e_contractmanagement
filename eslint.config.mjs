@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Werkmappen van agents (git-worktrees met eigen node_modules en .next).
+    ".claude/**",
   ]),
 ]);
 

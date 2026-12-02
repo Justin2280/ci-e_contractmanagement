@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { inzetten, klanten, medewerkers, projecten, type inzetStatus } from "@/lib/db/schema";
+import { contactpersonen, contracten, inzetten, klanten, medewerkers, projecten, type inzetStatus } from "@/lib/db/schema";
 
 export type InzetStatusValue = (typeof inzetStatus.enumValues)[number];
 
@@ -13,6 +13,20 @@ export interface InzetFilter {
 
 export const LOPENDE_STATUSSEN: InzetStatusValue[] = ["actief", "verlengen", "in_contact", "contract_wachten"];
 
+/** Alleen letters en cijfers, in kleine letters: "Nieuw-Zuid" en "nieuw zuid" worden allebei "nieuwzuid". */
+export const kaal = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
+
+/**
+ * Zoekterm over medewerker, klant, project, contractnummer (gekoppeld én als tekst) en contactpersoon,
+ * ongevoelig voor hoofdletters, spaties en streepjes (B-099).
+ */
+function zoekConditie(q: string): SQL {
+  const kolommen = [medewerkers.naam, klanten.naam, projecten.naam, inzetten.contractnummerTekst, contracten.nummer, contactpersonen.naam];
+  const term = kaal(q);
+  if (!term) return or(...kolommen.map((k) => ilike(k, `%${q}%`)))!;
+  return or(...kolommen.map((k) => sql`regexp_replace(translate(lower(coalesce(${k}, '')), 'áàäâãéèëêíìïîóòöôõúùüûçñ', 'aaaaaeeeeiiiiooooouuuucn'), '[^a-z0-9]+', '', 'g') like ${`%${term}%`}`))!;
+}
+
 export async function listInzetten(filter: InzetFilter = {}) {
   const conds: SQL[] = [];
   const status = filter.status ?? "lopend";
@@ -20,17 +34,7 @@ export async function listInzetten(filter: InzetFilter = {}) {
   else if (status !== "alle") conds.push(eq(inzetten.status, status));
   if (filter.klantId) conds.push(eq(inzetten.klantId, filter.klantId));
   if (filter.medewerkerId) conds.push(eq(inzetten.medewerkerId, filter.medewerkerId));
-  if (filter.q) {
-    const q = `%${filter.q}%`;
-    conds.push(
-      or(
-        ilike(medewerkers.naam, q),
-        ilike(klanten.naam, q),
-        ilike(projecten.naam, q),
-        ilike(inzetten.contractnummerTekst, q),
-      )!,
-    );
-  }
+  if (filter.q) conds.push(zoekConditie(filter.q));
 
   const rows = await db
     .select({ id: inzetten.id })
@@ -38,6 +42,8 @@ export async function listInzetten(filter: InzetFilter = {}) {
     .leftJoin(medewerkers, eq(inzetten.medewerkerId, medewerkers.id))
     .leftJoin(klanten, eq(inzetten.klantId, klanten.id))
     .leftJoin(projecten, eq(inzetten.projectId, projecten.id))
+    .leftJoin(contracten, eq(inzetten.contractId, contracten.id))
+    .leftJoin(contactpersonen, eq(inzetten.contactpersoonId, contactpersonen.id))
     .where(conds.length ? and(...conds) : undefined)
     .orderBy(asc(medewerkers.naam), desc(inzetten.startdatum));
 

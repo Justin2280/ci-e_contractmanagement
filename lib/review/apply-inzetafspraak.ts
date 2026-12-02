@@ -1,8 +1,12 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { claimMailVoorVerwerken } from "./mail-status";
 import { db as defaultDb, type Db } from "@/lib/db";
-import { acties, auditLog, contactpersonen, emailsIn, inzetten, klanten, medewerkers, projecten, tarieven } from "@/lib/db/schema";
-import { normalizeCompanyName, normalizePersonName } from "@/lib/normalize";
+import { acties, auditLog, contactpersonen, inzetten, klanten, projecten, tarieven } from "@/lib/db/schema";
+import { normalizeCompanyName } from "@/lib/normalize";
+import { vindOfMaakMedewerker } from "./medewerker";
+import { vindContact, vindProject } from "./koppelen";
+import { controleerInzetVanMedewerker } from "./approve";
 import { todayIso } from "@/lib/format";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -65,6 +69,8 @@ export async function applyInzetafspraak(
   const p = ApplyInzetafspraakSchema.parse(payload);
   const today = opts.today ?? todayIso();
   return database.transaction(async (tx) => {
+    // Eenmalig: een al verwerkte of genegeerde mail wordt geweigerd (B-066, B-114).
+    await claimMailVoorVerwerken(tx, p.emailId);
     let klantId = p.klantId;
     if (!klantId && p.nieuweKlantNaam) {
       const norm = normalizeCompanyName(p.nieuweKlantNaam);
@@ -74,23 +80,19 @@ export async function applyInzetafspraak(
 
     let projectId: string | null = null;
     if (klantId && p.project.naam) {
-      const bestaand = (await tx.query.projecten.findMany({ where: eq(projecten.klantId, klantId) })).find(
-        (x) => x.naam.toLowerCase() === p.project.naam!.toLowerCase(),
-      );
+      const bestaand = vindProject(await tx.query.projecten.findMany({ where: eq(projecten.klantId, klantId) }), p.project.naam);
       projectId = bestaand?.id ?? (await tx.insert(projecten).values({ klantId, naam: p.project.naam, code: p.project.code, locatie: p.project.locatie }).returning())[0].id;
     }
 
+    // Geen dubbel contact: zelfde e-mail of zelfde volledige naam (B-119).
     if (klantId && p.contactpersoon?.toevoegen && p.contactpersoon.email) {
       const bestaand = await tx.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, klantId) });
-      if (!bestaand.some((c) => (c.email ?? "").toLowerCase() === p.contactpersoon!.email!.toLowerCase())) {
+      if (!vindContact(bestaand, p.contactpersoon)) {
         await tx.insert(contactpersonen).values({ klantId, naam: p.contactpersoon.naam ?? p.contactpersoon.email, email: p.contactpersoon.email, rol: p.contactpersoon.rol });
       }
     }
-    const contact = klantId
-      ? (await tx.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, klantId) })).find(
-          (c) => (c.email ?? "").toLowerCase() === (p.contactpersoon?.email ?? "").toLowerCase(),
-        )
-      : undefined;
+    const contact =
+      klantId && p.contactpersoon?.email ? (vindContact(await tx.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, klantId) }), p.contactpersoon) ?? undefined) : undefined;
 
     const inzetIds: string[] = [];
     const overgeslagen: string[] = [];
@@ -101,12 +103,10 @@ export async function applyInzetafspraak(
         overgeslagen.push(persoon.naam);
         continue;
       }
-      let medewerkerId = persoon.medewerkerId;
-      if (!medewerkerId) {
-        const norm = normalizePersonName(persoon.naam);
-        const bestaand = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.naamGenormaliseerd, norm) });
-        medewerkerId = bestaand?.id ?? (await tx.insert(medewerkers).values({ naam: persoon.naam, naamGenormaliseerd: norm, functie: persoon.functie }).returning())[0].id;
-      }
+      // Geen medewerker gekozen = "Nieuwe medewerker": dan ook echt een nieuwe (B-070).
+      const medewerkerId = persoon.medewerkerId ?? (await vindOfMaakMedewerker(tx, persoon.naam, { functie: persoon.functie, nieuw: true })).id;
+      // De inzet van een andere medewerker wordt nooit overschreven (B-065).
+      if (persoon.bestaandeInzetId) await controleerInzetVanMedewerker(tx, persoon.bestaandeInzetId, medewerkerId, persoon.naam);
       const tariefStr = persoon.tarief !== null ? persoon.tarief.toFixed(2) : null;
       const values = {
         medewerkerId,
@@ -188,7 +188,6 @@ export async function applyInzetafspraak(
         .where(and(inArray(acties.inzetId, inzetIds), eq(acties.soort, "contract_opvragen"), inArray(acties.status, ["open", "conceptmail_klaar"])));
     }
 
-    await tx.update(emailsIn).set({ verwerkstatus: "verwerkt" }).where(eq(emailsIn.id, p.emailId));
     await tx.insert(auditLog).values({
       userId,
       actie: "inzetafspraak.toegepast",

@@ -2,6 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, auditLog, einddatumType, inzetten } from "@/lib/db/schema";
+import { todayIso } from "@/lib/format";
 
 export const MAIL_DOELEN = ["geen", "verzoek_verlenging", "bevestig_verlenging", "bevestig_beeindiging"] as const;
 export type MailDoel = (typeof MAIL_DOELEN)[number];
@@ -39,13 +40,27 @@ export const EindeBesluitSchema = z
   .refine((v) => v.besluit !== "verlengen" || (v.einddatumType ?? "vast") !== "vast" || Boolean(v.datum), { message: "Vul de nieuwe einddatum in.", path: ["datum"] });
 export type EindeBesluit = z.infer<typeof EindeBesluitSchema>;
 
-const AFGESLOTEN_SOORTEN = ["einde_beoordelen", "verlenging_uitvragen", "einddatum_controleren"] as const;
+const AFGESLOTEN_SOORTEN = ["einde_beoordelen", "verlenging_uitvragen", "einddatum_controleren"];
+/** Bij beëindigen zijn ook deze vragen over de inzet achterhaald (B-103). */
+const AFGESLOTEN_BIJ_BEEINDIGEN = ["indexatie_voorstellen"];
+/** Ook een verstuurde vraag (wacht op reactie) is na het besluit beantwoord (B-044). */
+const NIET_AFGEHANDELD = ["open", "conceptmail_klaar", "verstuurd"] as const;
+
+/**
+ * Dedupe-sleutel van de mail-actie bij een einde-besluit. De opruimronde van de dagelijkse run laat acties met deze
+ * sleutel met rust zolang de mail nog niet verstuurd is (B-040); de engine maakt zelf nooit zo'n sleutel.
+ */
+export const BESLUIT_MAIL_PREFIX = "einde_besluit:";
+export function isBesluitMailActie(a: { dedupeKey: string | null }): boolean {
+  return Boolean(a.dedupeKey?.startsWith(BESLUIT_MAIL_PREFIX));
+}
 
 /**
  * Legt het besluit over het einde van een inzet vast: beëindigen per de
  * einddatum, per een andere datum, of verlengen. Sluit de bijbehorende
- * acties af. Als er een mail moet volgen, blijft (of komt) één actie
- * `einde_beoordelen` open waarop de conceptmail wordt gemaakt.
+ * acties af (ook een verstuurde vraag). Als er een mail moet volgen, blijft
+ * (of komt) één actie open waarop de conceptmail wordt gemaakt; die krijgt
+ * een eigen sleutel zodat de dagelijkse run hem niet opruimt.
  */
 export async function besluitEindeInzet(input: EindeBesluit, userId: string | null, database: Db = defaultDb): Promise<{ inzetId: string; mailActieId: string | null }> {
   const v = EindeBesluitSchema.parse(input);
@@ -66,26 +81,40 @@ export async function besluitEindeInzet(input: EindeBesluit, userId: string | nu
             };
     await tx.update(inzetten).set(patch).where(eq(inzetten.id, v.inzetId));
 
-    // Open acties over dit einde afronden; de eventuele mail-actie blijft open.
-    const open = await tx.query.acties.findMany({
-      where: and(eq(acties.inzetId, v.inzetId), inArray(acties.status, ["open", "conceptmail_klaar"]), inArray(acties.soort, [...AFGESLOTEN_SOORTEN])),
-    });
+    // Acties over dit einde (in elke nog niet afgehandelde status) afronden; de eventuele mail-actie blijft open.
+    const soorten = [...AFGESLOTEN_SOORTEN, ...(patch.status === "beeindigd" ? AFGESLOTEN_BIJ_BEEINDIGEN : [])];
+    const open = (await tx.query.acties.findMany({ where: and(eq(acties.inzetId, v.inzetId), inArray(acties.status, [...NIET_AFGEHANDELD])) })).filter((a) =>
+      soorten.includes(a.soort),
+    );
     let mailActieId: string | null = null;
     if (v.mail !== "geen") {
-      const bestaande = open.find((a) => a.id === v.actieId) ?? open.find((a) => a.soort === "einde_beoordelen");
-      if (bestaande) mailActieId = bestaande.id;
-      else {
-        const wie = `${inzet.medewerker.naam} bij ${inzet.klant?.naam ?? "?"}${inzet.project ? ` (${inzet.project.naam})` : ""}`;
+      const wie = `${inzet.medewerker.naam} bij ${inzet.klant?.naam ?? "?"}${inzet.project ? ` (${inzet.project.naam})` : ""}`;
+      const titel = `${MAIL_DOEL_LABELS[v.mail]}: ${wie}`;
+      const omschrijving = `Besluit: ${besluitLabel(v)}. Stuur nog de mail "${MAIL_DOEL_LABELS[v.mail].toLowerCase()}".`;
+      const sleutel = `${BESLUIT_MAIL_PREFIX}${v.inzetId}:${crypto.randomUUID()}`;
+      // Bij voorkeur de actie waarop het besluit werd genomen, anders een openstaande einde-/verlengingsactie.
+      const bestaande =
+        open.find((a) => a.id === v.actieId) ??
+        open.find((a) => a.soort === "einde_beoordelen" && a.status !== "verstuurd") ??
+        open.find((a) => a.soort === "verlenging_uitvragen" && a.status !== "verstuurd");
+      if (bestaande) {
+        mailActieId = bestaande.id;
+        await tx
+          .update(acties)
+          .set({ titel, omschrijving, dedupeKey: sleutel, status: bestaande.status === "verstuurd" ? "open" : bestaande.status, opvolgenOp: null, afgerondOp: null })
+          .where(eq(acties.id, bestaande.id));
+      } else {
         const [a] = await tx
           .insert(acties)
           .values({
             soort: "einde_beoordelen",
-            titel: `${MAIL_DOEL_LABELS[v.mail]}: ${wie}`,
-            omschrijving: `Aangemaakt bij het besluit "${besluitLabel(v)}".`,
+            titel,
+            omschrijving,
+            dedupeKey: sleutel,
             inzetId: v.inzetId,
             contractId: inzet.contractId,
             medewerkerId: inzet.medewerkerId,
-            vervaldatum: new Date().toISOString().slice(0, 10),
+            vervaldatum: todayIso(),
             toegewezenUserId: inzet.actiehouderUserId ?? userId,
           })
           .returning();

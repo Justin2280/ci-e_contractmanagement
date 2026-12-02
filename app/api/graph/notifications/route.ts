@@ -53,8 +53,9 @@ export async function POST(request: NextRequest) {
         }
         const id = n.resourceData?.id;
         if (!id) continue;
-        const { emailId, isNew } = await ingestMessage(id);
-        if (isNew) await processEmail(emailId);
+        // Een mislukte bijlage-download zet de mail op "fout" (B-067); die wordt niet zonder bijlage verwerkt.
+        const { emailId, isNew, bijlageFout } = await ingestMessage(id);
+        if (isNew && !bijlageFout) await processEmail(emailId);
       } catch (err) {
         console.error("Graph notification verwerking mislukt", err);
       }

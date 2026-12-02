@@ -18,7 +18,9 @@ export function duplicaatToelichting(keeper: { onderwerp: string | null; ontvang
  * Per groep blijft de meest gevorderde rij (verwerkt > te beoordelen > nieuw/fout > genegeerd),
  * bij gelijke stand de oudste. Rijen die al verwerkt zijn worden nooit gedegradeerd. Idempotent.
  */
-export async function markDuplicateMails(database: Db = defaultDb): Promise<{ gemarkeerd: number; groepen: number }> {
+export const DUBBEL_VERWERKT = "Let op: dezelfde mail is twee keer goedgekeurd";
+
+export async function markDuplicateMails(database: Db = defaultDb): Promise<{ gemarkeerd: number; groepen: number; dubbelVerwerkt: number }> {
   const rows = await database.query.emailsIn.findMany({
     where: isNotNull(emailsIn.internetMessageId),
     columns: { id: true, internetMessageId: true, onderwerp: true, ontvangenOp: true, verwerkstatus: true, createdAt: true, classificatieToelichting: true },
@@ -31,6 +33,7 @@ export async function markDuplicateMails(database: Db = defaultDb): Promise<{ ge
 
   let gemarkeerd = 0;
   let aantalGroepen = 0;
+  let dubbelVerwerkt = 0;
   for (const groep of groepen.values()) {
     if (groep.length < 2) continue;
     aantalGroepen++;
@@ -38,6 +41,16 @@ export async function markDuplicateMails(database: Db = defaultDb): Promise<{ ge
       (a, b) => (RANG[b.verwerkstatus] ?? 0) - (RANG[a.verwerkstatus] ?? 0) || a.createdAt.getTime() - b.createdAt.getTime(),
     );
     const toelichting = duplicaatToelichting(keeper);
+    // Twee al goedgekeurde rijen: alleen melden (B-085), niets terugdraaien; de beoordelaar ziet het bij de mail.
+    const verwerkt = groep.filter((r) => r.verwerkstatus === "verwerkt");
+    if (verwerkt.length > 1) {
+      dubbelVerwerkt++;
+      const melding = `${DUBBEL_VERWERKT} (${verwerkt.length}×, “${keeper.onderwerp?.trim() || "(geen onderwerp)"}”). Controleer op dubbele contracten, inzetten en tarieven.`;
+      for (const r of verwerkt) {
+        if (r.classificatieToelichting?.startsWith(DUBBEL_VERWERKT)) continue;
+        await database.update(emailsIn).set({ classificatieToelichting: melding }).where(eq(emailsIn.id, r.id));
+      }
+    }
     for (const dup of rest) {
       if (dup.verwerkstatus === "verwerkt") continue;
       if (dup.verwerkstatus === "genegeerd" && dup.classificatieToelichting === toelichting) continue;
@@ -48,5 +61,6 @@ export async function markDuplicateMails(database: Db = defaultDb): Promise<{ ge
       gemarkeerd++;
     }
   }
-  return { gemarkeerd, groepen: aantalGroepen };
+  if (dubbelVerwerkt) console.warn(`${dubbelVerwerkt} mail(s) zijn dubbel goedgekeurd; zie de melding bij de mail.`);
+  return { gemarkeerd, groepen: aantalGroepen, dubbelVerwerkt };
 }

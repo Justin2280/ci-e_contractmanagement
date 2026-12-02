@@ -4,18 +4,39 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { listKlanten } from "@/lib/queries/master";
 import { KLANT_SOORT_LABELS } from "@/lib/labels";
 import { NieuweKlantForm } from "./nieuwe-klant-form";
+import { Plus } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const metadata = { title: "Klanten" };
 
-export default async function KlantenPage() {
+export default async function KlantenPage({ searchParams }: PageProps<"/klanten">) {
+  const nieuw = (await searchParams).nieuw === "1";
   const rows = await listKlanten();
   return (
     <div>
-      <PageHeader title="Klanten" description="Opdrachtgevers, contactpersonen en factuureisen." />
-      <div className="mb-4 rounded-lg border bg-muted/30 p-3">
-        <NieuweKlantForm />
-      </div>
-      <div className="rounded-lg border">
+      <PageHeader
+        title="Klanten"
+        description="Klanten, contactpersonen en factuureisen."
+        actions={
+          nieuw ? null : (
+            <Link href="/klanten?nieuw=1" className={buttonVariants()}>
+              <Plus className="size-4" aria-hidden /> Nieuwe klant
+            </Link>
+          )
+        }
+      />
+      {nieuw ? (
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle>Nieuwe klant</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <NieuweKlantForm />
+          </CardContent>
+        </Card>
+      ) : null}
+      <div className="overflow-x-auto rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>

@@ -3,11 +3,13 @@ import { PageHeader } from "@/components/app/page-header";
 import { InzetStatusBadge, INZET_STATUS_LABELS } from "@/components/app/status-badge";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Plus } from "lucide-react";
 import { listInzetten, type InzetFilter } from "@/lib/queries/inzetten";
-import { listKlanten } from "@/lib/queries/master";
-import { fmtDateShort, fmtMoney } from "@/lib/format";
-import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
+import { listKlanten, listMedewerkers, listProjecten } from "@/lib/queries/master";
+import { fmtDateShort, fmtMoney, todayIso } from "@/lib/format";
+import { aantal, eindeTekst } from "@/lib/labels";
+import { NieuweInzet } from "./nieuwe-inzet";
 import { parseSort, sorteerInzetten } from "@/lib/inzetten/sort";
 import { SortHeader } from "@/components/app/sort-header";
 
@@ -21,7 +23,10 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
     q: typeof sp.q === "string" && sp.q ? sp.q : undefined,
   };
   const sort = parseSort(sp);
-  const [gevonden, klanten] = await Promise.all([listInzetten(filter), listKlanten()]);
+  const nieuw = sp.nieuw === "1";
+  const [gevonden, klanten, medewerkers, projecten] = await Promise.all([listInzetten(filter), listKlanten(), nieuw ? listMedewerkers() : [], nieuw ? listProjecten() : []]);
+  const filtersActief = !!(filter.q || filter.klantId || (typeof sp.status === "string" && sp.status !== "lopend"));
+  const today = todayIso();
   const rows = sorteerInzetten(gevonden, sort.kolom, sort.dir);
   // Filters die in de koppen en het formulier behouden blijven bij sorteren.
   const urlFilter = { status: typeof sp.status === "string" ? sp.status : undefined, klant: filter.klantId, q: filter.q };
@@ -30,8 +35,23 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
     <div>
       <PageHeader
         title="Inzetten"
-        description="Wie zit waar, op welk contract en tegen welk tarief. Dit vervangt het tabblad Contractoverzicht."
+        description="Wie zit waar, op welk contract en tegen welk tarief."
+        actions={
+          nieuw ? null : (
+            <Link href="/inzetten?nieuw=1" className={buttonVariants()}>
+              <Plus className="size-4" aria-hidden /> Nieuwe inzet
+            </Link>
+          )
+        }
       />
+
+      {nieuw ? (
+        <NieuweInzet
+          medewerkers={medewerkers.map((m) => m.naam)}
+          klanten={klanten.map((k) => ({ id: k.id, label: k.naam }))}
+          projecten={projecten.map((p) => ({ id: p.id, label: p.naam, klantId: p.klantId }))}
+        />
+      ) : null}
 
       <form className="mb-4 flex flex-wrap items-end gap-3" method="get">
         <input type="hidden" name="sort" value={sort.kolom} />
@@ -40,7 +60,7 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
           <label className="text-xs text-muted-foreground" htmlFor="q">
             Zoeken
           </label>
-          <Input id="q" name="q" placeholder="Medewerker, klant, project, contract…" defaultValue={filter.q ?? ""} className="w-64" />
+          <Input id="q" name="q" placeholder="Naam, klant, project, contractnummer…" defaultValue={filter.q ?? ""} className="w-72 max-w-full" />
         </div>
         <div className="space-y-1">
           <label className="text-xs text-muted-foreground" htmlFor="status">
@@ -72,7 +92,12 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
         <Button type="submit" variant="secondary">
           Filter
         </Button>
-        <span className="text-sm text-muted-foreground">{rows.length} inzetten</span>
+        {filtersActief ? (
+          <Link href="/inzetten" className={buttonVariants({ variant: "ghost" })}>
+            Filters wissen
+          </Link>
+        ) : null}
+        <span className="text-sm text-muted-foreground">{aantal(rows.length, "inzet", "inzetten")}</span>
       </form>
 
       <div className="overflow-x-auto rounded-lg border">
@@ -122,7 +147,14 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
                 <TableCell className="text-right tabular-nums">{fmtMoney(i.tarief)}</TableCell>
                 <TableCell className="tabular-nums">{fmtDateShort(i.startdatum)}</TableCell>
                 <TableCell className="tabular-nums">
-                  {i.einddatumType === "vast" ? fmtDateShort(i.einddatum) : EINDDATUM_TYPE_LABELS[i.einddatumType]}
+                  {i.einddatumType === "vast" && i.einddatum && i.einddatum < today && i.status !== "beeindigd" ? (
+                    <span className="font-medium text-red-700" title="De einddatum is verstreken terwijl de inzet nog niet is beëindigd">
+                      {fmtDateShort(i.einddatum)}
+                      <span className="block text-xs font-normal">verstreken</span>
+                    </span>
+                  ) : (
+                    eindeTekst(i.einddatumType, i.einddatum, fmtDateShort)
+                  )}
                 </TableCell>
                 <TableCell>
                   <InzetStatusBadge status={i.status} />
@@ -134,7 +166,17 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
             {rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={10} className="py-8 text-center text-muted-foreground">
-                  Geen inzetten gevonden. Importeer het Excel-overzicht met <code>pnpm import:excel</code>.
+                  <p>Geen inzetten gevonden.</p>
+                  <div className="mt-3 flex justify-center gap-2">
+                    {filtersActief ? (
+                      <Link href="/inzetten" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                        Filters wissen
+                      </Link>
+                    ) : null}
+                    <Link href="/inzetten?nieuw=1" className={buttonVariants({ variant: filtersActief ? "ghost" : "outline", size: "sm" })}>
+                      Nieuwe inzet
+                    </Link>
+                  </div>
                 </TableCell>
               </TableRow>
             ) : null}

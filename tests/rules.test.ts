@@ -22,7 +22,28 @@ function inzet(over: Partial<RegelInzet> = {}): RegelInzet {
   };
 }
 
-const base = { settings: DEFAULT_SETTINGS, periodes: [] };
+const base = { settings: DEFAULT_SETTINGS };
+
+describe("opzegtermijn langer dan de voorlooptijd (B-045)", () => {
+  const lang = (today: string, einddatum = "2026-12-31") =>
+    evalueerRegels({ ...base, today, inzetten: [inzet({ einddatum, contract: { ...inzet().contract!, opzegtermijnDagen: 90 } })] }).find((a) => a.soort === "verlenging_uitvragen");
+
+  it("verschijnt opzegtermijn + 14 dagen voor het einde, met een uiterste datum die nog niet voorbij is", () => {
+    // Instelling 60 dagen, opzegtermijn 90: drempel = max(60, 90 + 14) = 104 dagen.
+    expect(lang("2026-09-17")).toBeUndefined();
+    const v = lang("2026-09-18")!;
+    expect(v).toBeTruthy();
+    expect(v.omschrijving).toContain("uiterlijk 02-10-2026");
+    expect(v.vervaldatum).toBe("2026-10-02");
+  });
+
+  it("noemt geen uiterste datum in het verleden als de inzet pas na de opzegdatum in beeld komt", () => {
+    const v = lang("2026-11-20")!;
+    expect(v.vervaldatum).toBe("2026-11-20");
+    expect(v.omschrijving).not.toContain("uiterlijk 02-10-2026");
+    expect(v.omschrijving).toContain("al verstreken");
+  });
+});
 
 describe("regels-engine", () => {
   it("vraagt verlenging uit binnen de termijn, met opzegtermijn verrekend", () => {
@@ -61,6 +82,17 @@ describe("regels-engine", () => {
     expect(c.vervaldatum).toBe("2026-04-15");
   });
 
+  it("hertest B: geen kwartaalcheck voor een inzet die pas in dit kwartaal is begonnen of nog moet beginnen", () => {
+    const check = (start: string, today: string) =>
+      evalueerRegels({ ...base, today, inzetten: [inzet({ startdatum: start, einddatum: null, einddatumType: "ntb" })] }).filter((a) => a.soort === "einddatum_controleren");
+    // Gestart op 2 november: de controle van 15 oktober (Q4) ligt vóór de start en zou meteen "over tijd" zijn.
+    expect(check("2026-11-02", "2026-12-02")).toHaveLength(0);
+    // Nog niet begonnen (ook zonder het vinkje "nog niet definitief").
+    expect(check("2027-02-01", "2026-12-02")).toHaveLength(0);
+    // Het kwartaal erna komt de controle gewoon.
+    expect(check("2026-11-02", "2027-01-05").map((a) => a.dedupeKey)).toEqual(["einddatum_controleren:i1:2027Q1"]);
+  });
+
   it("plant indexatie per contract vóór het indexatiemoment", () => {
     const c = { id: "c2", nummer: "VHB-RAM-2022-005", indexatie: "jaarlijks_cbs", indexatieMoment: "01-01", opzegtermijnDagen: null, reviewStatus: "goedgekeurd", heeftDocument: true };
     const out = evalueerRegels({
@@ -85,18 +117,6 @@ describe("regels-engine", () => {
   it("vraagt een contract op als een gestarte inzet geen contract heeft", () => {
     const out = evalueerRegels({ ...base, today: "2026-04-01", inzetten: [inzet({ contractId: null, contract: null, contractnummerTekst: null })] });
     expect(out.find((a) => a.soort === "contract_opvragen")?.dedupeKey).toBe("contract_opvragen:i1:2026");
-  });
-
-  it("vraagt urenbonnen op na afloop van een periode", () => {
-    const out = evalueerRegels({
-      ...base,
-      today: "2026-02-02",
-      inzetten: [],
-      periodes: [{ id: "p1", jaar: 2026, nummer: 1, einddatum: "2026-01-28", ontbrekendeUrenbonnen: [{ inzetId: "i1", medewerkerNaam: "X", klantNaam: "Y" }] }],
-    });
-    expect(out.find((a) => a.soort === "urenbon_opvragen")?.dedupeKey).toBe("urenbon_opvragen:p1");
-    const tooEarly = evalueerRegels({ ...base, today: "2026-01-29", inzetten: [], periodes: [{ id: "p1", jaar: 2026, nummer: 1, einddatum: "2026-01-28", ontbrekendeUrenbonnen: [{ inzetId: "i1", medewerkerNaam: "X", klantNaam: "Y" }] }] });
-    expect(tooEarly).toHaveLength(0);
   });
 
   it("negeert beëindigde inzetten", () => {
@@ -144,7 +164,7 @@ describe("indexatie achteraf (correctie, Mobilis-praktijk)", () => {
     expect(a.omschrijving).toContain("Stuur het verzoek voor 09-09-2026");
     expect(a.titel).toContain("Indexatie 2026");
     expect(a.omschrijving).toContain("CBS 7112");
-    expect(a.omschrijving).toContain("€ 92.60");
+    expect(a.omschrijving).toContain("€ 92,60");
   });
 
   it("schuift de uiterlijke datum mee met de lopende periode", () => {
@@ -154,7 +174,7 @@ describe("indexatie achteraf (correctie, Mobilis-praktijk)", () => {
     expect(a.vervaldatum).toBe("2026-10-07");
     expect(a.omschrijving).toContain("Stuur het verzoek voor 07-10-2026");
     // Periode 10 loopt over 5 dagen af: de bon wordt opgemaakt als die is afgesloten (zoals 2024/2025: t/m week 40).
-    expect(a.omschrijving).toContain("week 1 t/m week 40 (periode 10, loopt t/m 2026-10-07) en vanaf periode 11 (week 41)");
+    expect(a.omschrijving).toContain("week 1 t/m week 40 (periode 10, loopt t/m 07-10-2026) en vanaf periode 11 (week 41)");
   });
 
   it("gebruikt het vaste aanvraagmoment alleen bij indexatie in overleg (geen CBS-reeks om op te wachten)", () => {
@@ -180,9 +200,9 @@ describe("indexatie achteraf (correctie, Mobilis-praktijk)", () => {
     expect(a.omschrijving).not.toContain("3,1 %");
     // 16-09-2026 valt in periode 10; de laatst afgesloten periode is 9 (week 33–36).
     expect(a.omschrijving).toContain("Tarieven staan op prijspeil 01-01-2025; indexeren naar 01-01-2026.");
-    expect(a.omschrijving).toContain("week 1 t/m week 36 (periode 9, afgesloten 2026-09-09) en vanaf periode 10 (week 37)");
-    expect(a.omschrijving).toContain("Betreft: Dhr. W.S. Terpstra (€ 92.60).");
-    expect(a.omschrijving).toContain("Niet indexeren (gestart in 2026, prijspeil 2026): Peter Broek (start 2026-02-01)");
+    expect(a.omschrijving).toContain("week 1 t/m week 36 (periode 9, afgesloten 09-09-2026) en vanaf periode 10 (week 37)");
+    expect(a.omschrijving).toContain("Betreft: Dhr. W.S. Terpstra (€ 92,60).");
+    expect(a.omschrijving).toContain("Niet indexeren (gestart in 2026, prijspeil 2026): Peter Broek (start 01-02-2026)");
     expect(a.inzetId).toBe("i1");
 
     // Alleen mensen die dit jaar startten: niets aan te vragen.
@@ -194,7 +214,7 @@ describe("indexatie achteraf (correctie, Mobilis-praktijk)", () => {
     const nog = achteraf({}, { laatsteTariefwijziging: "2025-01-01" });
     const out = evalueerRegels({ ...base, today: "2026-09-16", inzetten: [verwerkt, nog], cbs: cbs2 });
     const a = out.find((x) => x.soort === "indexatie_aanvragen")!;
-    expect(a.omschrijving).toContain("Betreft: Dhr. W.S. Terpstra (€ 92.60).");
+    expect(a.omschrijving).toContain("Betreft: Dhr. W.S. Terpstra (€ 92,60).");
     expect(a.omschrijving).toContain("Al op prijspeil 2026: Jelle Schenk.");
     expect(evalueerRegels({ ...base, today: "2026-09-16", inzetten: [verwerkt], cbs: cbs2 }).filter((x) => x.soort === "indexatie_aanvragen")).toHaveLength(0);
   });
@@ -209,7 +229,7 @@ describe("indexatie achteraf (correctie, Mobilis-praktijk)", () => {
     const broek = achteraf({}, { id: "i6", medewerkerId: "m6", medewerkerNaam: "Peter Broek", status: "beeindigd", einddatum: "2026-11-01", einddatumType: "vast" });
     const lopend = achteraf({}, { id: "i7", medewerkerId: "m7", medewerkerNaam: "Walter Terpstra" });
     const a = evalueerRegels({ ...base, today: "2026-10-02", inzetten: [glenn, broek, lopend], cbs: cbs2 }).find((x) => x.soort === "indexatie_aanvragen")!;
-    expect(a.omschrijving).toContain("Betreft: Walter Terpstra (€ 92.60).");
+    expect(a.omschrijving).toContain("Betreft: Walter Terpstra (€ 92,60).");
     expect(a.omschrijving).not.toContain("Glenn");
     expect(a.omschrijving).not.toContain("Broek");
     expect(a.inzetId).toBe("i7");
@@ -245,7 +265,7 @@ describe("tariefverhoging voorstellen zonder indexatieclausule", () => {
     expect(a.vervaldatum).toBe("2026-04-01");
     expect(a.omschrijving).toContain("11 maanden geleden");
     expect(a.omschrijving).toContain("CBS 7112");
-    expect(a.omschrijving).toContain("88.46"); // 84,25 + 5 %
+    expect(a.omschrijving).toContain("88,46"); // 84,25 + 5 %
   });
 
   it("fires immediately when a verlenging is already open, and mentions combining them", () => {
@@ -262,5 +282,137 @@ describe("tariefverhoging voorstellen zonder indexatieclausule", () => {
       const out = evalueerRegels({ ...base, today: "2026-03-01", inzetten: [zonderClausule({ contract: { ...zonderClausule().contract!, indexatie } })], cbs });
       expect(out.some((a) => a.soort === "indexatie_voorstellen")).toBe(false);
     }
+  });
+});
+
+describe("indexatie achteraf: raamcontract met meerdere nadere overeenkomsten (B-041) en periode 13 (B-053)", () => {
+  const cbs = { 1: { tekst: "CBS Q1 2026 4,6 %", percentage: 4.6 } };
+  const novk = (id: string, naam: string, cid: string, cstart: string, start: string): RegelInzet => ({
+    id,
+    medewerkerId: id,
+    medewerkerNaam: naam,
+    klantNaam: "NZ",
+    projectNaam: null,
+    status: "actief",
+    startdatum: start,
+    einddatum: null,
+    einddatumType: "einde_opdracht",
+    contractId: cid,
+    contractnummerTekst: null,
+    actiehouderUserId: null,
+    tarief: 100,
+    laatsteTariefwijziging: start,
+    contract: {
+      id: cid,
+      nummer: cid,
+      indexatie: "jaarlijks_cbs",
+      indexatieMoment: "01-01",
+      indexatieWijze: "achteraf_correctie",
+      indexatieKwartaal: 1,
+      startdatum: cstart,
+      indexatieStartdatum: "2020-01-01",
+      indexatieContractId: "RAAM",
+      indexatieContractNummer: "RAAM",
+      opzegtermijnDagen: null,
+      reviewStatus: "goedgekeurd",
+      heeftDocument: true,
+    },
+  });
+  const paul = novk("paul", "Paul", "NOVK-A", "2022-01-01", "2022-02-01");
+  const jan = novk("jan", "Jan", "NOVK-B", "2026-03-01", "2026-03-01");
+  // Piet werkte al langer, maar valt sinds dit jaar onder een nieuwe NOVK: alleen hij valt af, niet de hele aanvraag.
+  const piet = novk("piet", "Piet", "NOVK-C", "2026-02-01", "2024-05-01");
+
+  it("maakt de aanvraag ongeacht de volgorde; een NOVK van dit jaar sluit alleen die inzet uit", () => {
+    for (const volgorde of [
+      [paul, jan, piet],
+      [jan, piet, paul],
+      [piet, paul, jan],
+    ]) {
+      const a = evalueerRegels({ today: "2026-10-01", settings: DEFAULT_SETTINGS, cbsPerKwartaal: cbs, inzetten: volgorde }).filter((x) => x.soort === "indexatie_aanvragen");
+      expect(a.map((x) => x.dedupeKey)).toEqual(["indexatie_aanvragen:RAAM:2026"]);
+      expect(a[0].omschrijving).toContain("Betreft: Paul (€ 100,00).");
+      expect(a[0].omschrijving).toContain("Jan");
+      expect(a[0].omschrijving).toContain("Piet");
+      expect(a[0].inzetId).toBe("paul");
+    }
+  });
+
+  it("het eerste jaar van het raamcontract (niet van een NOVK) slaat de aanvraag over", () => {
+    const nieuwRaam = { ...paul, contract: { ...paul.contract!, indexatieStartdatum: "2026-01-15" } };
+    expect(evalueerRegels({ today: "2026-10-01", settings: DEFAULT_SETTINGS, cbsPerKwartaal: cbs, inzetten: [nieuwRaam] }).filter((x) => x.soort === "indexatie_aanvragen")).toHaveLength(0);
+  });
+
+  it("noemt in de laatste week van periode 13 periode 1 van het volgende jaar, niet periode 14 (week 53)", () => {
+    const a = evalueerRegels({ today: "2026-12-28", settings: DEFAULT_SETTINGS, cbsPerKwartaal: cbs, inzetten: [paul] }).find((x) => x.soort === "indexatie_aanvragen")!;
+    expect(a.omschrijving).not.toContain("periode 14");
+    expect(a.omschrijving).not.toContain("week 53");
+    expect(a.omschrijving).toContain("t/m week 52 (periode 13, loopt t/m 31-12-2026) en vanaf periode 1 van 2027 het nieuwe tarief");
+  });
+});
+
+describe("toelichtingen in gewone notatie (B-097, B-110)", () => {
+  const ISO = /\b\d{4}-\d{2}-\d{2}\b/;
+  const BEDRAG_MET_PUNT = /€ \d+\.\d{2}\b/;
+
+  it("verlenging: dd-mm-jjjj, ook bij de opzegdatum; de sleutel blijft gelijk", () => {
+    const v = evalueerRegels({ ...base, today: "2026-08-15", inzetten: [inzet()] }).find((a) => a.soort === "verlenging_uitvragen")!;
+    expect(v.omschrijving).toContain("Inzet eindigt op 30-09-2026 (over 46 dagen).");
+    expect(v.omschrijving).toContain("uiterlijk 31-08-2026 duidelijkheid");
+    expect(v.omschrijving).not.toMatch(ISO);
+    expect(v.dedupeKey).toBe("verlenging_uitvragen:i1:2026-09-30");
+  });
+
+  it("einde beoordelen: dd-mm-jjjj, ook voor het contract", () => {
+    const e = evalueerRegels({ ...base, today: "2026-10-15", inzetten: [inzet({ contract: { ...inzet().contract!, einddatum: "2026-09-30" } })] }).find((a) => a.soort === "einde_beoordelen")!;
+    expect(e.omschrijving).toContain("De inzet liep tot 30-09-2026 en staat nog op lopend.");
+    expect(e.omschrijving).toContain("liep af op 30-09-2026");
+    expect(e.omschrijving).not.toMatch(ISO);
+    expect(e.dedupeKey).toBe("einde_beoordelen:i1:2026-09-30");
+  });
+
+  it("tariefvoorstel: datum dd-mm-jjjj en bedragen met komma", () => {
+    const zonder = inzet({ einddatum: "2029-12-31", tarief: 118, laatsteTariefwijziging: "2024-01-01", contract: { ...inzet().contract!, indexatie: "geen" } });
+    const cbs = { tekst: "CBS 7112 jaarmutatie 2e kwartaal 2026: 5,04 %", percentage: 5.04 };
+    const a = evalueerRegels({ ...base, today: "2026-12-02", inzetten: [zonder], cbs }).find((x) => x.soort === "indexatie_voorstellen")!;
+    expect(a.omschrijving).toContain("Laatste tariefwijziging 01-01-2024 (35 maanden geleden)");
+    expect(a.omschrijving).toContain("huidig tarief € 118,00");
+    expect(a.omschrijving).toContain("voorstel € 123,95");
+    expect(a.omschrijving).not.toMatch(ISO);
+    expect(a.omschrijving).not.toMatch(BEDRAG_MET_PUNT);
+  });
+
+  it("indexatie vooraf en achteraf: dd-mm-jjjj en bedragen met komma", () => {
+    const c = { id: "c2", nummer: "VHB-RAM-2022-005", indexatie: "jaarlijks_cbs", indexatieMoment: "01-01", opzegtermijnDagen: null, reviewStatus: "goedgekeurd", heeftDocument: true };
+    const vooraf = evalueerRegels({ ...base, today: "2026-11-25", inzetten: [inzet({ contract: c, einddatum: null, einddatumType: "einde_opdracht" })] }).find((a) => a.soort === "indexatie_aanvragen")!;
+    expect(vooraf.omschrijving).toContain("Tarieven worden per 01-01-2027 geïndexeerd");
+    expect(vooraf.dedupeKey).toBe("indexatie_aanvragen:c2:2027");
+
+    const achteraf = inzet({
+      einddatum: null,
+      einddatumType: "einde_opdracht",
+      tarief: 1234.5,
+      startdatum: "2024-01-08",
+      contract: { ...c, nummer: "21116-037C", indexatieWijze: "achteraf_correctie", startdatum: "2022-07-01" },
+    });
+    const nieuw = { ...achteraf, id: "i9", medewerkerId: "m9", medewerkerNaam: "Peter Broek", startdatum: "2026-02-01" };
+    const cbs = { tekst: "CBS 7112 jaarmutatie 2e kwartaal 2026: 5,0 %", percentage: 5 };
+    const a = evalueerRegels({ ...base, today: "2026-09-16", inzetten: [achteraf, nieuw], cbs }).find((x) => x.soort === "indexatie_aanvragen")!;
+    expect(a.omschrijving).toContain("Tarieven staan op prijspeil 01-01-2025");
+    expect(a.omschrijving).toContain("(€ 1.234,50)");
+    expect(a.omschrijving).toContain("Peter Broek (start 01-02-2026)");
+    expect(a.omschrijving).toContain("(periode 9, afgesloten 09-09-2026)");
+    expect(a.omschrijving).not.toMatch(ISO);
+    expect(a.omschrijving).not.toMatch(BEDRAG_MET_PUNT);
+    expect(a.dedupeKey).toBe("indexatie_aanvragen:c2:2026");
+  });
+
+  it("contract opvragen: dd-mm-jjjj", () => {
+    const zonderContract = { contractId: null, contract: null, contractnummerTekst: null };
+    const wacht = evalueerRegels({ ...base, today: "2026-11-20", inzetten: [inzet({ ...zonderContract, status: "contract_wachten", startdatum: "2026-11-02" })] }).find((a) => a.soort === "contract_opvragen")!;
+    expect(wacht.omschrijving).toContain("per 02-11-2026 gestart");
+    const zonder = evalueerRegels({ ...base, today: "2026-04-01", inzetten: [inzet(zonderContract)] }).find((a) => a.soort === "contract_opvragen")!;
+    expect(zonder.omschrijving).toContain("Inzet is gestart op 01-03-2026");
+    expect(zonder.dedupeKey).toBe("contract_opvragen:i1:2026");
   });
 });

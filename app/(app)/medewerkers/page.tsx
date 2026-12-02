@@ -53,7 +53,7 @@ export default async function MedewerkersPage({ searchParams }: PageProps<"/mede
                     {m.lopend.length === 0 ? <span className="text-xs text-muted-foreground">Geen</span> : null}
                   </div>
                 </TableCell>
-                <TableCell className="text-muted-foreground">{m.inzetten.length} inzet(ten)</TableCell>
+                <TableCell className="text-muted-foreground">{m.inzetten.length === 1 ? "1 inzet" : `${m.inzetten.length} inzetten`}</TableCell>
               </TableRow>
             ))}
           </TableBody>

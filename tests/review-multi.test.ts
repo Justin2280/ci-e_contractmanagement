@@ -159,7 +159,10 @@ describe("review with parent contracts, multiple inzetten and uit dienst", () =>
     const proposal = await buildReviewProposal(mail, await ctx());
     const payload = payloadFrom(mail.id, proposal, userId);
     payload.personen = payload.personen.filter((p) => p.naam === "Walter Terpstra").map((p) => ({ ...p, bestaandeInzetId: null }));
-    await approveExtraction(payload, userId);
+    // Dezelfde mail nogmaals goedkeuren wordt geweigerd (B-066); hetzelfde document in een tweede mail maakt geen dubbele inzet.
+    await expect(approveExtraction(payload, userId)).rejects.toThrow(/al verwerkt/);
+    const [kopie] = await db.insert(emailsIn).values({ graphMessageId: "m-aanvulling-kopie", classificatie: "contract", verwerkstatus: "te_beoordelen", extractieJson: mail.extractieJson }).returning();
+    await approveExtraction({ ...payload, emailId: kopie.id }, userId);
     const after = (await db.query.inzetten.findMany({ where: (i, { eq }) => eq(i.medewerkerId, walterId) })).length;
     expect(after).toBe(before);
   });

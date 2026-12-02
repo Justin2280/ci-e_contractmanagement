@@ -1,13 +1,17 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
+import { formulierWaarden, useFormulierActie } from "@/components/app/formulier-waarden";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { Settings } from "@/lib/settings";
+import { MaandDagVeld } from "@/components/app/maand-dag-veld";
 import { addVoorbeeld, fetchSentCandidates, importSentAsVoorbeelden, renewSubscription, updateRegels, updateStijl, updateTevredenheid, updateUser, verstuurMaandoverzicht, type SentCandidate } from "./actions";
 import type { ActionState } from "../inzetten/actions";
+
+const MAANDEN = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
 
 const Msg = ({ state }: { state: ActionState }) => (state ? <span className={state.ok ? "text-xs text-emerald-700" : "text-xs text-destructive"}>{state.message}</span> : null);
 
@@ -20,50 +24,58 @@ function F({ label, children }: { label: string; children: React.ReactNode }) {
   );
 }
 
-export function RegelsForm({ settings }: { settings: Settings }) {
-  const [state, action, pending] = useActionState<ActionState, FormData>(updateRegels, null);
+/** Zichtbare reden onder een knop die uit staat omdat de koppeling met de mailbox ontbreekt (B-089, 3C-F16). */
+const NietBeschikbaar = () => <p className="w-full text-xs text-amber-800">Niet beschikbaar: de koppeling met de mailbox is niet ingesteld (vraag de beheerder).</p>;
+
+const AlleenBeheerder = () => <p className="text-xs text-muted-foreground">Alleen een beheerder kan dit wijzigen.</p>;
+
+export function RegelsForm({ settings, isAdmin }: { settings: Settings; isAdmin: boolean }) {
+  const [state, action, pending, versie] = useFormulierActie<ActionState>(updateRegels);
+  const v = formulierWaarden(state);
+  const d = (naam: keyof Settings) => v.tekst(naam, String(settings[naam]));
   return (
-    <form action={action} className="grid gap-3 sm:grid-cols-2">
+    <form action={action} noValidate>
+      {/* key: na elke actie opnieuw opbouwen, bij een fout met de ingevulde waarden (B-104). */}
+      <div key={versie} className="grid gap-3 sm:grid-cols-2">
       <F label="Verlenging uitvragen (dagen vóór einddatum)">
-        <Input name="verlengingDagenVooraf" type="number" defaultValue={settings.verlengingDagenVooraf} />
+        <Input name="verlengingDagenVooraf" type="number" defaultValue={d("verlengingDagenVooraf")} />
       </F>
       <F label="Indexatie aanvragen (weken vóór indexatiemoment)">
-        <Input name="indexatieWekenVooraf" type="number" defaultValue={settings.indexatieWekenVooraf} />
+        <Input name="indexatieWekenVooraf" type="number" defaultValue={d("indexatieWekenVooraf")} />
       </F>
-      <F label="Indexatie achteraf: aanvraagmoment (MM-DD, CBS-cijfers bekend)">
-        <Input name="indexatieAchterafAanvraagMoment" defaultValue={settings.indexatieAchterafAanvraagMoment} placeholder="09-15" />
+      <F label="Indexatie achteraf: aanvraagmoment (dag en maand, CBS-cijfers bekend)">
+        <MaandDagVeld naam="indexatieAchterafAanvraagMoment" waarde={v.maandDag("indexatieAchterafAanvraagMoment", settings.indexatieAchterafAanvraagMoment)} />
       </F>
       <F label="Tariefverhoging voorstellen na (maanden zonder wijziging, geen clausule)">
-        <Input name="indexatieVoorstelNaMaanden" type="number" defaultValue={settings.indexatieVoorstelNaMaanden} />
+        <Input name="indexatieVoorstelNaMaanden" type="number" defaultValue={d("indexatieVoorstelNaMaanden")} />
       </F>
       <F label="Herinnering na verstuurde mail zonder reactie (dagen)">
-        <Input name="opvolgenNaDagen" type="number" defaultValue={settings.opvolgenNaDagen} />
+        <Input name="opvolgenNaDagen" type="number" defaultValue={d("opvolgenNaDagen")} />
       </F>
       <F label="Contract opvragen (dagen na start zonder contract)">
-        <Input name="contractOpvragenDagenNaStart" type="number" defaultValue={settings.contractOpvragenDagenNaStart} />
-      </F>
-      <F label="Urenbonnen opvragen (dagen na periode-einde)">
-        <Input name="urenbonDagenNaPeriode" type="number" defaultValue={settings.urenbonDagenNaPeriode} />
+        <Input name="contractOpvragenDagenNaStart" type="number" defaultValue={d("contractOpvragenDagenNaStart")} />
       </F>
       <F label="Einde beoordelen: beslissen binnen (dagen na de einddatum)">
-        <Input name="eindeBeoordelenDagenNa" type="number" min={0} max={90} defaultValue={settings.eindeBeoordelenDagenNa} />
+        <Input name="eindeBeoordelenDagenNa" type="number" min={0} max={90} defaultValue={d("eindeBeoordelenDagenNa")} />
       </F>
       <F label="Weekdag van de wekelijkse herinneringsmail (1 = ma … 7 = zo)">
-        <Input name="reminderWeekdag" type="number" min={1} max={7} defaultValue={settings.reminderWeekdag} />
+        <Input name="reminderWeekdag" type="number" min={1} max={7} defaultValue={d("reminderWeekdag")} />
       </F>
       <F label="Maandoverzicht inzetten: ontvangers (komma-gescheiden)">
-        <Input name="maandoverzichtOntvangers" defaultValue={settings.maandoverzichtOntvangers} placeholder="directie@ci-engineers.com" />
+        <Input name="maandoverzichtOntvangers" defaultValue={d("maandoverzichtOntvangers")} placeholder="directie@ci-engineers.com" disabled={!isAdmin} />
       </F>
       <F label="Maandoverzicht: dag van de maand">
-        <Input name="maandoverzichtDag" type="number" min={1} max={28} defaultValue={settings.maandoverzichtDag} />
+        <Input name="maandoverzichtDag" type="number" min={1} max={28} defaultValue={d("maandoverzichtDag")} disabled={!isAdmin} />
       </F>
       <div className="space-y-2 pt-5 text-sm">
         <label className="flex items-center gap-2">
-          <input type="checkbox" name="einddatumControleKwartaal" defaultChecked={settings.einddatumControleKwartaal} /> Kwartaalcheck bij inzet zonder vaste einddatum
+          <input type="checkbox" name="einddatumControleKwartaal" defaultChecked={v.vinkje("einddatumControleKwartaal", settings.einddatumControleKwartaal)} /> Kwartaalcheck bij inzet zonder vaste einddatum
         </label>
         <label className="flex items-center gap-2">
-          <input type="checkbox" name="maandoverzichtActief" defaultChecked={settings.maandoverzichtActief} /> Maandoverzicht van lopende en toekomstige inzetten mailen
+          <input type="checkbox" name="maandoverzichtActief" defaultChecked={v.vinkje("maandoverzichtActief", settings.maandoverzichtActief)} disabled={!isAdmin} /> Maandoverzicht van lopende en toekomstige inzetten
+          mailen
         </label>
+        {isAdmin ? null : <p className="text-xs text-muted-foreground">De instellingen van het maandoverzicht kan alleen een beheerder wijzigen.</p>}
       </div>
       <div className="flex items-center gap-2 sm:col-span-2">
         <Button type="submit" disabled={pending}>
@@ -71,33 +83,53 @@ export function RegelsForm({ settings }: { settings: Settings }) {
         </Button>
         <Msg state={state} />
       </div>
+      </div>
     </form>
   );
 }
 
-export function TevredenheidForm({ settings }: { settings: Settings }) {
-  const [state, action, pending] = useActionState<ActionState, FormData>(updateTevredenheid, null);
+export function TevredenheidForm({ settings, isAdmin }: { settings: Settings; isAdmin: boolean }) {
+  const [state, action, pending, versie] = useFormulierActie<ActionState>(updateTevredenheid);
+  const v = formulierWaarden(state);
+  const d = (naam: keyof Settings) => v.tekst(naam, String(settings[naam]));
+  const jaarlijks = v.heeftFout ? null : settings.tevredenheidJaarlijksDatum;
   return (
-    <form action={action} className="grid gap-3 sm:grid-cols-2">
-      <F label="Link medewerkerformulier (Forms)">
-        <Input name="tevredenheidFormMedewerker" defaultValue={settings.tevredenheidFormMedewerker} />
+    <form action={action} noValidate>
+      {/* Forms-links en uitnodigingen gaan naar klanten: alleen een beheerder wijzigt ze. key: zie RegelsForm. */}
+      <fieldset key={versie} disabled={!isAdmin} className="grid gap-3 sm:grid-cols-2">
+      <F label="Link naar het medewerkerformulier (Microsoft Forms)">
+        <Input name="tevredenheidFormMedewerker" defaultValue={d("tevredenheidFormMedewerker")} />
       </F>
-      <F label="Link jaarlijks algemeen formulier (Forms)">
-        <Input name="tevredenheidFormJaarlijks" defaultValue={settings.tevredenheidFormJaarlijks} />
+      <F label="Link naar het jaarlijkse algemene formulier (Microsoft Forms)">
+        <Input name="tevredenheidFormJaarlijks" defaultValue={d("tevredenheidFormJaarlijks")} />
       </F>
-      <F label="Jaarlijks formulier versturen op (MM-DD)">
-        <Input name="tevredenheidJaarlijksDatum" defaultValue={settings.tevredenheidJaarlijksDatum} placeholder="01-15" />
+      <F label="Jaarlijks formulier versturen op (dag en maand)">
+        <div className="flex gap-2">
+          <Input name="tevredenheidJaarlijksDag" type="number" min={1} max={31} className="w-20" defaultValue={jaarlijks ? String(Number(jaarlijks.slice(3, 5))) : v.tekst("tevredenheidJaarlijksDag", "")} aria-label="Dag" />
+          <select
+            name="tevredenheidJaarlijksMaand"
+            defaultValue={jaarlijks ? String(Number(jaarlijks.slice(0, 2))) : v.tekst("tevredenheidJaarlijksMaand", "1")}
+            className="h-9 rounded-md border bg-background px-2 text-sm"
+            aria-label="Maand"
+          >
+            {MAANDEN.map((m, i) => (
+              <option key={m} value={String(i + 1)}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
       </F>
       <F label="Gemiste rondes nog inhalen tot (dagen)">
-        <Input name="tevredenheidInhaalDagen" type="number" min={0} max={365} defaultValue={settings.tevredenheidInhaalDagen} />
+        <Input name="tevredenheidInhaalDagen" type="number" min={0} max={365} defaultValue={d("tevredenheidInhaalDagen")} />
       </F>
       <div className="space-y-2 text-sm sm:col-span-2">
         <label className="flex items-center gap-2">
-          <input type="checkbox" name="tevredenheidActief" defaultChecked={settings.tevredenheidActief} /> Uitnodigingen automatisch klaarzetten (een maand na de start, daarna jaarlijks; en het
+          <input type="checkbox" name="tevredenheidActief" defaultChecked={v.vinkje("tevredenheidActief", settings.tevredenheidActief)} /> Uitnodigingen automatisch klaarzetten (een maand na de start, daarna jaarlijks; en het
           jaarlijkse formulier)
         </label>
         <label className="flex items-center gap-2">
-          <input type="checkbox" name="tevredenheidMedewerkerVragen" defaultChecked={settings.tevredenheidMedewerkerVragen} /> Medewerker vooraf (intern) vragen wie de projectleider
+          <input type="checkbox" name="tevredenheidMedewerkerVragen" defaultChecked={v.vinkje("tevredenheidMedewerkerVragen", settings.tevredenheidMedewerkerVragen)} /> Medewerker vooraf (intern) vragen wie de projectleider
           is, als die nog niet bekend is
         </label>
       </div>
@@ -106,32 +138,47 @@ export function TevredenheidForm({ settings }: { settings: Settings }) {
           Opslaan
         </Button>
         <Msg state={state} />
+        {isAdmin ? null : <AlleenBeheerder />}
       </div>
+      </fieldset>
     </form>
   );
 }
 
-export function StijlForm({ settings }: { settings: Settings }) {
-  const [state, action, pending] = useActionState<ActionState, FormData>(updateStijl, null);
+export function StijlForm({ settings, isAdmin }: { settings: Settings; isAdmin: boolean }) {
+  const [state, action, pending, versie] = useFormulierActie<ActionState>(updateStijl);
+  const v = formulierWaarden(state);
+  const d = (naam: keyof Settings) => v.tekst(naam, String(settings[naam]));
   return (
-    <form action={action} className="grid gap-3">
-      <F label="Stijlinstructies (hoe schrijf jij? aanhef, toon, lengte, wat je nooit doet; leeg laten = standaardstijl van Justin)">
+    <form action={action}>
+      <div key={versie} className="grid gap-3">
+      {/* De stijltekst is lang en wordt zelden aangepast: ingeklapt (M5). Ingeklapt wordt hij wel gewoon meegestuurd. */}
+      <details className="rounded-md border" open={v.heeftFout || undefined}>
+        <summary className="cursor-pointer select-none px-3 py-2 text-sm">
+          <span className="font-medium">Stijlinstructies</span>
+          <span className="ml-2 text-xs text-muted-foreground">hoe de app voor jou schrijft (aanhef, toon, lengte) — klik om te bekijken of aan te passen</span>
+        </summary>
+        <div className="border-t p-3">
         <Textarea
           name="stijlInstructies"
+          aria-label="Stijlinstructies"
           rows={14}
-          defaultValue={settings.stijlInstructies}
+          defaultValue={d("stijlInstructies")}
           placeholder={"Bv. Informeel maar zakelijk. Aanhef 'Hoi <voornaam>,' bij bekende contacten, anders 'Beste <voornaam>,'. Korte alinea's, geen bullets. Afsluiten met 'Met vriendelijke groet, Justin'."}
         />
-      </F>
+        <p className="mt-1 text-xs text-muted-foreground">Leeg laten = de standaardstijl van Justin.</p>
+        </div>
+      </details>
       <div className="grid gap-3 sm:grid-cols-2">
         <F label="Afzendernaam">
-          <Input name="afzenderNaam" defaultValue={settings.afzenderNaam} />
+          <Input name="afzenderNaam" defaultValue={d("afzenderNaam")} />
         </F>
         <F label="Handtekening (wordt onderaan gebruikt)">
-          <Textarea name="handtekening" rows={8} defaultValue={settings.handtekening} placeholder={"Met vriendelijke groet,\nJustin de Weert\nCI-Engineers B.V. · 06 …"} />
+          <Textarea name="handtekening" rows={8} defaultValue={d("handtekening")} placeholder={"Met vriendelijke groet,\nJustin de Weert\nCI-Engineers B.V. · 06 …"} />
         </F>
         <F label="Standaard cc bij externe mails (optioneel)">
-          <Input name="standaardCc" defaultValue={settings.standaardCc} placeholder="directie@ci-engineers.com" />
+          <Input name="standaardCc" defaultValue={d("standaardCc")} placeholder="directie@ci-engineers.com" disabled={!isAdmin} />
+          {isAdmin ? null : <AlleenBeheerder />}
         </F>
       </div>
       <div className="flex items-center gap-2">
@@ -139,6 +186,7 @@ export function StijlForm({ settings }: { settings: Settings }) {
           Opslaan
         </Button>
         <Msg state={state} />
+      </div>
       </div>
     </form>
   );
@@ -177,7 +225,7 @@ export function SentImport({ enabled }: { enabled: boolean }) {
   return (
     <div className="space-y-2 rounded-md border p-3">
       <div className="text-sm font-medium">Importeren uit Verzonden items</div>
-      <p className="text-xs text-muted-foreground">Haalt je recente verzonden mails op (via Microsoft Graph) en filtert op contract-gerelateerde onderwerpen. Kies welke je als voorbeeld wilt bewaren.</p>
+      <p className="text-xs text-muted-foreground">Haalt je recente verzonden mails op en laat de mails over contracten zien. Kies welke je als voorbeeld wilt bewaren.</p>
       <Button
         type="button"
         variant="outline"
@@ -193,6 +241,7 @@ export function SentImport({ enabled }: { enabled: boolean }) {
       >
         {pending ? "Ophalen…" : "Verzonden mails ophalen"}
       </Button>
+      {enabled ? null : <NietBeschikbaar />}
       {msg ? <div className="text-xs text-muted-foreground">{msg}</div> : null}
       {items.length ? (
         <div className="max-h-80 space-y-1 overflow-auto">
@@ -272,26 +321,30 @@ export function UserForm({ user, canEdit }: { user: { id: string; naam: string |
   );
 }
 
-export function MaandoverzichtButton({ enabled, ontvangers }: { enabled: boolean; ontvangers: string }) {
+export function MaandoverzichtButton({ enabled, ontvangers, isAdmin }: { enabled: boolean; ontvangers: string; isAdmin: boolean }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(verstuurMaandoverzicht, null);
   return (
     <form action={action} className="flex flex-wrap items-center gap-2">
-      <Button type="submit" size="sm" variant="outline" disabled={!enabled || pending}>
+      <Button type="submit" size="sm" variant="outline" disabled={!enabled || !isAdmin || pending}>
         {pending ? "Versturen…" : `Maandoverzicht nu versturen naar ${ontvangers || "(geen ontvangers)"}`}
       </Button>
       <Msg state={state} />
+      {isAdmin ? null : <span className="text-xs text-muted-foreground">Alleen een beheerder kan het maandoverzicht versturen.</span>}
+      {enabled ? null : <NietBeschikbaar />}
     </form>
   );
 }
 
-export function RenewButton({ enabled }: { enabled: boolean }) {
+export function RenewButton({ enabled, isAdmin }: { enabled: boolean; isAdmin: boolean }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(renewSubscription, null);
   return (
-    <form action={action} className="flex items-center gap-2">
-      <Button type="submit" size="sm" variant="outline" disabled={!enabled || pending}>
-        Webhook-subscription (her)activeren
+    <form action={action} className="flex flex-wrap items-center gap-2">
+      <Button type="submit" size="sm" variant="outline" disabled={!enabled || !isAdmin || pending}>
+        Direct ontvangen opnieuw aanzetten
       </Button>
       <Msg state={state} />
+      {isAdmin ? null : <span className="text-xs text-muted-foreground">Alleen voor beheerders.</span>}
+      {enabled ? null : <NietBeschikbaar />}
     </form>
   );
 }

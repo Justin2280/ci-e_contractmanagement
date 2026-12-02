@@ -95,7 +95,9 @@ describe("indexatie achteraf: aanvraag-actie en verwerking", () => {
     const correctie = (await db.query.acties.findFirst({ where: (a, { eq }) => eq(a.soort, "indexatie_verwerken") }))!;
     expect(correctie.contractId).toBe(contractId);
     expect(correctie.titel).toContain("3%");
-    expect(correctie.omschrijving).toContain("week 47");
+    // B-043: dezelfde correctieperiode als het verzoek (t/m de laatst afgesloten periode), niet de ISO-week van vandaag (47).
+    expect(correctie.omschrijving).toContain("t/m week 44 (periode 11, afgesloten 04-11-2026)");
+    expect(correctie.omschrijving).toContain("vanaf periode 12 (week 45)");
     expect(correctie.vervaldatum).toBe("2026-12-02");
     expect(correctie.toegewezenUserId).toBe(userId);
 
@@ -129,11 +131,13 @@ describe("indexatie achteraf: aanvraag-actie en verwerking", () => {
     expect((await db.query.acties.findFirst({ where: (a, { eq }) => eq(a.dedupeKey, key) }))!.status).toBe("open");
     expect((await db.query.acties.findFirst({ where: (a, { eq }) => eq(a.dedupeKey, `indexatie_verwerken:${c.id}:2025`) }))!.status).toBe("afgerond");
 
-    // Per ongeluk afgerond terwijl niemand op prijspeil 2026 staat: de dagelijkse run zet hem weer open.
+    // B-054 (bewuste wijziging): met de hand afgerond zonder verwerking blijft afgerond (bv. de klant sprak 0 % af);
+    // hij gaat pas weer open als er daarna een te indexeren inzet bijkomt (zie tests/indexatie-qa.test.ts).
     await db.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, aanvraag.id));
     const r = await runDailyRules({ today: "2026-09-17" });
-    expect(r.heropend).toBe(1);
-    expect((await db.query.acties.findFirst({ where: (a, { eq }) => eq(a.id, aanvraag.id) }))!.status).toBe("open");
+    expect(r.heropend).toBe(0);
+    expect((await db.query.acties.findFirst({ where: (a, { eq }) => eq(a.id, aanvraag.id) }))!.status).toBe("afgerond");
+    await db.update(acties).set({ status: "open", afgerondOp: null }).where(eq(acties.id, aanvraag.id));
 
     // Genegeerd is een bewuste keuze en blijft staan.
     await db.update(acties).set({ status: "genegeerd" }).where(eq(acties.id, aanvraag.id));
@@ -235,9 +239,9 @@ describe("indexatie achteraf: aanvraag-actie en verwerking", () => {
     expect(a.omschrijving).toContain("CBS 7112 jaarmutatie 1e kwartaal 2026: 4,6 %"); // het contractkwartaal, niet K2
     expect(a.omschrijving).not.toContain("5,0 %");
     expect(a.omschrijving).toContain("Tarieven staan op prijspeil 01-01-2025; indexeren naar 01-01-2026.");
-    expect(a.omschrijving).toContain("week 1 t/m week 40 (periode 10, loopt t/m 2026-10-07) en vanaf periode 11 (week 41)");
+    expect(a.omschrijving).toContain("week 1 t/m week 40 (periode 10, loopt t/m 07-10-2026) en vanaf periode 11 (week 41)");
     for (const [naam] of mensen) expect(a.omschrijving).toContain(naam);
-    expect(a.omschrijving).toContain("Boris Prins (€ 87.93)");
+    expect(a.omschrijving).toContain("Boris Prins (€ 87,93)");
     // Wie niet meer op het project werkt (beëindigd) wordt niet genoemd, ook niet met een einddatum later dit jaar of daarna.
     expect(a.omschrijving).not.toContain("Glenn");
     expect(a.omschrijving).not.toContain("Broek");
@@ -250,7 +254,7 @@ describe("indexatie achteraf: aanvraag-actie en verwerking", () => {
       .where(eq(acties.id, a.id));
     expect(await ververseIndexatieAanvraag(a.id, { today: "2026-10-02" })).toBe(true);
     const vers = (await db.query.acties.findFirst({ where: (x, { eq: gelijk }) => gelijk(x.id, a.id) }))!;
-    expect(vers.omschrijving).toContain("Jelle Schenk (€ 92.47)");
+    expect(vers.omschrijving).toContain("Jelle Schenk (€ 92,47)");
     expect(vers.omschrijving).not.toContain("Glenn");
     expect(vers.omschrijving).not.toContain("Broek");
     expect(vers.omschrijving).not.toContain("eindigt");
@@ -259,7 +263,7 @@ describe("indexatie achteraf: aanvraag-actie en verwerking", () => {
     expect(await ververseIndexatieAanvraag(a.id, { today: "2026-10-02" })).toBe(false);
     // Boris werkt al langer op dit project en wordt geïndexeerd; zijn nieuwe inzet elders komt niet in deze actie voor.
     expect(a.omschrijving).not.toContain("Niet indexeren");
-    expect(a.omschrijving).not.toContain("2026-10-12");
+    expect(a.omschrijving).not.toContain("12-10-2026");
     expect((a.omschrijving ?? "").match(/Boris Prins/g)).toHaveLength(1);
   });
 });

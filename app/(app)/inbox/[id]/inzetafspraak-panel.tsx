@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { bedragNl } from "@/lib/rules/tekst";
 import { useRouter } from "next/navigation";
 import type { InzetafspraakProposal } from "@/lib/review/inzetafspraak-proposal";
 import type { ApplyInzetafspraakPayload } from "@/lib/review/apply-inzetafspraak";
@@ -9,6 +10,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
+import { BedragInvoer, EinddatumVeld } from "./velden";
+
+const NIEUW = "__nieuw__";
 
 interface Option {
   id: string;
@@ -61,8 +65,10 @@ export function InzetafspraakPanel({
       overslaan: false,
     })),
   );
+  // Medewerkerkeuze: id, NIEUW of "" (nog niet gekozen; alleen de achternaam kwam overeen) (B-065).
+  const [medewerkerKeuze, setMedewerkerKeuze] = useState<string[]>(proposal.personen.map((p) => p.medewerkerId ?? (p.medewerkerKeuzeNodig ? "" : NIEUW)));
+  const keuzeOpen = personen.some((p, i) => !p.overslaan && medewerkerKeuze[i] === "");
   const str = (v: string) => (v.trim() === "" ? null : v);
-  const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
   const select = "h-8 w-full rounded-md border bg-background px-2 text-xs";
 
   function submit() {
@@ -77,7 +83,7 @@ export function InzetafspraakPanel({
       contractVolgtTekst: proposal.afspraak.contractVolgtTekst,
       verwachtContractSoort: soort,
       actiehouderUserId,
-      personen,
+      personen: personen.map((p, i) => ({ ...p, medewerkerId: medewerkerKeuze[i] && medewerkerKeuze[i] !== NIEUW ? medewerkerKeuze[i] : null })),
     };
     startTransition(async () => {
       const r = await applyInzetafspraakAction(payload);
@@ -89,7 +95,7 @@ export function InzetafspraakPanel({
   return (
     <div className="space-y-6">
       {proposal.parseFout ? (
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">De extractie week af van het verwachte formaat ({proposal.parseFout}).</div>
+        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">De mail kon niet helemaal worden gelezen ({proposal.parseFout}); controleer het voorstel extra goed.</div>
       ) : null}
 
       <div className="rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
@@ -209,8 +215,17 @@ export function InzetafspraakPanel({
                 {v.waarschuwing ? <p className="mb-2 text-xs text-amber-800">{v.waarschuwing}</p> : null}
                 <div className="grid gap-3 md:grid-cols-3">
                   <F label="Medewerker">
-                    <select value={p.medewerkerId ?? ""} onChange={(ev) => set({ medewerkerId: str(ev.target.value), bestaandeInzetId: null })} className={select}>
-                      <option value="">Nieuwe medewerker: {p.naam}</option>
+                    <select
+                      value={medewerkerKeuze[idx]}
+                      onChange={(ev) => {
+                        const k = ev.target.value;
+                        setMedewerkerKeuze((l) => l.map((x, i) => (i === idx ? k : x)));
+                        set({ medewerkerId: k && k !== NIEUW ? k : null, bestaandeInzetId: null });
+                      }}
+                      className={`${select} ${medewerkerKeuze[idx] === "" ? "border-amber-500" : ""}`}
+                    >
+                      {medewerkerKeuze[idx] === "" ? <option value="">Kies medewerker…</option> : null}
+                      <option value={NIEUW}>Nieuwe medewerker: {p.naam}</option>
                       {v.medewerkerKandidaten.map((k) => (
                         <option key={k.id} value={k.id}>
                           ★ {k.label}
@@ -228,7 +243,7 @@ export function InzetafspraakPanel({
                   <F label="Nieuwe inzet of bestaande bijwerken">
                     <select value={p.bestaandeInzetId ?? ""} onChange={(ev) => set({ bestaandeInzetId: str(ev.target.value) })} className={select}>
                       <option value="">Nieuwe inzet aanmaken</option>
-                      {(p.medewerkerId === v.medewerkerId ? v.bestaandeInzetten : []).map((i) => (
+                      {(medewerkerKeuze[idx] && medewerkerKeuze[idx] === v.voorgesteldeMedewerkerId ? v.bestaandeInzetten : []).map((i) => (
                         <option key={i.id} value={i.id}>
                           {i.id === v.bestaandeInzetId ? "★ " : ""}
                           {i.label}
@@ -254,20 +269,20 @@ export function InzetafspraakPanel({
                       ))}
                     </select>
                   </F>
-                  <F label="Einddatum (bij vast)">
-                    <Input type="date" className="h-8 text-xs" value={p.einddatum ?? ""} onChange={(ev) => set({ einddatum: str(ev.target.value) })} disabled={p.einddatumType !== "vast"} />
+                  <F label="Einddatum">
+                    <EinddatumVeld klein soort={p.einddatumType} waarde={p.einddatum} onChange={(v) => set({ einddatum: v })} />
                   </F>
                   <F label="Tarief per uur (incl. opslag)">
-                    <Input className="h-8 text-xs" value={p.tarief ?? ""} onChange={(ev) => set({ tarief: num(ev.target.value) })} />
+                    <BedragInvoer className="h-8 text-xs" waarde={p.tarief} onChange={(n) => set({ tarief: n })} ariaLabel="Tarief per uur" />
                     {v.basisTarief !== null && v.opslag ? (
                       <p className="text-xs text-muted-foreground">
-                        € {v.basisTarief.toFixed(2)} + € {v.opslag.toFixed(2)} {v.opslagToelichting ?? "opslag"}
+                        {bedragNl(v.basisTarief)} + {bedragNl(v.opslag)} {v.opslagToelichting ?? "opslag"}
                       </p>
                     ) : null}
                   </F>
                   <F label="Waarvan opslag">
                     <div className="flex gap-2">
-                      <Input className="h-8 w-20 text-xs" value={p.opslag ?? ""} onChange={(ev) => set({ opslag: num(ev.target.value) })} />
+                      <BedragInvoer className="h-8 w-20 text-xs" wrapperClassName="inline-block" waarde={p.opslag} onChange={(n) => set({ opslag: n })} ariaLabel="Opslag" />
                       <Input className="h-8 text-xs" value={p.opslagToelichting ?? ""} onChange={(ev) => set({ opslagToelichting: str(ev.target.value) })} placeholder="bv. ICT" />
                     </div>
                   </F>
@@ -282,8 +297,9 @@ export function InzetafspraakPanel({
       </Card>
 
       <div className="flex items-center gap-3">
-        <Button onClick={submit} disabled={pending || alreadyApplied || !personen.some((p) => !p.overslaan)}>
-          {pending ? "Verwerken…" : alreadyApplied ? "Al verwerkt" : "Inzet vastleggen, contract afwachten"}
+        {keuzeOpen ? <span className="text-sm text-amber-800">Kies eerst bij elke medewerker wie het is (bestaand of nieuw).</span> : null}
+        <Button onClick={submit} disabled={pending || alreadyApplied || keuzeOpen || !personen.some((p) => !p.overslaan)}>
+          {pending ? "Bezig…" : alreadyApplied ? "Al afgehandeld" : "Goedkeuren: inzet aanmaken, contract afwachten"}
         </Button>
         {result ? <span className={result.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>{result.message}</span> : null}
       </div>
