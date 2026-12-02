@@ -81,7 +81,7 @@ export default async function ReactiePage({ params }: PageProps<"/tevredenheid/[
             ) : null}
             <div>
               Uitnodiging:{" "}
-              {r.enquete ? `${ENQUETE_STATUS_LABELS[r.enquete.status]}, aangeschreven ${r.enquete.ontvangerNaam ?? r.enquete.ontvangerEmail ?? "?"}` : <span className="text-muted-foreground">geen (niet automatisch te koppelen, of handmatig verstuurd)</span>}
+              {r.enquete ? `${ENQUETE_STATUS_LABELS[r.enquete.status]}, ${r.enquete.ontvangerNaam ?? r.enquete.ontvangerEmail ? `aangeschreven: ${r.enquete.ontvangerNaam ?? r.enquete.ontvangerEmail}` : "ontvanger onbekend"}` : <span className="text-muted-foreground">geen (niet automatisch te koppelen, of handmatig verstuurd)</span>}
             </div>
             {!r.enquete && openUitnodigingen.length ? (
               <form action={koppelAanUitnodiging} className="space-y-1 pt-2">

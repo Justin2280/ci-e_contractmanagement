@@ -12,7 +12,7 @@ export function ExcelUploadForm() {
   const [state, action, pending] = useActionState<ActionState, FormData>(uploadExcel, null);
   return (
     <form action={action} className="space-y-2">
-      <BestandKiezen name="bestand" accept=".xlsx,.xls,.csv" />
+      <BestandKiezen name="bestand" accept=".xlsx,.xls,.csv" maxMb={4} />
       <div className="flex items-center gap-2">
         <Button type="submit" size="sm" disabled={pending}>
           {pending ? "Inlezen…" : "Excel inlezen"}

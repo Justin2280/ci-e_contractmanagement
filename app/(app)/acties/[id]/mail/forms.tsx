@@ -1,11 +1,12 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { pasAanhefAan } from "@/lib/tevredenheid/mail";
 import { generateConcept, markeerVerstuurdVanuitOutlook, saveConcept } from "./actions";
 import type { ActionState } from "../../../inzetten/actions";
 
@@ -55,6 +56,7 @@ export function ConceptForm({
   const [state, action, pending] = useActionState<ActionState, FormData>(saveConcept, null);
   const [outlookState, outlookAction, outlookPending] = useActionState<ActionState, FormData>(markeerVerstuurdVanuitOutlook, null);
   const [aan, setAan] = useState(mail.aan);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
   const sent = mail.status === "verstuurd";
   return (
     <Card className="self-start">
@@ -82,7 +84,14 @@ export function ConceptForm({
               {suggesties.length ? (
                 <div className="flex flex-wrap gap-1 text-xs">
                   {suggesties.map((s) => (
-                    <button key={s.email} type="button" className="rounded border px-1.5 py-0.5 hover:bg-muted" onClick={() => setAan(s.email)}>
+                    <button key={s.email} type="button" className="rounded border px-1.5 py-0.5 hover:bg-muted" onClick={() => {
+                        // Andere ontvanger: de aanhef meteen mee laten gaan ("Goedemiddag Erik," → "Goedemiddag Sanne,"), zodat
+                        // je ziet wat je verstuurt (B-088). Alleen als de eerste regel nog de standaardaanhef met de vorige naam is.
+                        const vorige = suggesties.find((x) => x.email.toLowerCase() === aan.trim().toLowerCase());
+                        if (bodyRef.current && vorige) bodyRef.current.value = pasAanhefAan(bodyRef.current.value, vorige.naam, s.naam);
+                        setAan(s.email);
+                      }}
+                    >
                       {s.naam}
                     </button>
                   ))}
@@ -101,7 +110,7 @@ export function ConceptForm({
           <div className="space-y-1">
             <Label className="text-xs text-muted-foreground">Bericht</Label>
             {/* key: na opslaan (bv. aangepaste aanhef) de opgeslagen tekst tonen */}
-            <Textarea key={mail.body} name="body" rows={16} defaultValue={mail.body} disabled={sent} className="font-sans" />
+            <Textarea ref={bodyRef} key={mail.body} name="body" rows={16} defaultValue={mail.body} disabled={sent} className="font-sans" />
           </div>
           {!sent ? (
             <>
