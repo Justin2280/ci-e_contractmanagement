@@ -212,7 +212,9 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
   if (settings.einddatumControleKwartaal) {
     const { jaar, q, start } = quarterOf(today);
     for (const i of lopend) perItem(`kwartaalcheck ${i.id}`, () => {
-      if (i.einddatumType === "vast" || nogNietGestart(i)) return;
+      // Een inzet die pas in dit kwartaal is begonnen (of nog moet beginnen) hoeft nog niet nagelopen te worden;
+      // anders staat er meteen een controle "over tijd" met een datum van vóór de start.
+      if (i.einddatumType === "vast" || nogNietGestart(i) || (i.startdatum && i.startdatum > start)) return;
       out.push({
         soort: "einddatum_controleren",
         titel: `Einddatum controleren: ${i.medewerkerNaam} bij ${i.klantNaam ?? "?"}`,

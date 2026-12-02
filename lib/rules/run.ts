@@ -1,7 +1,7 @@
-import { and, eq, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
 import { differenceInCalendarDays, parseISO } from "date-fns";
 import { db } from "@/lib/db";
-import { acties, inzetten } from "@/lib/db/schema";
+import { acties, inzetten, tarieven } from "@/lib/db/schema";
 import { getSettings } from "@/lib/settings";
 import { todayIso, toIsoDate } from "@/lib/format";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
@@ -288,7 +288,12 @@ export async function runDailyRules(opts: { today?: string } = {}) {
     // Tariefvoorstel is achterhaald zodra het tarief van de inzet daarna is gewijzigd.
     if (a.soort === "indexatie_voorstellen") {
       const sinds = standen.get(a.inzet.id)?.sinds ?? a.inzet.tariefGeldigVanaf;
-      if (sinds && a.createdAt && sinds > toIsoDate(a.createdAt)) {
+      // Ook een tarief dat ná het voorstel is vastgelegd met een ingangsdatum in het verleden (bv. een werkopdracht die
+      // later binnenkomt) maakt het voorstel achterhaald: kijk dus ook naar wanneer de historieregel is geschreven.
+      const laatsteWijziging = a.createdAt
+        ? await db.query.tarieven.findFirst({ where: and(eq(tarieven.inzetId, a.inzet.id), ne(tarieven.reden, "initieel"), gt(tarieven.createdAt, a.createdAt)), columns: { id: true } })
+        : null;
+      if ((sinds && a.createdAt && sinds > toIsoDate(a.createdAt)) || laatsteWijziging) {
         await db.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, a.id));
         gesloten++;
         continue;

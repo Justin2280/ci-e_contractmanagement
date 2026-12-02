@@ -98,7 +98,7 @@ describe("indexatie-akkoord (indexatiebon Mobilis)", () => {
       db,
       { today: "2025-12-05" },
     );
-    expect(r.overgeslagen).toContain("Semere Fisseha");
+    expect(r.overgeslagen).toContain("Semere Fisseha (regel niet aangevinkt)");
     // 9 unieke inzetten (7 op OVT 1 zonder Semere + Paul/Boris op OVT 2); dubbele regels op dezelfde inzet tellen één keer per contract
     expect(new Set(r.bijgewerkt).size).toBe(9);
     expect(r.correctieActies).toHaveLength(1);

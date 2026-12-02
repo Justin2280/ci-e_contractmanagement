@@ -82,6 +82,17 @@ describe("regels-engine", () => {
     expect(c.vervaldatum).toBe("2026-04-15");
   });
 
+  it("hertest B: geen kwartaalcheck voor een inzet die pas in dit kwartaal is begonnen of nog moet beginnen", () => {
+    const check = (start: string, today: string) =>
+      evalueerRegels({ ...base, today, inzetten: [inzet({ startdatum: start, einddatum: null, einddatumType: "ntb" })] }).filter((a) => a.soort === "einddatum_controleren");
+    // Gestart op 2 november: de controle van 15 oktober (Q4) ligt vóór de start en zou meteen "over tijd" zijn.
+    expect(check("2026-11-02", "2026-12-02")).toHaveLength(0);
+    // Nog niet begonnen (ook zonder het vinkje "nog niet definitief").
+    expect(check("2027-02-01", "2026-12-02")).toHaveLength(0);
+    // Het kwartaal erna komt de controle gewoon.
+    expect(check("2026-11-02", "2027-01-05").map((a) => a.dedupeKey)).toEqual(["einddatum_controleren:i1:2027Q1"]);
+  });
+
   it("plant indexatie per contract vóór het indexatiemoment", () => {
     const c = { id: "c2", nummer: "VHB-RAM-2022-005", indexatie: "jaarlijks_cbs", indexatieMoment: "01-01", opzegtermijnDagen: null, reviewStatus: "goedgekeurd", heeftDocument: true };
     const out = evalueerRegels({

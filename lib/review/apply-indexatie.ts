@@ -60,7 +60,8 @@ async function pasIndexatieToe(p: ApplyIndexatiePayload, userId: string | null, 
   const correctieActies: string[] = [];
 
   const rows = p.regels.filter((r) => r.toepassen && r.inzetId && r.nieuwTarief !== null);
-  for (const r of p.regels) if (!rows.includes(r)) overgeslagen.push(r.naam);
+  // Met de reden erbij: dezelfde naam kan op de bon twee keer voorkomen (één regel toegepast, één niet).
+  for (const r of p.regels) if (!rows.includes(r)) overgeslagen.push(`${r.naam} (${!r.inzetId ? "geen inzet gekozen" : r.nieuwTarief === null ? "geen nieuw tarief" : "regel niet aangevinkt"})`);
 
   // Groeperen op het contract dat de indexatie-afspraak draagt.
   const perContract = new Map<string, Array<{ inzetId: string; nieuwTarief: number; naam: string; verlagingAkkoord: boolean }>>();

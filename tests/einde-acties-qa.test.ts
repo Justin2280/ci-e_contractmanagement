@@ -129,4 +129,17 @@ describe("acties rond het einde van een inzet", () => {
     const voorstellen = (await actiesVan(j.id)).filter((x) => x.soort === "indexatie_voorstellen");
     expect(voorstellen).toHaveLength(1);
   });
+  it("hertest B: een tariefvoorstel is achterhaald zodra het tarief daarna is vastgelegd, ook met een ingangsdatum in het verleden", async () => {
+    // Werkopdracht goedgekeurd op 2 december met een tarief dat al per 8 september geldt: het voorstel van vóór die tijd is niet meer waar.
+    const k = await nieuweInzet({ einddatumType: "einde_opdracht", tarief: "118.00", tariefGeldigVanaf: "2024-01-01", startdatum: "2024-01-01" });
+    await runDailyRules({ today: "2026-12-01" });
+    const voor = (await actiesVan(k.id)).filter((x) => x.soort === "indexatie_voorstellen" && x.status === "open");
+    expect(voor).toHaveLength(1);
+    await db.update(S.acties).set({ createdAt: new Date("2026-12-01T06:00:00Z") }).where(eq(S.acties.id, voor[0].id));
+    await db.update(S.inzetten).set({ tarief: "88.00", tariefGeldigVanaf: "2026-09-08" }).where(eq(S.inzetten.id, k.id));
+    await db.insert(S.tarieven).values({ inzetId: k.id, bedrag: "88.00", geldigVanaf: "2026-09-08", reden: "handmatig", bron: "Werkopdracht", createdAt: new Date("2026-12-02T12:00:00Z") });
+    await runDailyRules({ today: "2026-12-02" });
+    expect((await actie(voor[0].id))!.status).toBe("afgerond");
+    expect((await actiesVan(k.id)).filter((x) => x.soort === "indexatie_voorstellen" && x.status === "open")).toHaveLength(0);
+  });
 });
