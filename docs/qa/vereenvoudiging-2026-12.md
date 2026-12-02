@@ -1,0 +1,36 @@
+# Vereenvoudigingen (vervolg op de testronde): voortgang
+
+Bron van waarheid voor hervatten. Lees dit bestand en ga verder bij het eerste onderdeel dat niet `klaar` is. De uitwerking per onderdeel staat in `vervolg-vereenvoudiging.md`; de afwijkingen daarvan staan hieronder bij "Besluiten".
+
+## Besluiten van Justin (2 december 2026)
+
+- De vier vereenvoudigingen mogen worden uitgevoerd.
+- PR #25 (testronde) is eerst gemerged (2 dec, 14:23 UTC); dit werk begint op de nieuwe `main`.
+- **Twee PR's**: eerst de statussen en Medewerkers/Inzetten samen (PR A), daarna apart de tarieven (PR B).
+- Migraties draaien op productie **vanzelf bij elke deploy**.
+
+## Ontwerpregel die daaruit volgt
+
+Omdat de database bij elke deploy wordt bijgewerkt (mogelijk ook bij een preview van een PR), mag een migratie in deze PR's nooit iets weghalen of omzetten waar de nu draaiende versie op leunt:
+
+- alleen toevoegen (kolommen, waarden); **niets verwijderen, geen kolom hernoemen, geen bestaande waarden herschrijven**;
+- de nieuwe statussen worden **uitgerekend** uit wat er al staat (datums en de bestaande status); de oude waarden blijven in de database staan;
+- het opruimen van kolommen die niet meer gebruikt worden (`contracten.review_status`, oude inzetstatussen) is een latere, losse stap, pas nadat alles een tijd live staat.
+
+Gevolg: PR A heeft **geen migratie** nodig. De twijfelgevallen uit het document (inzetten die op "In contact" of "Verlengen" stonden) worden niet vooraf omgezet maar in de app getoond om na te lopen.
+
+## Onderdelen
+
+| # | Onderdeel | Wie | Status |
+|---|---|---|---|
+| A0 | Branch opnieuw gestart vanaf `main` (na merge PR #25), index, concept-PR | orchestrator | bezig |
+| A1 | Contractstatus uitrekenen (Loopt / Verlopen op … / Beëindigd / Concept); "Te beoordelen" weg uit de lijst; regel in Instellingen die laat zien of de tenantcontrole bij inloggen aan staat | Opus | open |
+| A2 | Inzetstatus uit de datums (Gepland / Loopt / Einde verstreken / Beëindigd, label "Contract ontbreekt"); statusveld uit het formulier; filters en tellingen; lijst "na te lopen" voor oude statussen | Opus | open |
+| A3 | Medewerkers en Inzetten samen: één menu-item, schakelaar Per inzet / Per medewerker, filter "geen inzet" (na A2) | Opus | open |
+| A4 | Overnemen, volledige controle, hertest door een agent die niets heeft gebouwd, eindcontrole in de draaiende app, PR A klaar voor merge | orchestrator + Sonnet | open |
+| B1 | Tarief via de historie: knop "Tarief wijzigen", gepland tarief in beeld, alle routes via de historie, server weigert verlaging zonder akkoord, controlelijst afwijkingen (na merge van PR A) | Opus | open |
+| B2 | Overnemen, controle, hertest, eindcontrole, PR B klaar voor merge | orchestrator + Sonnet | open |
+
+## Omgeving
+
+Zelfde gereedschap als de testronde: `docs/qa/harness/setup.sh <db> <poort>`, `node docs/qa/harness/rooktest.cjs http://localhost:<poort>`, `docs/qa/harness/eindcontrole/run.sh <werkmap> [poort]`. Controles: `pnpm exec tsc --noEmit -p .`, `pnpm exec eslint .`, `pnpm exec vitest run`, `DATABASE_URL="" pnpm build`.
