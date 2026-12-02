@@ -27,7 +27,7 @@ Voortgangsindex. **Hervatten:** lees dit bestand en ga verder bij het eerste ond
 | 4D | Fixes beoordelen, intake, tarieven, facturatieregels (B-065 t/m B-085, B-112 t/m B-115); branch `qa-fix/beoordelen` vanaf 47b8386 | Opus | bezig (gestart 2 dec) |
 | 4E | Schermen: fouten (B-087, B-089, B-091, B-093, B-095 t/m B-111, B-116 t/m B-119), klanttevredenheid in een apart venster, Justins keuzes (F1, M3, D8/W5, M1, R11), 3D zonder overleg | Opus | open |
 | 4F | Keuzelijst voor Justin uit 3D | orchestrator | klaar (besluiten van 2 december staan onderaan) |
-| 4G | Vervolgproject uitschrijven (`docs/qa/vervolg-vereenvoudiging.md`): B3, B4, B5/B6, M8 | orchestrator | open |
+| 4G | Vervolgproject uitschrijven (`docs/qa/vervolg-vereenvoudiging.md`): B3, B4, B5/B6, M8 | orchestrator | klaar |
 | 5 | Hertest, rooktest, eindcontrole in de draaiende app, slotrapport | Sonnet + orchestrator | open |
 
 ## Stand na het overnemen van 4A en 4B (2 december 2026)
