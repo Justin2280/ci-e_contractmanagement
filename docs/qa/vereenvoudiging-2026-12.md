@@ -23,9 +23,9 @@ Gevolg: PR A heeft **geen migratie** nodig. De twijfelgevallen uit het document 
 
 | # | Onderdeel | Wie | Status |
 |---|---|---|---|
-| A0 | Branch opnieuw gestart vanaf `main` (na merge PR #25), index, concept-PR | orchestrator | bezig |
-| A1 | Contractstatus uitrekenen (Loopt / Verlopen op … / Beëindigd / Concept); "Te beoordelen" weg uit de lijst; regel in Instellingen die laat zien of de tenantcontrole bij inloggen aan staat | Opus | open |
-| A2 | Inzetstatus uit de datums (Gepland / Loopt / Einde verstreken / Beëindigd, label "Contract ontbreekt"); statusveld uit het formulier; filters en tellingen; lijst "na te lopen" voor oude statussen | Opus | open |
+| A0 | Branch opnieuw gestart vanaf `main` (na merge PR #25), index, concept-PR #26 | orchestrator | klaar (2 dec) |
+| A1 | Contractstatus uitrekenen (Loopt / Verlopen op … / Beëindigd / Concept); "Te beoordelen" weg uit de lijst; regel in Instellingen die laat zien of de tenantcontrole bij inloggen aan staat; branch `vv/contractstatus` vanaf b3e6fec | Opus | bezig (gestart 2 dec) |
+| A2 | Inzetstatus uit de datums (Gepland / Loopt / Einde verstreken / Beëindigd, label "Contract ontbreekt"); statusveld uit het formulier; filters en tellingen; lijst "na te lopen" voor oude statussen; branch `vv/inzetstatus` vanaf b3e6fec | Opus | bezig (gestart 2 dec) |
 | A3 | Medewerkers en Inzetten samen: één menu-item, schakelaar Per inzet / Per medewerker, filter "geen inzet" (na A2) | Opus | open |
 | A4 | Overnemen, volledige controle, hertest door een agent die niets heeft gebouwd, eindcontrole in de draaiende app, PR A klaar voor merge | orchestrator + Sonnet | open |
 | B1 | Tarief via de historie: knop "Tarief wijzigen", gepland tarief in beeld, alle routes via de historie, server weigert verlaging zonder akkoord, controlelijst afwijkingen (na merge van PR A) | Opus | open |
