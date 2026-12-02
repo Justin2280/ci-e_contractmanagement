@@ -188,9 +188,11 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
           </Link>
         ) : null}
         <span className="text-sm text-muted-foreground">
-          {perMedewerker
-            ? `${aantal(regels.length, "medewerker", "medewerkers")}${status === "geen_inzet" ? "" : ` · ${aantal(regels.reduce((n, r) => n + r.inzetten.length, 0), "inzet", "inzetten")}`}`
-            : aantal(rows.length, "inzet", "inzetten")}
+          {status === "tarief"
+            ? aantal(afwijkingen.length, "inzet", "inzetten")
+            : perMedewerker
+              ? `${aantal(regels.length, "medewerker", "medewerkers")}${status === "geen_inzet" ? "" : ` · ${aantal(regels.reduce((n, r) => n + r.inzetten.length, 0), "inzet", "inzetten")}`}`
+              : aantal(rows.length, "inzet", "inzetten")}
         </span>
       </form>
 
