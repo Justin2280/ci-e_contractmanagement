@@ -201,8 +201,8 @@ export async function tariefOverzicht(inzetId: string, today = todayIso()) {
   let inzet = await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { id: true, tarief: true, tariefGeldigVanaf: true, startdatum: true } });
   if (!inzet) return null;
   let rows = await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, inzetId) });
-  if (beginregelDatum(inzet, rows)) {
-    if (await db.transaction((tx) => zorgVoorBeginregel(tx, inzetId))) {
+  if (beginregelDatum(inzet, rows, today)) {
+    if (await db.transaction((tx) => zorgVoorBeginregel(tx, inzetId, today))) {
       rows = await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, inzetId) });
       inzet = (await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { id: true, tarief: true, tariefGeldigVanaf: true, startdatum: true } }))!;
     }

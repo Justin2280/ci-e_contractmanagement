@@ -86,7 +86,7 @@ export async function activeerGeplandeTarieven(opts: { today?: string } = {}, da
  * tarief op de inzet) krijgt een beginregel (B-100, zie `beginregelDatum`). Verandert geen tarief. Idempotent, en per inzet afgeschermd: één fout houdt de rest niet tegen. Een inzet zonder datum om de regel
  * aan te hangen (geen "tarief geldig vanaf" en geen startdatum) blijft zonder (die staat op de lijst afwijkingen).
  */
-export async function maakOntbrekendeBeginregels(database: Db = defaultDb): Promise<{ aangemaakt: string[]; zonderDatum: string[]; fouten: string[] }> {
+export async function maakOntbrekendeBeginregels(database: Db = defaultDb, today = todayIso()): Promise<{ aangemaakt: string[]; zonderDatum: string[]; fouten: string[] }> {
   const metTarief = await database.query.inzetten.findMany({ where: isNotNull(inzetten.tarief), columns: { id: true, tarief: true, tariefGeldigVanaf: true, startdatum: true } });
   const perInzet = await historiePerInzet(
     database,
@@ -101,9 +101,9 @@ export async function maakOntbrekendeBeginregels(database: Db = defaultDb): Prom
       zonderDatum.push(i.id);
       continue;
     }
-    if (!beginregelDatum(i, rows)) continue;
+    if (!beginregelDatum(i, rows, today)) continue;
     try {
-      if (await database.transaction((tx) => zorgVoorBeginregel(tx, i.id))) aangemaakt.push(i.id);
+      if (await database.transaction((tx) => zorgVoorBeginregel(tx, i.id, today))) aangemaakt.push(i.id);
     } catch (err) {
       fouten.push(i.id);
       console.error(`Tarieven: beginregel voor inzet ${i.id} overgeslagen`, err);
@@ -134,10 +134,10 @@ async function historiePerInzet(database: Lezer, inzetIds: string[]) {
  * historieregel (of alleen regels die later ingaan dan "tarief geldig vanaf", zie `beginregelDatum`), dan komt er een
  * regel "initieel" met het tarief van de inzet. Verandert het tarief niet. Geeft terug of er een regel is gemaakt.
  */
-export async function zorgVoorBeginregel(tx: Tx, inzetId: string): Promise<boolean> {
+export async function zorgVoorBeginregel(tx: Tx, inzetId: string, today = todayIso()): Promise<boolean> {
   const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { tarief: true, tariefGeldigVanaf: true, startdatum: true, functie: true } });
   if (!inzet?.tarief) return false;
-  const datum = beginregelDatum(inzet, await historie(tx, inzetId));
+  const datum = beginregelDatum(inzet, await historie(tx, inzetId), today);
   if (!datum) return false;
   await tx.insert(tarieven).values({ inzetId, functie: inzet.functie, bedrag: inzet.tarief, geldigVanaf: datum, reden: "initieel", bron: "Oorspronkelijk tarief van de inzet" });
   return true;
@@ -237,7 +237,7 @@ export async function legTariefVast(
 ): Promise<TariefVastgelegd> {
   const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, input.inzetId), columns: { startdatum: true } });
   if (!inzet) throw new Error("Inzet niet gevonden.");
-  await zorgVoorBeginregel(tx, input.inzetId);
+  await zorgVoorBeginregel(tx, input.inzetId, input.today);
   const voor = await controleVan(tx, input.inzetId, input.today);
   let geldigVanaf = input.geldigVanaf;
   const begrensdOpStart = Boolean(inzet.startdatum && geldigVanaf < inzet.startdatum);

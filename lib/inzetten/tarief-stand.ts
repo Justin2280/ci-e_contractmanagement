@@ -46,19 +46,22 @@ export type TariefControle =
 /**
  * Datum voor de beginregel als het oorspronkelijke tarief van de inzet nog niet in de historie staat (B-100), anders null:
  * - geen historie: "tarief geldig vanaf", anders de startdatum;
- * - wel historie, maar alle regels gaan pas ná "tarief geldig vanaf" in (bv. alleen een gepland tarief): die datum.
+ * - wel historie, maar die gaat nog helemaal in de toekomst in (bv. alleen een gepland tarief) en dus ook pas ná
+ *   "tarief geldig vanaf": die datum. Geldt er vandaag al een regel uit de historie, dan komt er geen beginregel: een
+ *   tarief op de inzet dat ouder is dan die regel is een afwijking die een mens naloopt, en een beginregel zou hem
+ *   anders als "gepland tarief dat ingaat" laten doorgaan.
  * Een beginregel neemt het tarief van de inzet over en verandert dus geen tarief.
  */
-export function beginregelDatum(inzet: TariefKopie, rows: TariefRij[]): string | null {
+export function beginregelDatum(inzet: TariefKopie, rows: TariefRij[], today: string): string | null {
   if (inzet.tarief === null) return null;
   if (!rows.length) return inzet.tariefGeldigVanaf ?? inzet.startdatum;
   const d = inzet.tariefGeldigVanaf;
-  return d && !standUitHistorie(rows, inzet.startdatum, d).stand ? d : null;
+  return d && !standUitHistorie(rows, inzet.startdatum, d > today ? d : today).stand ? d : null;
 }
 
 export function controleerKopie(inzet: TariefKopie, rows: TariefRij[], today: string): TariefControle {
   // Een ontbrekende beginregel komt er vanzelf (dagelijkse run, openen van de inzet, volgende wijziging): reken ermee.
-  const begin = beginregelDatum(inzet, rows);
+  const begin = beginregelDatum(inzet, rows, today);
   if (begin) rows = [...rows, { bedrag: inzet.tarief!, geldigVanaf: begin, reden: "initieel", createdAt: new Date(0) }];
   if (!rows.length) {
     if (inzet.tarief === null) return { soort: "klopt" };

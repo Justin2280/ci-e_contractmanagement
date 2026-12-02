@@ -396,7 +396,7 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
         if (tariefStr && current?.tarief && Number(tariefStr) < Number(current.tarief) && !persoon.verlagingAkkoord) {
           throw new Error(verlagingTekst(persoon.naam, current.tarief, tariefStr));
         }
-        if (tariefStr || (persoon.tariefHistorie ?? []).length) await zorgVoorBeginregel(tx, bestaandeInzetId);
+        if (tariefStr || (persoon.tariefHistorie ?? []).length) await zorgVoorBeginregel(tx, bestaandeInzetId, today);
         // Hoe het tarief op de inzet zich vóór deze mail verhield tot de historie: een bestaande afwijking blijft staan.
         const voor = await controleVan(tx, bestaandeInzetId, today);
         await tx

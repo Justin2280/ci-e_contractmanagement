@@ -367,13 +367,13 @@ describe("bestaande gegevens: beginregel in de dagelijkse run", () => {
     const geenDatum = await maakInzet({ tarief: "97.00", vanaf: null, start: null });
     const beeindigd = await maakInzet({ tarief: "98.00", vanaf: "2022-01-01", status: "beeindigd" });
     const voor = await Promise.all([metVanaf, alleenStart, geenDatum, beeindigd].map(kopie));
-    const r1 = await T.maakOntbrekendeBeginregels(db);
+    const r1 = await T.maakOntbrekendeBeginregels(db, VANDAAG);
     expect(r1.aangemaakt).toEqual(expect.arrayContaining([metVanaf, alleenStart, beeindigd]));
     expect(r1.zonderDatum).toContain(geenDatum);
     expect(await historie(metVanaf)).toEqual([["2025-04-01", "95.00", "initieel"]]);
     expect(await historie(alleenStart)).toEqual([["2023-05-01", "96.00", "initieel"]]);
     expect(await historie(geenDatum)).toEqual([]);
-    const r2 = await T.maakOntbrekendeBeginregels(db);
+    const r2 = await T.maakOntbrekendeBeginregels(db, VANDAAG);
     expect(r2.aangemaakt).toEqual([]);
     expect(await historie(metVanaf)).toHaveLength(1);
     expect(await Promise.all([metVanaf, alleenStart, geenDatum, beeindigd].map(kopie))).toEqual(voor);
@@ -385,7 +385,7 @@ describe("bestaande gegevens: beginregel in de dagelijkse run", () => {
   it("historie met alleen een later tarief (het oorspronkelijke ontbreekt): beginregel, geen afwijking, en het geplande tarief gaat op zijn datum in", async () => {
     const id = await maakInzet({ tarief: "96.00", vanaf: "2026-01-01", historie: [["99.00", "2027-01-01", "indexatie"]] });
     expect((await T.tariefAfwijkingen(VANDAAG, db)).map((a) => a.inzetId)).not.toContain(id);
-    expect((await T.maakOntbrekendeBeginregels(db)).aangemaakt).toContain(id);
+    expect((await T.maakOntbrekendeBeginregels(db, VANDAAG)).aangemaakt).toContain(id);
     expect(await historie(id)).toEqual([
       ["2026-01-01", "96.00", "initieel"],
       ["2027-01-01", "99.00", "indexatie"],
@@ -432,6 +432,17 @@ describe("een bestaande afwijking wordt door niets stil gelijkgetrokken", () => 
     await runDailyRules({ today: VANDAAG });
     await runDailyRules({ today: "2027-01-01" });
     expect(await kopie(id)).toEqual(["110.00", "2025-06-01"]);
+  });
+
+  it("een tarief op de inzet dat ouder is dan de regel die nu geldt krijgt geen beginregel en wordt niet 'bijgewerkt' (oude regel 'alleen vooruit')", async () => {
+    const id = await maakInzet({ tarief: "99.00", vanaf: "2024-06-01", historie: [["101.00", "2025-01-01", "initieel"]] });
+    expect((await T.maakOntbrekendeBeginregels(db, VANDAAG)).aangemaakt).not.toContain(id);
+    for (const dag of [VANDAAG, "2027-01-01"]) {
+      await runDailyRules({ today: dag });
+      expect(await kopie(id)).toEqual(["99.00", "2024-06-01"]);
+    }
+    expect(await historie(id)).toEqual([["2025-01-01", "101.00", "initieel"]]);
+    expect((await T.tariefAfwijkingen(VANDAAG, db)).map((a) => a.inzetId)).toContain(id);
   });
 
   it("het oude B-069-geval (een ingangsdatum in de toekomst gold meteen) wordt niet teruggezet", async () => {

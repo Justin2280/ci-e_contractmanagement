@@ -226,7 +226,7 @@ export async function runDailyRules(opts: { today?: string } = {}) {
   // blijft staan (lijst op de pagina Inzetten); deze stap trekt die nooit gelijk.
   let beginregels = { aangemaakt: [] as string[], zonderDatum: [] as string[], fouten: [] as string[] };
   try {
-    beginregels = await maakOntbrekendeBeginregels();
+    beginregels = await maakOntbrekendeBeginregels(undefined, today);
   } catch (err) {
     console.error("Regels: beginregels tarieven overgeslagen", err);
   }
