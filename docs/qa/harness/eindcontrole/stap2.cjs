@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // Eindcontrole stap 2 (na simuleer-tevredenheid.ts): reactie zichtbaar, Excel-upload, mail goedkeuren, facturatie,
-// inzet opslaan, nieuwe inzet, handmatige actie, instellingen, smal scherm.
+// inzet opslaan, tarief wijzigen (B1), nieuwe inzet, handmatige actie, instellingen, smal scherm.
 // Gebruik: BASE=http://localhost:3210 SHOTS=<map> XLSX=<forms-export.xlsx> node stap2.cjs
 const { start, regels } = require("./lib.cjs");
 (async () => {
@@ -111,10 +111,53 @@ const { start, regels } = require("./lib.cjs");
   console.log("[9] inzet:", (await tekst()).split("\n")[0], "| 'startdatum nog niet definitief' aangevinkt:", await p.locator("input[name=startdatumVoorlopig]").isChecked());
   await p.getByRole("button", { name: "Opslaan", exact: true }).click(); await wacht();
   console.log("[9] melding na Opslaan:", regels(await tekst(), /^Opgeslagen|mislukt|Invalid|fout/i, 2).join(" | "));
-  await p.locator("input[name=tarief]").fill("abc");
+  // B1: het tarief staat niet meer in het formulier; een fout in het formulier zelf (einde vóór start) houdt de invoer vast.
+  console.log("[9] tariefveld in het formulier:", await p.locator("form input[name=tarief]").count(), "| tarief als tekst:", (await p.getByTestId("tarief-tekst").innerText()).replace(/\s+/g, " "));
   await p.locator("input[name=functie]").fill("Constructeur QA");
+  await p.locator("select[name=einddatumType]").selectOption("vast");
+  await p.locator("input[name=einddatum]").fill("2001-01-01");
   await p.getByRole("button", { name: "Opslaan", exact: true }).click(); await wacht();
-  console.log("[9] melding bij tarief 'abc':", regels(await tekst(), /Uurtarief|Invalid|expected/i, 2).join(" | "), "| invoer blijft staan: tarief=", await p.locator("input[name=tarief]").inputValue(), "functie=", await p.locator("input[name=functie]").inputValue());
+  console.log("[9] melding bij einde vóór start:", regels(await tekst(), /einddatum ligt vóór|Invalid|expected/i, 2).join(" | "), "| invoer blijft staan: functie=", await p.locator("input[name=functie]").inputValue(), "einddatum=", await p.locator("input[name=einddatum]").inputValue());
+
+  // 9t. Tarief wijzigen (B1): foutmelding met behoud van invoer, een tarief per vandaag, een gepland tarief, een regel
+  // verbeteren, het vinkje bij een verlaging, en een gepland tarief intrekken.
+  await go(ih);
+  const toasts = async () => (await p.locator("[data-sonner-toast]").allInnerTexts()).map((x) => x.replace(/\s+/g, " ").trim()).join(" || ");
+  const venster = () => p.getByRole("dialog");
+  const tariefWijzigen = async (bedrag, datum) => {
+    await p.getByRole("button", { name: "Tarief wijzigen" }).click();
+    await venster().locator("#tw-bedrag").fill(bedrag);
+    if (datum) await venster().locator("#tw-datum").fill(datum);
+  };
+  const huidigTekst = async () => (await p.getByTestId("tarief-tekst").innerText()).replace(/\s+/g, " ");
+  const huidig = Number((await huidigTekst()).match(/€\s*([\d.]+,\d{2})/)[1].replace(/\./g, "").replace(",", "."));
+  const nl = (n) => n.toFixed(2).replace(".", ",");
+  await tariefWijzigen("abc");
+  await venster().getByRole("button", { name: "Tarief vastleggen" }).click(); await wacht(1500);
+  console.log("[9t] melding bij 'abc':", (await venster().locator("[role=alert]").allInnerTexts()).join(" "), "| invoer blijft staan:", await venster().locator("#tw-bedrag").inputValue());
+  await p.screenshot({ path: shots + "/9t-tarief-wijzigen-fout.png" });
+  await venster().locator("#tw-bedrag").fill(nl(huidig + 2));
+  await venster().getByRole("button", { name: "Tarief vastleggen" }).click(); await wacht(2500);
+  console.log("[9t] per vandaag:", await toasts(), "| nu:", await huidigTekst());
+  await tariefWijzigen(nl(huidig + 5), "2027-01-01");
+  console.log("[9t] in het venster bij 01-01-2027:", (await venster().locator("[aria-live]").innerText()).replace(/\s+/g, " "));
+  await venster().getByRole("button", { name: "Tarief vastleggen" }).click(); await wacht(2500);
+  console.log("[9t] gepland:", (await p.getByTestId("tarief-gepland").allInnerTexts()).join(" | "), "| nu nog:", await huidigTekst());
+  await p.screenshot({ path: shots + "/9t-gepland.png", fullPage: true });
+  const geplandeRegel = p.locator("[data-testid=tariefregel]", { hasText: "gepland" }).first();
+  await geplandeRegel.getByRole("button", { name: /^Verbeteren/ }).click();
+  await venster().locator("#vb-bedrag").fill(nl(huidig + 6));
+  await venster().getByRole("button", { name: "Verbetering opslaan" }).click(); await wacht(2500);
+  console.log("[9t] regel verbeterd:", await toasts(), "| gepland nu:", (await p.getByTestId("tarief-gepland").allInnerTexts()).join(" | "));
+  await tariefWijzigen(nl(huidig - 10));
+  const knopVast = venster().getByRole("button", { name: "Tarief vastleggen" });
+  console.log("[9t] verlaging: vinkje in beeld:", await venster().getByText("Ja, het tarief gaat omlaag").count(), "| knop uitgeschakeld:", await knopVast.isDisabled());
+  await venster().getByRole("button", { name: "Annuleren" }).click(); await wacht(800);
+  await p.locator("[data-testid=tariefregel]", { hasText: "gepland" }).first().getByRole("button", { name: "Intrekken" }).click();
+  await venster().getByRole("button", { name: "Ja, intrekken" }).click(); await wacht(2500);
+  console.log("[9t] ingetrokken:", await toasts(), "| gepland nog:", await p.getByTestId("tarief-gepland").count(), "| historie:", (await p.locator("[data-testid=tariefregel]").allInnerTexts()).map((x) => x.split("\n")[0].replace(/\s+/g, " ")).join(" | "));
+  await go("/inzetten?status=tarief");
+  console.log("[9t] lijst afwijkingen:", regels(await tekst(), /niet klopt met de historie|Niets meer na te lopen|Tarief op de inzet klopt/, 3).join(" | "));
 
   // 9b. Klant wisselen op een inzet (B-101): de contacten van de oude klant worden niet meer aangeboden.
   await go(ih);
@@ -151,7 +194,7 @@ const { start, regels } = require("./lib.cjs");
   await form.getByRole("button", { name: "Inzet aanmaken" }).click(); await wacht(5000);
   t = await tekst();
   console.log("[10] na aanmaken: url", p.url().replace(B, "").slice(0, 20) + "…", "| kop:", t.split("\n")[0]);
-  console.log("[10] tariefhistorie:", regels(t.slice(t.indexOf("Tariefhistorie")), /\d{2}-\d{2}-\d{4}.*€|Begintarief/, 3).join(" | "));
+  console.log("[10] tarief:", (await p.getByTestId("tarief-tekst").innerText()).replace(/\s+/g, " "), "| tariefhistorie:", (await p.locator("[data-testid=tariefregel]").allInnerTexts()).map((x) => x.replace(/\s+/g, " ")).join(" | "));
   await p.screenshot({ path: shots + "/10-nieuwe-inzet.png", fullPage: true });
   await go("/inzetten?q=" + encodeURIComponent("job161110"));
   console.log("[10] zoeken op contractnummer 'job161110':", regels(await tekst(), /JOB161110/, 2).join(" || ").slice(0, 200) || "(niets gevonden)");
