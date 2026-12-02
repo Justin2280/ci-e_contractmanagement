@@ -23,6 +23,26 @@ export function EindeCel({ inzet, today }: { inzet: InzetMetRelaties; today: str
   return <>{eindeTekst(inzet.einddatumType, inzet.einddatum, fmtDateShort)}</>;
 }
 
+export type GeplandeTarieven = Record<string, { bedrag: number; geldigVanaf: string }>;
+
+/** Het tarief op de inzet (zoals altijd), met een klein teken als er een tarief gepland staat (B1). */
+export function TariefCel({ tarief, gepland }: { tarief: string | number | null; gepland?: { bedrag: number; geldigVanaf: string } }) {
+  return (
+    <>
+      {fmtMoney(tarief)}
+      {gepland ? (
+        <span className="ml-1 text-sky-700" title={`Gepland: ${fmtMoney(gepland.bedrag)} vanaf ${fmtDateShort(gepland.geldigVanaf)}`}>
+          <span aria-hidden>↗</span>
+          <span className="sr-only">
+            {" "}
+            (gepland: {fmtMoney(gepland.bedrag)} vanaf {fmtDateShort(gepland.geldigVanaf)})
+          </span>
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 /** "Klant · project" voor kaartjes en de weergave per medewerker. */
 export function klantProject(i: InzetMetRelaties): string {
   return `${i.klant?.naam ?? "Geen klant"}${i.project ? ` · ${i.project.naam}` : ""}`;
@@ -42,7 +62,21 @@ const SORTEER_SMAL: { kolom: SortKolom; label: string }[] = [
  * De lijst per inzet. Brede schermen: de tabel zoals altijd. Smal scherm (onder `md`): kaartjes met naam, fase,
  * klant · project, einde en tarief, zodat de status niet buiten beeld valt en de pagina niet zijwaarts scrolt.
  */
-export function LijstPerInzet({ rows, today, sort, params, leeg }: { rows: InzetMetRelaties[]; today: string; sort: Sort; params: Record<string, string | undefined>; leeg: ReactNode }) {
+export function LijstPerInzet({
+  rows,
+  today,
+  sort,
+  params,
+  leeg,
+  gepland = {},
+}: {
+  rows: InzetMetRelaties[];
+  today: string;
+  sort: Sort;
+  params: Record<string, string | undefined>;
+  leeg: ReactNode;
+  gepland?: GeplandeTarieven;
+}) {
   return (
     <>
       <div className="hidden overflow-x-auto rounded-lg border md:block">
@@ -89,7 +123,7 @@ export function LijstPerInzet({ rows, today, sort, params, leeg }: { rows: Inzet
                     (i.contractnummerTekst ?? "—")
                   )}
                 </TableCell>
-                <TableCell className="text-right tabular-nums">{fmtMoney(i.tarief)}</TableCell>
+                <TableCell className="text-right tabular-nums"><TariefCel tarief={i.tarief} gepland={gepland[i.id]} /></TableCell>
                 <TableCell className="tabular-nums">{fmtDateShort(i.startdatum)}</TableCell>
                 <TableCell className="tabular-nums">
                   <EindeCel inzet={i} today={today} />
@@ -137,7 +171,7 @@ export function LijstPerInzet({ rows, today, sort, params, leeg }: { rows: Inzet
                 </div>
                 <div>
                   <dt className="inline text-muted-foreground">Tarief </dt>
-                  <dd className="inline tabular-nums">{fmtMoney(i.tarief)}</dd>
+                  <dd className="inline tabular-nums"><TariefCel tarief={i.tarief} gepland={gepland[i.id]} /></dd>
                 </div>
               </dl>
             </li>

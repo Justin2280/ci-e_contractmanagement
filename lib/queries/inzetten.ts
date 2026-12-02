@@ -1,17 +1,18 @@
 import { and, asc, desc, eq, ilike, inArray, or, sql, type Column, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { contactpersonen, contracten, inzetten, klanten, medewerkers, projecten } from "@/lib/db/schema";
+import { contactpersonen, contracten, inzetten, klanten, medewerkers, projecten, tarieven } from "@/lib/db/schema";
 import { todayIso } from "@/lib/format";
 import { contractOntbreektOp, faseOp, nietBeeindigdOp, oudeStatusNalopenSql } from "@/lib/inzetten/fase-sql";
+import { beginregelDatum, controleerKopie, standUitHistorie, tariefAfwijkingen, zorgVoorBeginregel, type TariefAfwijking, type TariefControle } from "@/lib/inzetten/tarieven";
 
 /**
  * Filters van de lijst Inzetten (A2). De status is uitgerekend: "actueel" (standaard) is alles wat niet beëindigd is
  * (gepland, loopt, einde verstreken); "nalopen" toont de inzetten die nog op een oude status staan.
  */
-export const INZET_FILTERS = ["actueel", "loopt", "gepland", "einde_verstreken", "contract_ontbreekt", "beeindigd", "alle", "geen_inzet", "nalopen"] as const;
+export const INZET_FILTERS = ["actueel", "loopt", "gepland", "einde_verstreken", "contract_ontbreekt", "beeindigd", "alle", "geen_inzet", "nalopen", "tarief"] as const;
 export type InzetFilterStatus = (typeof INZET_FILTERS)[number];
 
-export const INZET_FILTER_LABELS: Record<Exclude<InzetFilterStatus, "nalopen">, string> = {
+export const INZET_FILTER_LABELS: Record<Exclude<InzetFilterStatus, "nalopen" | "tarief">, string> = {
   actueel: "Actueel",
   loopt: "Loopt",
   gepland: "Gepland",
@@ -47,7 +48,7 @@ export type Weergave = "inzet" | "medewerker";
 
 export function parseWeergave(waarde: string | string[] | undefined, status: InzetFilterStatus): Weergave {
   if (status === "geen_inzet") return "medewerker";
-  if (status === "nalopen") return "inzet";
+  if (status === "nalopen" || status === "tarief") return "inzet";
   return waarde === "medewerker" ? "medewerker" : "inzet";
 }
 
@@ -98,6 +99,9 @@ function statusConditie(status: InzetFilterStatus, today: string): SQL | null {
       return contractOntbreektOp(today);
     case "nalopen":
       return oudeStatusNalopenSql();
+    case "tarief":
+      // De lijst afwijkingen komt uit `listTariefAfwijkingen` (tarief tegen historie), niet uit een SQL-filter.
+      return sql`false`;
     case "geen_inzet":
       // Filter op medewerkers (zie listInzettenPerMedewerker): als lijst van inzetten is die leeg.
       return sql`false`;
@@ -176,4 +180,78 @@ export async function getInzet(id: string) {
 export async function aantalNaTeLopen(): Promise<number> {
   const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(inzetten).where(oudeStatusNalopenSql());
   return r?.n ?? 0;
+}
+
+export interface TariefRegel {
+  id: string;
+  bedrag: string;
+  geldigVanaf: string;
+  reden: string;
+  bron: string | null;
+  /** geldt: het tarief van nu (of het begintarief van een inzet die nog moet starten); gepland: gaat later in; eerder: oudere regel. */
+  stand: "geldt" | "gepland" | "eerder";
+}
+
+/**
+ * Het tarief van één inzet voor de inzetpagina (B1): de historie met de regel die nu geldt en de geplande regels, en
+ * of het tarief op de inzet klopt met de historie. Een inzet met een tarief maar nog zonder historie krijgt hier zijn
+ * beginregel (B-100); dat verandert het tarief niet. Een afwijking blijft staan (en wordt getoond).
+ */
+export async function tariefOverzicht(inzetId: string, today = todayIso()) {
+  let inzet = await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { id: true, tarief: true, tariefGeldigVanaf: true, startdatum: true } });
+  if (!inzet) return null;
+  let rows = await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, inzetId) });
+  if (beginregelDatum(inzet, rows, today)) {
+    if (await db.transaction((tx) => zorgVoorBeginregel(tx, inzetId, today))) {
+      rows = await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, inzetId) });
+      inzet = (await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { id: true, tarief: true, tariefGeldigVanaf: true, startdatum: true } }))!;
+    }
+  }
+  const controle: TariefControle = controleerKopie(inzet, rows, today);
+  // Start de inzet nog (geen tarief dat vandaag geldt), dan is het eerste tarief het begintarief, niet een wijziging.
+  const h = standUitHistorie(rows, inzet.startdatum, today);
+  const stand = h.stand ?? h.eerste;
+  const regels: TariefRegel[] = [...rows]
+    .sort((a, b) => a.geldigVanaf.localeCompare(b.geldigVanaf) || a.createdAt.getTime() - b.createdAt.getTime())
+    .map((r) => ({
+      id: r.id,
+      bedrag: Number(r.bedrag).toFixed(2),
+      geldigVanaf: r.geldigVanaf,
+      reden: r.reden,
+      bron: r.bron,
+      stand: r.id === stand?.id ? "geldt" : r.geldigVanaf > today && !(r.reden === "initieel" && !inzet.startdatum) ? "gepland" : "eerder",
+    }));
+  const afwijking = controle.soort === "afwijking" ? ((await tariefAfwijkingen(today, db, { inzetIds: [inzetId] }))[0] ?? null) : null;
+  return {
+    kopie: { bedrag: inzet.tarief === null ? null : Number(inzet.tarief).toFixed(2), geldigVanaf: inzet.tariefGeldigVanaf },
+    startdatum: inzet.startdatum,
+    regels,
+    controle,
+    afwijking,
+  };
+}
+
+export type TariefOverzicht = NonNullable<Awaited<ReturnType<typeof tariefOverzicht>>>;
+
+/** De lijst afwijkingen (tarief op de inzet klopt niet met de historie), met naam van medewerker en klant. */
+export async function listTariefAfwijkingen(today = todayIso()): Promise<Array<TariefAfwijking & { medewerker: string; klant: string | null; beeindigd: boolean }>> {
+  const lijst = await tariefAfwijkingen(today, db);
+  if (!lijst.length) return [];
+  const namen = await db.query.inzetten.findMany({
+    where: inArray(
+      inzetten.id,
+      lijst.map((a) => a.inzetId),
+    ),
+    columns: { id: true, status: true },
+    with: { medewerker: { columns: { naam: true } }, klant: { columns: { naam: true } } },
+  });
+  const per = new Map(namen.map((n) => [n.id, n]));
+  return lijst
+    .map((a) => ({ ...a, medewerker: per.get(a.inzetId)?.medewerker.naam ?? "?", klant: per.get(a.inzetId)?.klant?.naam ?? null, beeindigd: per.get(a.inzetId)?.status === "beeindigd" }))
+    .sort((a, b) => Number(a.beeindigd) - Number(b.beeindigd) || a.medewerker.localeCompare(b.medewerker));
+}
+
+/** Aantal inzetten waarvan het tarief niet klopt met de historie (melding op de pagina Inzetten). */
+export async function aantalTariefAfwijkingen(today = todayIso()): Promise<number> {
+  return (await tariefAfwijkingen(today, db)).length;
 }

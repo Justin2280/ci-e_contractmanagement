@@ -28,8 +28,6 @@ type Props = {
     einddatumType: string;
     functie: string | null;
     inzetOmvang: string | null;
-    tarief: string | null;
-    tariefGeldigVanaf: string | null;
     actiehouderUserId: string | null;
     contactpersoonId: string | null;
     enqueteContactpersoonId?: string | null;
@@ -47,7 +45,8 @@ type Props = {
 
 /**
  * Inzetformulier (M1): in beeld de velden die je echt gebruikt; de rest staat onder "Meer velden".
- * Er verdwijnt niets: alle velden worden nog steeds meegestuurd en opgeslagen.
+ * Er verdwijnt niets: alle velden worden nog steeds meegestuurd en opgeslagen. Het uurtarief staat hier niet: dat
+ * wijzigt alleen via "Tarief wijzigen" boven het formulier (B1, via de tariefhistorie).
  */
 export function InzetForm(props: Props) {
   const [state, action, pending, versie] = useFormulierActie<ActionState>(updateInzet);
@@ -126,17 +125,6 @@ function InzetVelden({
         </Field>
         <Field label="Functie" htmlFor="functie">
           <Input id="functie" name="functie" defaultValue={v.tekst("functie", inzet.functie)} />
-        </Field>
-        <Field label="Uurtarief (€)" htmlFor="tarief">
-          <div className="flex gap-2">
-            <Input id="tarief" name="tarief" inputMode="decimal" placeholder="bv. 95,50" className="w-32" defaultValue={v.tekst("tarief", fmtBedragInvoer(inzet.tarief))} />
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <Label htmlFor="tariefGeldigVanaf" className="shrink-0 text-xs font-normal text-muted-foreground">
-                geldig vanaf
-              </Label>
-              <Input id="tariefGeldigVanaf" type="date" name="tariefGeldigVanaf" defaultValue={v.tekst("tariefGeldigVanaf", inzet.tariefGeldigVanaf)} />
-            </div>
-          </div>
         </Field>
         <Field label="Startdatum" htmlFor="startdatum">
           <Input id="startdatum" type="date" name="startdatum" defaultValue={v.tekst("startdatum", inzet.startdatum)} />

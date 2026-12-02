@@ -4,17 +4,17 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { auditLog, contracten, inzetten, einddatumType, klanten, projecten, tarieven } from "@/lib/db/schema";
+import { auditLog, contracten, inzetten, einddatumType, klanten, projecten } from "@/lib/db/schema";
 import { and, inArray } from "drizzle-orm";
 import { OUDE_STATUSSEN } from "@/lib/inzetten/fase";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/current-user";
 import { gebruikersFout } from "@/lib/foutmelding";
-import { parseBedrag, todayIso } from "@/lib/format";
+import { fmtDateShort, fmtMoney, parseBedrag, todayIso } from "@/lib/format";
 import { besluitEindeInzet, EindeBesluitSchema } from "@/lib/inzetten/einde";
 import { verwijderInzet } from "@/lib/inzetten/verwijder";
 import { matchMedewerker, vindOfMaakMedewerker } from "@/lib/review/medewerker";
-import { zorgVoorBeginregel } from "@/lib/inzetten/tarieven";
+import { beginregelVolgtStart, legTariefVast, loopTariefNa, TariefVerlagingFout, trekTariefregelIn, verbeterTariefregel } from "@/lib/inzetten/tarieven";
 import { bedragVeld, formulierMelding, waardenUit, type VeldLabels } from "@/lib/formulier-meldingen";
 
 const optionalDate = z
@@ -36,6 +36,9 @@ const optionalUuid = z
   .pipe(z.string().uuid().nullable());
 
 /**
+ * Geen tarief: dat wijzigt alleen via "Tarief wijzigen" (`wijzigTarief`), dus via de historie (B1). Een `tarief` of
+ * `tariefGeldigVanaf` uit een oud, nog openstaand formulier wordt genegeerd.
+ *
  * Geen status: die wordt uitgerekend uit de datums (A2). Een `status` uit een oud, nog openstaand formulier wordt
  * genegeerd; beëindigen gaat via "Einde of verlenging vastleggen".
  */
@@ -46,13 +49,6 @@ const InzetUpdateSchema = z.object({
   einddatumType: z.enum(einddatumType.enumValues),
   functie: optionalText,
   inzetOmvang: optionalText,
-  tarief: z
-    .string()
-    .trim()
-    .transform((v) => parseBedrag(v))
-    // Een tarief van 0 of minder is geen tarief (B-100).
-    .refine((v) => v === null || (Number.isFinite(v) && v > 0 && v < 10000), "Vul een tarief groter dan 0 in (of laat het leeg)"),
-  tariefGeldigVanaf: optionalDate,
   actiehouderUserId: optionalUuid,
   contactpersoonId: optionalUuid,
   enqueteContactpersoonId: optionalUuid.optional(),
@@ -82,8 +78,6 @@ const INZET_LABELS: VeldLabels = {
   einddatumType: "Soort einddatum",
   functie: "Functie",
   inzetOmvang: "Omvang",
-  tarief: { label: "Uurtarief", hint: "vul een bedrag in, bijvoorbeeld 95,50" },
-  tariefGeldigVanaf: "Tarief geldig vanaf",
   actiehouderUserId: "Actiehouder",
   contactpersoonId: "Contactpersoon klant",
   enqueteContactpersoonId: "Projectleider",
@@ -112,11 +106,7 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
   const current = await db.query.inzetten.findFirst({ where: eq(inzetten.id, data.id) });
   if (!current) return { ok: false, message: "Inzet niet gevonden" };
 
-  const nieuwTarief = data.tarief === null ? null : data.tarief.toFixed(2);
-  const tariefGewijzigd = Boolean(nieuwTarief && nieuwTarief !== current.tarief);
   await db.transaction(async (tx) => {
-    // Het oorspronkelijke tarief hoort in de historie voordat het wordt overschreven (B-100).
-    if (tariefGewijzigd) await zorgVoorBeginregel(tx, data.id);
     const klantId = data.klantId === undefined ? current.klantId : data.klantId;
     let projectId = data.projectId === undefined ? current.projectId : data.projectId;
     if (data.nieuwProject && klantId) {
@@ -142,27 +132,15 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
         einddatumType: data.einddatumType,
         functie: data.functie,
         inzetOmvang: data.inzetOmvang,
-        tarief: nieuwTarief,
-        tariefGeldigVanaf: data.tariefGeldigVanaf ?? current.tariefGeldigVanaf,
         actiehouderUserId: data.actiehouderUserId,
         leidinggevende: data.leidinggevende,
         contractnummerTekst: data.contractnummerTekst,
         notities: data.notities,
       })
       .where(eq(inzetten.id, data.id));
+    // Startdatum vervroegd: de beginregel van het tarief schuift mee (het bedrag blijft).
+    await beginregelVolgtStart(tx, data.id, current.startdatum);
 
-    if (tariefGewijzigd && nieuwTarief) {
-      const geldigVanaf = data.tariefGeldigVanaf ?? todayIso();
-      const bron = `Gewijzigd door ${user.naam ?? user.email}`;
-      // Dezelfde ingangsdatum als een bestaande regel (het formulier vult die datum zelf in): die regel verbeteren, niet
-      // een tweede regel op dezelfde datum ernaast zetten (B-100). De reden blijft; de bron zegt wie het verbeterde.
-      const zelfde = await tx.query.tarieven.findFirst({ where: and(eq(tarieven.inzetId, data.id), eq(tarieven.geldigVanaf, geldigVanaf)) });
-      if (zelfde) {
-        const basis = (zelfde.bron ?? "").replace(/; verbeterd door .*$/, "");
-        const door = `verbeterd door ${user.naam ?? user.email}`;
-        await tx.update(tarieven).set({ bedrag: nieuwTarief, bron: zelfde.reden === "handmatig" ? bron : basis ? `${basis}; ${door}` : door }).where(eq(tarieven.id, zelfde.id));
-      } else await tx.insert(tarieven).values({ inzetId: data.id, bedrag: nieuwTarief, geldigVanaf, reden: "handmatig", bron });
-    }
     await tx.insert(auditLog).values({
       userId: user.id,
       actie: "inzet.update",
@@ -267,7 +245,14 @@ const isoDatum = (verplicht: boolean) =>
     .trim()
     .optional()
     .transform((v) => (v ? v : null))
-    .refine((v) => (v === null ? !verplicht : /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))), { message: "Vul een geldige datum in." });
+    .refine((v) => (v === null ? !verplicht : bestaandeDatum(v)), { message: "Vul een geldige datum in." });
+
+/** Een datum die echt bestaat (30 februari niet) en binnen een redelijk bereik ligt. */
+function bestaandeDatum(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < "1990-01-01" || v > "2100-12-31") return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 
 const NieuweInzetSchema = z
   .object({
@@ -325,7 +310,6 @@ export async function createInzet(_prev: NieuweInzetState, formData: FormData): 
         const p = await tx.query.projecten.findFirst({ where: and(eq(projecten.id, d.projectId), eq(projecten.klantId, klant.id)) });
         projectId = p?.id ?? null;
       }
-      const tarief = d.tarief!.toFixed(2);
       const [inzet] = await tx
         .insert(inzetten)
         .values({
@@ -336,12 +320,20 @@ export async function createInzet(_prev: NieuweInzetState, formData: FormData): 
           startdatum: d.startdatum,
           einddatumType: d.einddatumType,
           einddatum: d.einddatumType === "vast" ? d.einddatum : null,
-          tarief,
-          tariefGeldigVanaf: d.startdatum,
           status: "actief",
         })
         .returning();
-      await tx.insert(tarieven).values({ inzetId: inzet.id, bedrag: tarief, geldigVanaf: d.startdatum!, reden: "initieel", bron: `Nieuwe inzet door ${user.naam ?? user.email}` });
+      // Het begintarief wordt de beginregel van de historie; het tarief op de inzet volgt daaruit (B1).
+      await legTariefVast(tx, {
+        inzetId: inzet.id,
+        bedrag: d.tarief!,
+        geldigVanaf: d.startdatum!,
+        reden: "initieel",
+        bron: `Nieuwe inzet door ${user.naam ?? user.email}`,
+        functie: d.functie ?? null,
+        today: todayIso(),
+        verlagingAkkoord: true,
+      });
       await tx.insert(auditLog).values({ userId: user.id, actie: "inzet.create", entiteit: "inzet", entiteitId: inzet.id, details: { ...d, medewerkerId: medewerker.id, nieuweMedewerker: medewerker.nieuw } });
       return inzet.id;
     });
@@ -352,4 +344,213 @@ export async function createInzet(_prev: NieuweInzetState, formData: FormData): 
   revalidatePath("/medewerkers/[id]", "page");
   revalidatePath("/");
   redirect(`/inzetten/${inzetId}`);
+}
+
+// ---------------------------------------------------------------------------
+// Tarief via de historie (B1): de enige weg om het tarief van een inzet te wijzigen.
+// ---------------------------------------------------------------------------
+
+/** Redenen in gewone woorden (zie het venster); opgeslagen als de bestaande waarden van `tarief_reden`. */
+const TARIEF_REDENEN = ["indexatie", "verlenging", "handmatig"] as const;
+
+const TariefWijzigenSchema = z.object({
+  inzetId: z.string().uuid(),
+  bedrag: bedragVeld({ verplicht: true, min: 0.01 }),
+  geldigVanaf: isoDatum(true),
+  reden: z.enum(TARIEF_REDENEN),
+  toelichting: optionalText.optional(),
+  verlagingAkkoord: z.literal("on").optional().transform((v) => v === "on"),
+});
+
+const TARIEF_LABELS: VeldLabels = {
+  bedrag: { label: "Nieuw tarief", hint: "vul een bedrag groter dan 0 en kleiner dan 10.000 in, bijvoorbeeld 95,50" },
+  geldigVanaf: "Ingangsdatum",
+  reden: "Reden",
+  toelichting: "Toelichting",
+};
+
+/** `verlaging`: het tarief zou omlaag gaan zonder vinkje; het venster toont dan het vinkje. */
+export type TariefActieState = (ActionState & { verlaging?: boolean }) | null;
+
+function tariefPaden(inzetId: string) {
+  revalidatePath("/inzetten");
+  revalidatePath(`/inzetten/${inzetId}`);
+  revalidatePath("/medewerkers/[id]", "page");
+  revalidatePath("/facturatie");
+  revalidatePath("/");
+}
+
+/**
+ * "Tarief wijzigen" op de inzetpagina: nieuw bedrag, ingangsdatum, reden en toelichting. Via `legTariefVast`: een datum
+ * in de toekomst is gepland, een datum vóór de start wordt begrensd, dezelfde datum als een bestaande regel verbetert
+ * die regel, en een lager tarief dan op die datum gold alleen met het vinkje (de server weigert het anders).
+ */
+export async function wijzigTarief(_prev: TariefActieState, formData: FormData): Promise<TariefActieState> {
+  const user = await requireUser();
+  const waarden = waardenUit(formData);
+  const parsed = TariefWijzigenSchema.safeParse(waarden);
+  if (!parsed.success) return { ok: false, message: formulierMelding(parsed.error, TARIEF_LABELS), waarden };
+  const d = parsed.data;
+  const today = todayIso();
+  const door = user.naam ?? user.email;
+  let r: Awaited<ReturnType<typeof legTariefVast>>;
+  try {
+    r = await db.transaction(async (tx) => {
+      const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, d.inzetId), columns: { id: true, functie: true, tarief: true, tariefGeldigVanaf: true } });
+      if (!inzet) throw new Error("Deze inzet bestaat niet (meer).");
+      const res = await legTariefVast(tx, {
+        inzetId: d.inzetId,
+        bedrag: d.bedrag!,
+        geldigVanaf: d.geldigVanaf!,
+        reden: d.reden,
+        bron: `Gewijzigd door ${door}${d.toelichting ? `: ${d.toelichting}` : ""}`,
+        functie: inzet.functie,
+        today,
+        verlagingAkkoord: d.verlagingAkkoord,
+        zelfdeDatum: "verbeter",
+        door: d.toelichting ? `${door} (${d.toelichting})` : door,
+      });
+      await tx.insert(auditLog).values({
+        userId: user.id,
+        actie: "tarief.gewijzigd",
+        entiteit: "inzet",
+        entiteitId: d.inzetId,
+        details: {
+          bedrag: d.bedrag!.toFixed(2),
+          gevraagdPer: d.geldigVanaf,
+          geldigVanaf: res.geldigVanaf,
+          reden: d.reden,
+          toelichting: d.toelichting ?? null,
+          resultaat: res.resultaat,
+          verbeterd: res.vervangen,
+          begrensdOpStart: res.begrensdOpStart,
+          verlagingAkkoord: d.verlagingAkkoord,
+          tariefOpInzetVoor: { bedrag: inzet.tarief, geldigVanaf: inzet.tariefGeldigVanaf },
+        },
+      });
+      return res;
+    });
+  } catch (err) {
+    if (err instanceof TariefVerlagingFout) return { ok: false, message: err.message, waarden, verlaging: true };
+    return { ok: false, message: gebruikersFout(err, "Tarief wijzigen mislukt"), waarden };
+  }
+  tariefPaden(d.inzetId);
+  const bedrag = fmtMoney(d.bedrag!);
+  const delen = [
+    r.resultaat === "gepland"
+      ? `Gepland: ${bedrag} vanaf ${fmtDateShort(r.geldigVanaf)}. Tot dan blijft het huidige tarief gelden.`
+      : r.resultaat === "historie"
+        ? `${bedrag} per ${fmtDateShort(r.geldigVanaf)} staat in de historie. Er geldt al een nieuwer tarief, dus het huidige tarief blijft.`
+        : r.resultaat === "ongewijzigd"
+          ? `${bedrag} per ${fmtDateShort(r.geldigVanaf)} stond er al; er is niets gewijzigd.`
+          : `Vastgelegd: ${bedrag} per uur vanaf ${fmtDateShort(r.geldigVanaf)}.`,
+    r.verbeterd ? `De regel van ${fmtDateShort(r.geldigVanaf)} is verbeterd (was ${fmtMoney(r.vervangen!.bedrag)}).` : null,
+    r.begrensdOpStart ? `De ingangsdatum lag vóór de start van de inzet en is ${fmtDateShort(r.geldigVanaf)} geworden.` : null,
+    r.afwijking ? "Let op: het tarief op de inzet klopte al niet met de historie en is niet aangepast. Kies bij het tarief welke klopt." : null,
+  ];
+  return { ok: true, message: delen.filter(Boolean).join(" ") };
+}
+
+const RegelVerbeterenSchema = z.object({
+  inzetId: z.string().uuid(),
+  regelId: z.string().uuid(),
+  bedrag: bedragVeld({ verplicht: true, min: 0.01 }),
+  geldigVanaf: isoDatum(true),
+  verlagingAkkoord: z.literal("on").optional().transform((v) => v === "on"),
+});
+
+const REGEL_LABELS: VeldLabels = {
+  bedrag: { label: "Bedrag", hint: "vul een bedrag groter dan 0 en kleiner dan 10.000 in, bijvoorbeeld 95,50" },
+  geldigVanaf: "Datum",
+};
+
+/** "Verbeteren" bij een regel in de tariefhistorie: bedrag en/of datum herstellen (typefout). Met audit-log. */
+export async function verbeterTarief(_prev: TariefActieState, formData: FormData): Promise<TariefActieState> {
+  const user = await requireUser();
+  const waarden = waardenUit(formData);
+  const parsed = RegelVerbeterenSchema.safeParse(waarden);
+  if (!parsed.success) return { ok: false, message: formulierMelding(parsed.error, REGEL_LABELS), waarden };
+  const d = parsed.data;
+  let r: Awaited<ReturnType<typeof verbeterTariefregel>>;
+  try {
+    r = await db.transaction(async (tx) => {
+      const res = await verbeterTariefregel(tx, {
+        regelId: d.regelId,
+        inzetId: d.inzetId,
+        bedrag: d.bedrag!,
+        geldigVanaf: d.geldigVanaf!,
+        today: todayIso(),
+        verlagingAkkoord: d.verlagingAkkoord,
+        door: user.naam ?? user.email,
+      });
+      if (res.van.bedrag !== res.naar.bedrag || res.van.geldigVanaf !== res.naar.geldigVanaf) {
+        await tx.insert(auditLog).values({ userId: user.id, actie: "tarief.regel_verbeterd", entiteit: "inzet", entiteitId: d.inzetId, details: { regelId: d.regelId, van: res.van, naar: res.naar, verlagingAkkoord: d.verlagingAkkoord } });
+      }
+      return res;
+    });
+  } catch (err) {
+    if (err instanceof TariefVerlagingFout) return { ok: false, message: err.message, waarden, verlaging: true };
+    return { ok: false, message: gebruikersFout(err, "Verbeteren mislukt"), waarden };
+  }
+  tariefPaden(d.inzetId);
+  if (r.van.bedrag === r.naar.bedrag && r.van.geldigVanaf === r.naar.geldigVanaf) return { ok: true, message: "Niets gewijzigd." };
+  return {
+    ok: true,
+    message: [
+      `Verbeterd: ${fmtMoney(r.van.bedrag)} per ${fmtDateShort(r.van.geldigVanaf)} is nu ${fmtMoney(r.naar.bedrag)} per ${fmtDateShort(r.naar.geldigVanaf)}.`,
+      r.begrensdOpStart ? "De datum lag vóór de start van de inzet en is begrensd op de startdatum." : null,
+      r.afwijking ? "Let op: het tarief op de inzet klopte al niet met de historie en is niet aangepast." : null,
+    ]
+      .filter(Boolean)
+      .join(" "),
+  };
+}
+
+/** "Intrekken" bij een gepland tarief (ingangsdatum na vandaag). Met audit-log. */
+export async function trekTariefIn(input: { inzetId: string; regelId: string }): Promise<{ ok: boolean; message: string }> {
+  const user = await requireUser();
+  if (!z.string().uuid().safeParse(input?.inzetId).success || !z.string().uuid().safeParse(input?.regelId).success) return { ok: false, message: "Onbekende tariefregel." };
+  try {
+    const r = await db.transaction(async (tx) => {
+      const res = await trekTariefregelIn(tx, { regelId: input.regelId, inzetId: input.inzetId, today: todayIso() });
+      await tx.insert(auditLog).values({ userId: user.id, actie: "tarief.regel_ingetrokken", entiteit: "inzet", entiteitId: input.inzetId, details: { regelId: input.regelId, ...res.ingetrokken } });
+      return res;
+    });
+    tariefPaden(input.inzetId);
+    return { ok: true, message: `Ingetrokken: ${fmtMoney(r.ingetrokken.bedrag)} vanaf ${fmtDateShort(r.ingetrokken.geldigVanaf)} gaat niet in.` };
+  } catch (err) {
+    return { ok: false, message: gebruikersFout(err, "Intrekken mislukt") };
+  }
+}
+
+/**
+ * Lijst afwijkingen: "Tarief op de inzet klopt" (`kopie`) of "Historie klopt" (`historie`). `tarief` is het tarief op
+ * de inzet zoals de gebruiker het zag; is het intussen gewijzigd, dan gebeurt er niets. Met audit-log.
+ */
+export async function loopTariefNaActie(input: { inzetId: string; keuze: "kopie" | "historie"; tarief: string | null }): Promise<{ ok: boolean; message: string }> {
+  const user = await requireUser();
+  if (!z.string().uuid().safeParse(input?.inzetId).success || !["kopie", "historie"].includes(input?.keuze)) return { ok: false, message: "Onbekende inzet." };
+  try {
+    const r = await db.transaction(async (tx) => {
+      const res = await loopTariefNa(tx, { inzetId: input.inzetId, keuze: input.keuze, gezienTarief: input.tarief, today: todayIso(), door: user.naam ?? user.email });
+      await tx.insert(auditLog).values({
+        userId: user.id,
+        actie: input.keuze === "kopie" ? "tarief.nagelopen_inzet_klopt" : "tarief.nagelopen_historie_klopt",
+        entiteit: "inzet",
+        entiteitId: input.inzetId,
+        details: { van: res.van, naar: res.naar, vastgelegdPer: res.vastgelegdPer ?? null },
+      });
+      return res;
+    });
+    tariefPaden(input.inzetId);
+    return {
+      ok: true,
+      message:
+        input.keuze === "kopie"
+          ? `Vastgelegd in de historie: ${fmtMoney(r.naar.bedrag)} per ${fmtDateShort(r.vastgelegdPer!)}.`
+          : `Het tarief op de inzet is nu ${fmtMoney(r.naar.bedrag)} (sinds ${fmtDateShort(r.naar.geldigVanaf)}), zoals de historie zegt.`,
+    };
+  } catch (err) {
+    return { ok: false, message: gebruikersFout(err, "Nalopen mislukt") };
+  }
 }

@@ -2,12 +2,14 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { claimMailVoorVerwerken } from "./mail-status";
 import { db as defaultDb, type Db } from "@/lib/db";
-import { acties, auditLog, contactpersonen, inzetten, klanten, projecten, tarieven } from "@/lib/db/schema";
+import { acties, auditLog, contactpersonen, inzetten, klanten, projecten } from "@/lib/db/schema";
 import { normalizeCompanyName } from "@/lib/normalize";
 import { vindOfMaakMedewerker } from "./medewerker";
 import { vindContact, vindProject } from "./koppelen";
-import { controleerInzetVanMedewerker } from "./approve";
+import { controleerInzetVanMedewerker, tariefMelding } from "./approve";
 import { todayIso } from "@/lib/format";
+import { beginregelVolgtStart, legTariefVast, zorgVoorBeginregel } from "@/lib/inzetten/tarieven";
+import { metVerlagingBij, VerlagingNietBevestigd, verlagingTekst } from "./verlaging";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const optDate = isoDate.nullable();
@@ -37,6 +39,8 @@ export const ApplyInzetafspraakSchema = z.object({
       opslag: z.number().nullable(),
       opslagToelichting: z.string().nullable(),
       overslaan: z.boolean(),
+      /** De beoordelaar heeft bevestigd dat het tarief van de bestaande inzet omlaag mag (B1; de server weigert het anders). */
+      verlagingAkkoord: z.boolean().optional(),
     }),
   ),
 });
@@ -46,6 +50,8 @@ export interface ApplyInzetafspraakResult {
   inzetIds: string[];
   overgeslagen: string[];
   actieIds: string[];
+  /** Over tarieven: gepland, begrensd op de startdatum, of niet op de inzet gezet omdat die al afweek van de historie. */
+  tariefMeldingen: string[];
 }
 
 const SOORT_LABEL: Record<ApplyInzetafspraakPayload["verwachtContractSoort"], string> = {
@@ -97,12 +103,15 @@ export async function applyInzetafspraak(
     const inzetIds: string[] = [];
     const overgeslagen: string[] = [];
     const actieIds: string[] = [];
+    const tariefMeldingen: string[] = [];
 
-    for (const persoon of p.personen) {
+    for (const [persoonIndex, persoon] of p.personen.entries()) {
       if (persoon.overslaan) {
         overgeslagen.push(persoon.naam);
         continue;
       }
+      const bij = { soort: "persoon", index: persoonIndex } as const;
+      const akkoord = persoon.verlagingAkkoord === true;
       // Geen medewerker gekozen = "Nieuwe medewerker": dan ook echt een nieuwe (B-070).
       const medewerkerId = persoon.medewerkerId ?? (await vindOfMaakMedewerker(tx, persoon.naam, { functie: persoon.functie, nieuw: true })).id;
       // De inzet van een andere medewerker wordt nooit overschreven (B-065).
@@ -113,8 +122,6 @@ export async function applyInzetafspraak(
         klantId,
         projectId,
         functie: persoon.functie,
-        tarief: tariefStr,
-        tariefGeldigVanaf: tariefStr ? (persoon.startdatum ?? today) : null,
         tariefOpslag: persoon.opslag !== null ? persoon.opslag.toFixed(2) : null,
         tariefOpslagToelichting: persoon.opslagToelichting,
         startdatum: persoon.startdatum,
@@ -128,8 +135,16 @@ export async function applyInzetafspraak(
         status: "actief" as const,
       };
 
+      // Het tarief loopt via de historie (B1), met dezelfde regels als bij een werkopdracht: een ingangsdatum in de
+      // toekomst is gepland, vóór de start begrensd, en een verlaging alleen met het vinkje van de beoordelaar.
+      const tariefBron = `Afspraak per e-mail${persoon.opslag ? ` (incl. ${persoon.opslagToelichting ?? "opslag"} € ${persoon.opslag.toFixed(2)})` : ""}`;
+      const geldigVanaf = persoon.startdatum ?? today;
       let inzetId = persoon.bestaandeInzetId;
       if (inzetId) {
+        const current = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { tarief: true, startdatum: true } });
+        if (tariefStr && current?.tarief && Number(tariefStr) < Number(current.tarief) && !akkoord) {
+          throw new VerlagingNietBevestigd(verlagingTekst(persoon.naam, current.tarief, tariefStr), bij);
+        }
         const patch = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null && v !== undefined));
         patch.einddatumType = values.einddatumType;
         if (values.einddatumType !== "vast") patch.einddatum = null;
@@ -137,21 +152,32 @@ export async function applyInzetafspraak(
         // Een bestaande inzet houdt zijn opgeslagen status (een vastgelegd einde wordt niet ongedaan gemaakt).
         delete patch.status;
         await tx.update(inzetten).set(patch).where(eq(inzetten.id, inzetId));
+        // Het oorspronkelijke tarief in de historie (B-100), op de startdatum zoals die na de afspraak is: een
+        // beginregel die al op de oude startdatum stond schuift mee als de afspraak de start vervroegt.
+        const meeverhuisd = await beginregelVolgtStart(tx, inzetId, current?.startdatum ?? null);
+        if (tariefStr && !meeverhuisd) await zorgVoorBeginregel(tx, inzetId, today);
+        if (tariefStr && current?.tarief !== tariefStr) {
+          // `legTariefVast` weigert zelf een tarief dat lager is dan wat op de ingangsdatum geldt (ook een gepland tarief).
+          const id = inzetId;
+          const r = await metVerlagingBij(persoon.naam, bij, () =>
+            legTariefVast(tx, {
+              inzetId: id,
+              bedrag: persoon.tarief!,
+              geldigVanaf,
+              reden: current?.tarief ? "verlenging" : "initieel",
+              bron: tariefBron,
+              functie: persoon.functie,
+              today,
+              verlagingAkkoord: akkoord,
+            }),
+          );
+          tariefMeldingen.push(...tariefMelding(persoon.naam, tariefStr, r));
+        }
       } else {
         inzetId = (await tx.insert(inzetten).values(values).returning())[0].id;
-      }
-      if (tariefStr) {
-        const bestaandeTarieven = await tx.query.tarieven.findMany({ where: eq(tarieven.inzetId, inzetId) });
-        const geldigVanaf = values.tariefGeldigVanaf ?? today;
-        if (!bestaandeTarieven.some((t) => Number(t.bedrag).toFixed(2) === tariefStr && t.geldigVanaf === geldigVanaf)) {
-          await tx.insert(tarieven).values({
-            inzetId,
-            functie: persoon.functie,
-            bedrag: tariefStr,
-            geldigVanaf,
-            reden: "initieel",
-            bron: `Afspraak per e-mail${persoon.opslag ? ` (incl. ${persoon.opslagToelichting ?? "opslag"} € ${persoon.opslag.toFixed(2)})` : ""}`,
-          });
+        // Nieuwe inzet: het tarief wordt de beginregel; het tarief op de inzet volgt daaruit.
+        if (tariefStr) {
+          await legTariefVast(tx, { inzetId, bedrag: persoon.tarief!, geldigVanaf, reden: "initieel", bron: tariefBron, functie: persoon.functie, today, verlagingAkkoord: true });
         }
       }
       inzetIds.push(inzetId);
@@ -196,8 +222,8 @@ export async function applyInzetafspraak(
       actie: "inzetafspraak.toegepast",
       entiteit: "email",
       entiteitId: p.emailId,
-      details: { klantId, projectId, inzetIds, overgeslagen, actieIds },
+      details: { klantId, projectId, inzetIds, overgeslagen, actieIds, tariefMeldingen },
     });
-    return { inzetIds, overgeslagen, actieIds };
+    return { inzetIds, overgeslagen, actieIds, tariefMeldingen };
   });
 }

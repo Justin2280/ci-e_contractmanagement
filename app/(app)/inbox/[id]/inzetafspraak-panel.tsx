@@ -68,6 +68,21 @@ export function InzetafspraakPanel({
   // Medewerkerkeuze: id, NIEUW of "" (nog niet gekozen; alleen de achternaam kwam overeen) (B-065).
   const [medewerkerKeuze, setMedewerkerKeuze] = useState<string[]>(proposal.personen.map((p) => p.medewerkerId ?? (p.medewerkerKeuzeNodig ? "" : NIEUW)));
   const keuzeOpen = personen.some((p, i) => !p.overslaan && medewerkerKeuze[i] === "");
+  // Een lager tarief dan dat van de gekozen bestaande inzet vraagt een uitdrukkelijk vinkje; de server weigert het anders (B1).
+  const [verlagingAkkoord, setVerlagingAkkoord] = useState<boolean[]>(proposal.personen.map(() => false));
+  const huidigTariefVan = (idx: number) => proposal.personen[idx].bestaandeInzetten.find((i) => i.id === personen[idx].bestaandeInzetId)?.huidigTarief ?? null;
+  // De server kan een verlaging weigeren die hier niet te zien is (bv. lager dan een tarief dat al gepland staat): dan
+  // komt het vinkje er alsnog, zolang de invoer hetzelfde blijft.
+  const [serverVerlaging, setServerVerlaging] = useState<Record<number, { sleutel: string; tekst: string }>>({});
+  const sleutelVan = (idx: number) => [personen[idx].bestaandeInzetId, personen[idx].tarief, personen[idx].startdatum].join("|");
+  const serverTekst = (idx: number) => (serverVerlaging[idx]?.sleutel === sleutelVan(idx) ? serverVerlaging[idx].tekst : null);
+  const lagerDanHuidig = (idx: number) => {
+    const h = huidigTariefVan(idx);
+    const p = personen[idx];
+    return h !== null && p.tarief !== null && p.tarief < h;
+  };
+  const isVerlaging = (idx: number) => !personen[idx].overslaan && (lagerDanHuidig(idx) || serverTekst(idx) !== null);
+  const verlagingenOpen = personen.filter((_, i) => isVerlaging(i) && !verlagingAkkoord[i]).length;
   const str = (v: string) => (v.trim() === "" ? null : v);
   const select = "h-8 w-full rounded-md border bg-background px-2 text-xs";
 
@@ -83,11 +98,16 @@ export function InzetafspraakPanel({
       contractVolgtTekst: proposal.afspraak.contractVolgtTekst,
       verwachtContractSoort: soort,
       actiehouderUserId,
-      personen: personen.map((p, i) => ({ ...p, medewerkerId: medewerkerKeuze[i] && medewerkerKeuze[i] !== NIEUW ? medewerkerKeuze[i] : null })),
+      personen: personen.map((p, i) => ({ ...p, medewerkerId: medewerkerKeuze[i] && medewerkerKeuze[i] !== NIEUW ? medewerkerKeuze[i] : null, verlagingAkkoord: isVerlaging(i) && verlagingAkkoord[i] })),
     };
     startTransition(async () => {
       const r = await applyInzetafspraakAction(payload);
       setResult(r ?? { ok: false, message: "Geen antwoord" });
+      const v = r?.verlaging;
+      if (v?.soort === "persoon") {
+        setServerVerlaging((m) => ({ ...m, [v.index]: { sleutel: sleutelVan(v.index), tekst: r?.message ?? "" } }));
+        setVerlagingAkkoord((l) => l.map((x, i) => (i === v.index ? false : x)));
+      }
       if (r?.ok) router.refresh();
     });
   }
@@ -274,6 +294,18 @@ export function InzetafspraakPanel({
                   </F>
                   <F label="Tarief per uur (incl. opslag)">
                     <BedragInvoer className="h-8 text-xs" waarde={p.tarief} onChange={(n) => set({ tarief: n })} ariaLabel="Tarief per uur" />
+                    {isVerlaging(idx) ? (
+                      <label className="mt-1 flex items-start gap-1 text-xs font-medium text-amber-800">
+                        <input type="checkbox" checked={verlagingAkkoord[idx]} onChange={(ev) => setVerlagingAkkoord((l) => l.map((x, i) => (i === idx ? ev.target.checked : x)))} />
+                        {lagerDanHuidig(idx) ? (
+                          <>
+                            Let op: het tarief gaat omlaag van {bedragNl(huidigTariefVan(idx)!)} naar {bedragNl(p.tarief!)}. Vink aan als dat klopt.
+                          </>
+                        ) : (
+                          <span data-testid="verlaging-server">Let op: {(serverTekst(idx) ?? "").replace(/ Dat gebeurt alleen.*$/, "").replace(/^Het /, "het ")} Vink aan als dat klopt.</span>
+                        )}
+                      </label>
+                    ) : null}
                     {v.basisTarief !== null && v.opslag ? (
                       <p className="text-xs text-muted-foreground">
                         {bedragNl(v.basisTarief)} + {bedragNl(v.opslag)} {v.opslagToelichting ?? "opslag"}
@@ -298,7 +330,8 @@ export function InzetafspraakPanel({
 
       <div className="flex items-center gap-3">
         {keuzeOpen ? <span className="text-sm text-amber-800">Kies eerst bij elke medewerker wie het is (bestaand of nieuw).</span> : null}
-        <Button onClick={submit} disabled={pending || alreadyApplied || keuzeOpen || !personen.some((p) => !p.overslaan)}>
+        {verlagingenOpen ? <span className="text-sm text-amber-800">Bevestig eerst de tariefverlaging hierboven.</span> : null}
+        <Button onClick={submit} disabled={pending || alreadyApplied || keuzeOpen || verlagingenOpen > 0 || !personen.some((p) => !p.overslaan)}>
           {pending ? "Bezig…" : alreadyApplied ? "Al afgehandeld" : "Goedkeuren: inzet aanmaken, contract afwachten"}
         </Button>
         {result ? <span className={result.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>{result.message}</span> : null}

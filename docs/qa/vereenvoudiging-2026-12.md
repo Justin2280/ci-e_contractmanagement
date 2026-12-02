@@ -28,8 +28,8 @@ Gevolg: PR A heeft **geen migratie** nodig. De twijfelgevallen uit het document 
 | A2 | Inzetstatus uit de datums (Gepland / Loopt / Einde verstreken / Beëindigd, label "Contract ontbreekt"); statusveld uit het formulier; filters en tellingen; lijst "na te lopen" voor oude statussen; branch `vv/inzetstatus` (3 commits) | Opus | klaar: overgenomen (2 dec). `lib/inzetten/fase.ts` en `fase-sql.ts`; 478 tests groen; geen migratie. Door de orchestrator erbij: uit dienst vóór de start laat geen einddatum in de toekomst staan (facturatie) |
 | A3 | Medewerkers en Inzetten samen: één menu-item, schakelaar Per inzet / Per medewerker, filter "Geen inzet", `/medewerkers` verwijst door, kaartjes op smal scherm; branch `vv/medewerkers-inzetten` (3 commits) | Opus | klaar: overgenomen (2 dec); 498 tests groen |
 | A4 | Overnemen, volledige controle, hertest (verschiltest oud tegen nieuw: `rapporten/hertest-vereenvoudiging-A.md`), eindcontrole in de draaiende app (`rapporten/eindcontrole-vereenvoudiging-A.log`), PR #26 klaar voor merge | orchestrator + Sonnet | klaar (2 dec) |
-| B1 | Tarief via de historie: knop "Tarief wijzigen", gepland tarief in beeld, alle routes via de historie, server weigert verlaging zonder akkoord, controlelijst afwijkingen (na merge van PR A) | Opus | open |
-| B2 | Overnemen, controle, hertest, eindcontrole, PR B klaar voor merge | orchestrator + Sonnet | open |
+| B1 | Tarief via de historie: knop "Tarief wijzigen", gepland tarief in beeld, historie verbeteren en intrekken, alle routes via de historie (`legTariefVast` in `lib/inzetten/tarieven.ts`), server weigert verlaging zonder akkoord, lijst "Tarieven nalopen" voor afwijkingen; branch `vv/tarieven` (10 commits) | Opus | klaar: overgenomen op de PR-branch (2 dec, na merge van PR #26); 537 tests groen; geen migratie |
+| B2 | Overnemen, controle, hertest (`rapporten/hertest-vereenvoudiging-B.md`), bevindingen verwerkt, eindcontrole in de draaiende app (`rapporten/eindcontrole-vereenvoudiging-B.log`), PR #27 klaar voor merge | orchestrator + Sonnet | klaar (2 dec) |
 
 ## Omgeving
 
@@ -48,3 +48,18 @@ Zelfde gereedschap als de testronde: `docs/qa/harness/setup.sh <db> <poort>`, `n
 - Geen migratie, geen schemawijziging (`git diff origin/main --stat -- lib/db` leeg).
 - Nog open na deze PR: B1/B2 (tarief via de historie), na de merge van PR #26. Later, als losse opruimstap: `contracten.review_status` en de oude inzetstatussen uit de database halen.
 - Klein, niet gedaan: een waarschuwing in de ontwikkelconsole na "Vastleggen" in het einde-blok (alleen in ontwikkelmodus; de app werkt).
+
+## Eindstand PR B (2 december 2026)
+
+- Branch opnieuw gestart vanaf `main` (`1afeecb`, na merge PR #26), `vv/tarieven` overgenomen, PR #27.
+- typecheck en lint schoon; 83 testbestanden, 552 tests; build geslaagd; rooktest en eindcontrole zie `rapporten/eindcontrole-vereenvoudiging-B.log`. Geen migratie, geen schemawijziging (`git diff origin/main --stat -- lib/db` leeg).
+- Hertest door een agent die niets heeft gebouwd (`rapporten/hertest-vereenvoudiging-B.md`): op 489 inzetten en vier datums verandert in de nieuwe versie geen enkel tarief zonder dat een gepland tarief ingaat (de oude versie veranderde er op de eerste dag 84 stil). Acties en facturatieregels identiek. Drie middelzware en een paar kleine bevindingen, verwerkt (zie "8. Verwerking" in het rapport).
+- Door de orchestrator erbij, elk met een test die zonder de fix faalt:
+  - een gepland tarief gaat ook in bij een inzet waarvan het einde al is besloten maar die nog tot zijn einddatum doorloopt;
+  - "Tarief op de inzet klopt" kan het bedrag op de inzet nooit veranderen;
+  - de server weigert elke verlaging zonder akkoord, ook lager dan een tarief dat al gepland staat en via de tarieventabel van een werkopdracht; het scherm toont dan alsnog het vinkje;
+  - een inzet zonder "tarief geldig vanaf" krijgt zijn geplande tarief op de datum;
+  - de beginregel schuift mee als de start wordt vervroegd en er geen "tarief geldig vanaf" op de inzet staat.
+- Bewuste gedragswijzigingen van dit onderdeel: het tarief staat niet meer in het inzetformulier (alleen via "Tarief wijzigen"); de dagelijkse run trekt een verschil tussen de inzet en de historie niet meer stil gelijk (lijst "Tarieven nalopen" op de pagina Inzetten); een herimport van het Excel-overzicht overschrijft een bestaand tarief niet meer.
+- Klein, niet gedaan (niet nieuw): Excel-import legt een tarief van 0 vast; het maandoverzicht toont "€ 1000,50" zonder punt; een detailpagina met een onzin-id geeft een foutpagina in plaats van "niet gevonden".
+- Later, als losse opruimstap: `contracten.review_status` en de oude inzetstatussen uit de database halen.

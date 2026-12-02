@@ -10,7 +10,14 @@ vi.mock("@/lib/auth/current-user", () => ({ requireUser: async () => ({ id: null
 const { db } = await import("@/lib/db");
 const { runMigrations } = await import("@/lib/db/migrate");
 const { contactpersonen, contracten, inzetten, klanten, medewerkers, tarieven } = await import("@/lib/db/schema");
-const { updateInzet } = await import("@/app/(app)/inzetten/actions");
+const { updateInzet, wijzigTarief } = await import("@/app/(app)/inzetten/actions");
+
+/** "Tarief wijzigen" op de inzetpagina (B1): sinds het tariefveld uit het formulier is, de enige weg om het tarief te wijzigen. */
+function tariefWijzigen(inzetId: string, bedrag: string, geldigVanaf: string) {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries({ inzetId, bedrag, geldigVanaf, reden: "handmatig", toelichting: "" })) fd.set(k, v);
+  return wijzigTarief(null, fd);
+}
 
 /** De velden zoals het inzetformulier ze verstuurt; een niet-aangevinkt vakje zit niet in de formulierdata. */
 function formulier(id: string, extra: Record<string, string> = {}) {
@@ -53,7 +60,8 @@ describe("inzet opslaan", () => {
     const r = await updateInzet(null, formulier(inzetId));
     expect(r).toMatchObject({ ok: true });
     const na = await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId) });
-    expect(na).toMatchObject({ functie: "Modelleur", tarief: "92.50", startdatumVoorlopig: false });
+    // B1: het formulier zet geen tarief meer (een meegestuurd `tarief` uit een oud formulier wordt genegeerd).
+    expect(na).toMatchObject({ functie: "Modelleur", tarief: null, startdatumVoorlopig: false });
   });
 
   it("zet de startdatum op voorlopig als het vakje is aangevinkt, en weer terug als het uit staat", async () => {
@@ -86,14 +94,15 @@ describe("inzet opslaan", () => {
     const historie = async () =>
       (await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, i.id) })).map((t) => [t.geldigVanaf, t.bedrag, t.reden]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
 
-    expect(await updateInzet(null, formulier(i.id, { startdatum: "2025-03-01", tarief: "92,50", tariefGeldigVanaf: "2026-01-01" }))).toMatchObject({ ok: true });
+    // B1: via "Tarief wijzigen" in plaats van het (verdwenen) tariefveld in het formulier.
+    expect(await tariefWijzigen(i.id, "92,50", "2026-01-01")).toMatchObject({ ok: true });
     expect(await historie()).toEqual([
       ["2025-03-01", "88.00", "initieel"],
       ["2026-01-01", "92.50", "handmatig"],
     ]);
 
     // Typefout herstellen met dezelfde ingangsdatum: de regel wordt vervangen, er komt geen tweede bij.
-    expect(await updateInzet(null, formulier(i.id, { startdatum: "2025-03-01", tarief: "92,75", tariefGeldigVanaf: "2026-01-01" }))).toMatchObject({ ok: true });
+    expect(await tariefWijzigen(i.id, "92,75", "2026-01-01")).toMatchObject({ ok: true });
     expect(await historie()).toEqual([
       ["2025-03-01", "88.00", "initieel"],
       ["2026-01-01", "92.75", "handmatig"],
@@ -113,9 +122,13 @@ describe("inzet opslaan", () => {
     ]);
     const historie = async () =>
       (await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, i.id) })).map((t) => [t.geldigVanaf, t.bedrag, t.reden]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
-    // Het formulier vult "geldig vanaf" met de datum van het huidige tarief: wie alleen het bedrag aanpast, verstuurt dus dezelfde datum.
-    expect(await updateInzet(null, formulier(i.id, { startdatum: "2024-01-01", tarief: "1.000,50", tariefGeldigVanaf: "2025-01-01" }))).toMatchObject({ ok: true });
-    expect(await updateInzet(null, formulier(i.id, { startdatum: "2024-01-01", tarief: "104,00", tariefGeldigVanaf: "2025-01-01" }))).toMatchObject({ ok: true });
+    // B1: via "Tarief wijzigen" met de ingangsdatum van de bestaande regel (typefout en herstel). Het herstel is lager
+    // dan de typefout en vraagt dus het vinkje "Ja, het tarief gaat omlaag".
+    expect(await tariefWijzigen(i.id, "1.000,50", "2025-01-01")).toMatchObject({ ok: true });
+    expect(await tariefWijzigen(i.id, "104,00", "2025-01-01")).toMatchObject({ ok: false, verlaging: true });
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ inzetId: i.id, bedrag: "104,00", geldigVanaf: "2025-01-01", reden: "handmatig", verlagingAkkoord: "on" })) fd.set(k, v);
+    expect(await wijzigTarief(null, fd)).toMatchObject({ ok: true });
     expect(await historie()).toEqual([
       ["2024-01-01", "100.00", "initieel"],
       ["2025-01-01", "104.00", "indexatie"],

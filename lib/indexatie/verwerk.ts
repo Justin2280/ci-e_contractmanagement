@@ -3,6 +3,7 @@ import { bedragNl, isoDatumsNaarNl } from "@/lib/rules/tekst";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, auditLog, contracten, inzetten, tarieven } from "@/lib/db/schema";
+import { legTariefVast } from "@/lib/inzetten/tarieven";
 import { effectiveContract } from "@/lib/contracts/effective";
 import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { todayIso, toIsoDate } from "@/lib/format";
@@ -73,6 +74,8 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
     const resultaat: Array<{ inzetId: string; naam: string; van: number | null; naar: number | null }> = [];
     /** Niet toegepast, met de reden in gewone taal (al verwerkt, of het tarief zou omlaag gaan). */
     const overgeslagen: Array<{ inzetId: string; naam: string; reden: string }> = [];
+    /** Wat de gebruiker moet weten over toegepaste tarieven (gepland, begrensd, afwijking niet bijgewerkt). */
+    const meldingen: string[] = [];
     for (const i of rows) {
       const huidig = i.tarief !== null ? Number(i.tarief) : null;
       const opgegeven = expliciet.get(i.id);
@@ -80,9 +83,11 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
         resultaat.push({ inzetId: i.id, naam: i.medewerker.naam, van: null, naar: null });
         continue;
       }
+      // Een ingangsdatum vóór de start van de inzet wordt begrensd op de startdatum (B-113); daar staat de regel dan.
+      const ingang = i.startdatum && v.ingangsdatum < i.startdatum ? i.startdatum : v.ingangsdatum;
       // Idempotent per inzet + ingangsdatum: een tweede keer verwerken (dubbelklik, terugknop, heropende actie) stapelt niet (B-042).
       const alVerwerkt = await tx.query.tarieven.findFirst({
-        where: and(eq(tarieven.inzetId, i.id), eq(tarieven.geldigVanaf, v.ingangsdatum), eq(tarieven.reden, "indexatie")),
+        where: and(eq(tarieven.inzetId, i.id), inArray(tarieven.geldigVanaf, [...new Set([v.ingangsdatum, ingang])]), eq(tarieven.reden, "indexatie")),
         columns: { bedrag: true },
       });
       if (alVerwerkt) {
@@ -97,16 +102,21 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
         overgeslagen.push({ inzetId: i.id, naam: i.medewerker.naam, reden: `nieuw tarief € ${nieuw.toFixed(2)} is lager dan het huidige € ${huidig.toFixed(2)}` });
         continue;
       }
-      const bedrag = nieuw.toFixed(2);
-      await tx.update(inzetten).set({ tarief: bedrag, tariefGeldigVanaf: v.ingangsdatum }).where(eq(inzetten.id, i.id));
-      await tx.insert(tarieven).values({
+      // Via de historie (B1): de regel komt in `tarieven` en het tarief op de inzet volgt daaruit (een ingangsdatum in
+      // de toekomst is gepland, een oude alleen historie). Op een verlaging is hierboven al gecontroleerd.
+      const r = await legTariefVast(tx, {
         inzetId: i.id,
-        functie: i.functie,
-        bedrag,
+        bedrag: nieuw,
         geldigVanaf: v.ingangsdatum,
         reden: "indexatie",
         bron: `Indexatie ${jaar}: ${v.percentage}%${huidig !== null ? ` op € ${huidig.toFixed(2)}` : ""}${v.akkoordOp ? `, akkoord ${v.akkoordOp}` : ""}${v.toelichting ? ` (${v.toelichting})` : ""}`,
+        functie: i.functie,
+        today,
+        verlagingAkkoord: true,
       });
+      if (r.resultaat === "gepland") meldingen.push(`${i.medewerker.naam}: € ${nieuw.toFixed(2)} gaat in op ${r.geldigVanaf} (gepland)`);
+      if (r.begrensdOpStart) meldingen.push(`${i.medewerker.naam}: ingangsdatum begrensd op de startdatum ${r.geldigVanaf}`);
+      if (r.afwijking) meldingen.push(`${i.medewerker.naam}: het tarief op de inzet klopte al niet met de historie en is niet bijgewerkt; loop het na op de pagina Inzetten`);
       resultaat.push({ inzetId: i.id, naam: i.medewerker.naam, van: huidig, naar: nieuw });
     }
 
@@ -184,8 +194,8 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
       actie: "indexatie.verwerkt",
       entiteit: "contract",
       entiteitId: contract.id,
-      details: { percentage: v.percentage, ingangsdatum: v.ingangsdatum, afronding: v.afronding, resultaat, overgeslagen, correctieActieId },
+      details: { percentage: v.percentage, ingangsdatum: v.ingangsdatum, afronding: v.afronding, resultaat, overgeslagen, meldingen, correctieActieId },
     });
-    return { contractId: contract.id, resultaat, overgeslagen, correctieActieId };
+    return { contractId: contract.id, resultaat, overgeslagen, meldingen, correctieActieId };
   });
 }
