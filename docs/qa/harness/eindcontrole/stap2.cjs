@@ -35,6 +35,13 @@ const { start, regels } = require("./lib.cjs");
   await go("/tevredenheid");
   for (const d of await p.locator("main details").all()) await d.evaluate((el) => (el.open = true));
   const voor = (await tekst()).match(/Reacties \((\d+)\)/)?.[1];
+  // B-001: een te groot bestand wordt in de browser geweigerd met een melding (geen kaal foutscherm).
+  const groot = shots + "/te-groot.xlsx";
+  require("fs").writeFileSync(groot, Buffer.alloc(5 * 1024 * 1024, 1));
+  await p.locator("input[type=file]").setInputFiles(groot);
+  await p.waitForTimeout(500);
+  console.log("[6] bestand van 5 MB gekozen:", (await p.locator("[role=alert]").allInnerTexts()).join(" ").trim() || "(geen melding)");
+  require("fs").unlinkSync(groot);
   await p.locator("input[type=file]").setInputFiles(process.env.XLSX);
   await p.getByRole("button", { name: "Excel inlezen" }).click();
   await wacht(5000);
@@ -107,6 +114,30 @@ const { start, regels } = require("./lib.cjs");
   await p.locator("input[name=functie]").fill("Constructeur QA");
   await p.getByRole("button", { name: "Opslaan", exact: true }).click(); await wacht();
   console.log("[9] melding bij tarief 'abc':", regels(await tekst(), /Uurtarief|Invalid|expected/i, 2).join(" | "), "| invoer blijft staan: tarief=", await p.locator("input[name=tarief]").inputValue(), "functie=", await p.locator("input[name=functie]").inputValue());
+
+  // 9b. Klant wisselen op een inzet (B-101): de contacten van de oude klant worden niet meer aangeboden.
+  await go(ih);
+  const contactOpties = () => p.locator("select[name=enqueteContactpersoonId] option").allInnerTexts();
+  const voorWissel = await contactOpties();
+  const huidigeKlant = await p.locator("select[name=klantId]").inputValue();
+  const andere = (await p.locator("select[name=klantId] option").evaluateAll((os) => os.map((o) => o.value))).find((v) => v && v !== huidigeKlant);
+  await p.locator("select[name=klantId]").selectOption(andere);
+  await p.waitForTimeout(400);
+  console.log("[9b] projectleider-keuzes vóór:", voorWissel.length, "| na het kiezen van een andere klant:", (await contactOpties()).join(" / "), "|", regels(await tekst(), /Klant wijzigt/, 1).join(""));
+
+  // 9c. Klant: ongeldig factuur-e-mailadres geeft een melding en wordt niet opgeslagen (B-081).
+  await go("/klanten");
+  await go(await p.locator("main a[href^='/klanten/']").first().getAttribute("href"));
+  const kf = p.locator("form", { has: p.locator("input[name=factuurEmail]") });
+  await kf.locator("input[name=factuurEmail]").fill("geen-mailadres");
+  await kf.getByRole("button", { name: "Opslaan" }).click();
+  await wacht();
+  // Het veld is type=email: de browser houdt het formulier zelf tegen met zijn eigen melding (in de taal van de browser);
+  // de server controleert het daarnaast ook (tests/regels-medewerkers-excel.test.ts).
+  const veld = p.locator("input[name=factuurEmail]");
+  console.log("[9c] klant met ongeldig factuur-e-mailadres: door de browser tegengehouden =", await veld.evaluate((e) => !e.checkValidity()), "| melding van de browser:", await veld.evaluate((e) => e.validationMessage));
+  await go(p.url().replace(B, ""));
+  console.log("[9c] na herladen staat er:", JSON.stringify(await p.locator("input[name=factuurEmail]").inputValue()), "(niet opgeslagen)");
 
   // 10. Nieuwe inzet
   await go("/inzetten?nieuw=1");
