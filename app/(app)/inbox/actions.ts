@@ -15,6 +15,7 @@ import { approveExtraction, type ApprovePayload } from "@/lib/review/approve";
 import { applyPlanning, type ApplyPlanningPayload } from "@/lib/review/apply-planning";
 import { applyIndexatie, type ApplyIndexatiePayload } from "@/lib/review/apply-indexatie";
 import { applyInzetafspraak, type ApplyInzetafspraakPayload } from "@/lib/review/apply-inzetafspraak";
+import { VerlagingNietBevestigd, type VerlagingBij } from "@/lib/review/verlaging";
 import { terughalenMail } from "@/lib/review/mail-status";
 import { isoDatumsNaarNl } from "@/lib/rules/tekst";
 
@@ -92,7 +93,11 @@ export async function restoreEmail(formData: FormData) {
   revalidatePath("/inbox");
 }
 
-export async function approveExtractionAction(payload: ApprovePayload): Promise<ActionState & { contractId?: string }> {
+/** `verlaging`: de server weigerde een tariefverlaging zonder akkoord; het scherm toont bij die regel het vinkje. */
+type MetVerlaging = { verlaging?: VerlagingBij };
+const verlagingUit = (err: unknown): MetVerlaging => (err instanceof VerlagingNietBevestigd ? { verlaging: err.bij } : {});
+
+export async function approveExtractionAction(payload: ApprovePayload): Promise<ActionState & MetVerlaging & { contractId?: string }> {
   const user = await requireUser();
   try {
     const result = await approveExtraction(payload, user.id);
@@ -102,9 +107,9 @@ export async function approveExtractionAction(payload: ApprovePayload): Promise<
     revalidatePath("/contracten");
     revalidatePath("/acties");
     revalidatePath("/");
-    return { ok: true, message: `Goedgekeurd: contract en ${aantal(result.inzetIds.length, "inzet", "inzetten")} opgeslagen${result.tariefMeldingen.length ? `. ${result.tariefMeldingen.join("; ")}.` : ""}`, contractId: result.contractId };
+    return { ok: true, message: `Goedgekeurd: contract en ${aantal(result.inzetIds.length, "inzet", "inzetten")} opgeslagen${result.tariefMeldingen.length ? `. ${isoDatumsNaarNl(result.tariefMeldingen.join("; "))}.` : ""}`, contractId: result.contractId };
   } catch (err) {
-    return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
+    return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt"), ...verlagingUit(err) };
   }
 }
 
@@ -142,7 +147,7 @@ export async function applyIndexatieAction(payload: ApplyIndexatiePayload): Prom
   }
 }
 
-export async function applyInzetafspraakAction(payload: ApplyInzetafspraakPayload): Promise<ActionState> {
+export async function applyInzetafspraakAction(payload: ApplyInzetafspraakPayload): Promise<ActionState & MetVerlaging> {
   const user = await requireUser();
   try {
     const r = await applyInzetafspraak(payload, user.id);
@@ -154,9 +159,9 @@ export async function applyInzetafspraakAction(payload: ApplyInzetafspraakPayloa
     revalidatePath("/");
     return {
       ok: true,
-      message: `Goedgekeurd: ${aantal(r.inzetIds.length, "inzet", "inzetten")} opgeslagen met status "contract afwachten"${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen` : ""}; ${aantal(r.actieIds.length, "actie", "acties")} om het contract op te vragen${r.tariefMeldingen.length ? `. ${isoDatumsNaarNl(r.tariefMeldingen.join("; "))}` : ""}`,
+      message: `Goedgekeurd: ${aantal(r.inzetIds.length, "inzet", "inzetten")} opgeslagen (het contract volgt nog)${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen` : ""}; ${aantal(r.actieIds.length, "actie", "acties")} om het contract op te vragen${r.tariefMeldingen.length ? `. ${isoDatumsNaarNl(r.tariefMeldingen.join("; "))}` : ""}`,
     };
   } catch (err) {
-    return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
+    return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt"), ...verlagingUit(err) };
   }
 }

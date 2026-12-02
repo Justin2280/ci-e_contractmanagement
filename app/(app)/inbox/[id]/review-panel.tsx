@@ -131,11 +131,25 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
   // Een tarief dat lager wordt dan het huidige vraagt een expliciet vinkje (B-113).
   const [verlagingAkkoord, setVerlagingAkkoord] = useState<boolean[]>(proposal.personen.map(() => false));
   const huidigTariefVan = (idx: number) => proposal.personen[idx].bestaandeInzetten.find((i) => i.id === personen[idx].bestaandeInzetId)?.huidigTarief ?? null;
-  const isVerlaging = (idx: number) => {
+  // De server kan een verlaging weigeren die hier niet te zien is (bv. lager dan een tarief dat al gepland staat, of
+  // door de tarieventabel uit het document): dan komt het vinkje er alsnog, zolang de invoer hetzelfde blijft.
+  const [serverVerlaging, setServerVerlaging] = useState<Record<number, { sleutel: string; tekst: string }>>({});
+  const sleutelVan = (idx: number) => {
+    const p = personen[idx];
+    return [p.bestaandeInzetId, p.tarief, p.tariefGeldigVanaf, p.startdatum, (p.tariefHistorie ?? []).length].join("|");
+  };
+  const serverTekst = (idx: number) => (serverVerlaging[idx]?.sleutel === sleutelVan(idx) ? serverVerlaging[idx].tekst : null);
+  const [serverVerlagingTarief, setServerVerlagingTarief] = useState<Record<string, { sleutel: string; tekst: string }>>({});
+  const serverTekstTarief = (it: { inzetId: string; bedrag: number; geldigVanaf: string | null }) => {
+    const v = serverVerlagingTarief[it.inzetId];
+    return v && v.sleutel === `${it.bedrag}|${it.geldigVanaf}` ? v.tekst : null;
+  };
+  const lagerDanHuidig = (idx: number) => {
     const huidigT = huidigTariefVan(idx);
     const p = personen[idx];
-    return !p.overslaan && huidigT !== null && p.tarief !== null && p.tarief < huidigT;
+    return huidigT !== null && p.tarief !== null && p.tarief < huidigT;
   };
+  const isVerlaging = (idx: number) => !personen[idx].overslaan && (lagerDanHuidig(idx) || serverTekst(idx) !== null);
   const verlagingenOpen = personen.filter((_, i) => isVerlaging(i) && !verlagingAkkoord[i]).length;
   const verlagingOpen = verlagingenOpen > 0;
 
@@ -200,13 +214,25 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
         geldigVanaf,
         functie,
         toepassen,
-        verlagingAkkoord: toepassen && huidigTarief !== null && bedrag < huidigTarief,
+        verlagingAkkoord: toepassen && ((huidigTarief !== null && bedrag < huidigTarief) || serverTekstTarief({ inzetId, bedrag, geldigVanaf }) !== null),
       })),
       personen: personen.map((p, i) => ({ ...p, medewerkerId: medewerkerKeuze[i] && medewerkerKeuze[i] !== NIEUW ? medewerkerKeuze[i] : null, verlagingAkkoord: isVerlaging(i) && verlagingAkkoord[i] })),
     };
     startTransition(async () => {
       const r = await approveExtractionAction(payload);
       setResult(r);
+      // De server weigerde een verlaging die hier niet te zien was: toon bij die regel de bevestiging.
+      const v = r.verlaging;
+      if (v?.soort === "persoon") {
+        setServerVerlaging((m) => ({ ...m, [v.index]: { sleutel: sleutelVan(v.index), tekst: r.message ?? "" } }));
+        setVerlagingAkkoord((l) => l.map((x, i) => (i === v.index ? false : x)));
+      } else if (v?.soort === "inzetTarief") {
+        const it = inzetTarieven.find((x) => x.inzetId === v.inzetId);
+        if (it) {
+          setServerVerlagingTarief((m) => ({ ...m, [v.inzetId]: { sleutel: `${it.bedrag}|${it.geldigVanaf}`, tekst: r.message ?? "" } }));
+          setInzetTarieven((l) => l.map((x) => (x.inzetId === v.inzetId ? { ...x, toepassen: false } : x)));
+        }
+      }
       if (r.ok) router.refresh();
     });
   }
@@ -630,6 +656,10 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     <div className="w-full text-xs font-medium text-amber-800">
                       Let op: lager dan het huidige tarief ({bedragNl(it.huidigTarief)} → {bedragNl(it.bedrag)}); niet vanzelf aangevinkt. Vink alleen aan als dat klopt.
                     </div>
+                  ) : serverTekstTarief(it) ? (
+                    <div className="w-full text-xs font-medium text-amber-800" data-testid="verlaging-server">
+                      Let op: {serverTekstTarief(it)!.replace(/ Dat gebeurt alleen.*$/, "").replace(/^Het /, "het ")} Daarom is deze regel uitgevinkt. Vink hem alleen weer aan als dat klopt.
+                    </div>
                   ) : null}
                   {it.startdatum && it.geldigVanaf && it.geldigVanaf < it.startdatum ? (
                     <div className="w-full text-xs text-amber-800">De inzet start pas op {fmtDateShort(it.startdatum)}: de ingangsdatum wordt begrensd op die startdatum.</div>
@@ -745,7 +775,13 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     {isVerlaging(idx) ? (
                       <label className="mt-1 flex items-start gap-1 text-xs font-medium text-amber-800">
                         <input type="checkbox" checked={verlagingAkkoord[idx]} onChange={(ev) => setVerlagingAkkoord((l) => l.map((x, i) => (i === idx ? ev.target.checked : x)))} />
-                        Let op: het tarief gaat omlaag van {bedragNl(huidigTariefVan(idx)!)} naar {bedragNl(p.tarief!)}. Vink aan als dat klopt.
+                        {lagerDanHuidig(idx) ? (
+                          <>
+                            Let op: het tarief gaat omlaag van {bedragNl(huidigTariefVan(idx)!)} naar {bedragNl(p.tarief!)}. Vink aan als dat klopt.
+                          </>
+                        ) : (
+                          <span data-testid="verlaging-server">Let op: {(serverTekst(idx) ?? "").replace(/ Dat gebeurt alleen.*$/, "").replace(/^Het /, "het ")} Vink aan als dat klopt.</span>
+                        )}
                       </label>
                     ) : null}
                     {voorstel.tariefHistorie.length > 1 ? (

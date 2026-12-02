@@ -69,12 +69,46 @@ export function controleerKopie(inzet: TariefKopie, rows: TariefRij[], today: st
   }
   const verwacht = verwachtUitHistorie(rows, inzet.startdatum, today)!;
   if (inzet.tarief !== null && centen(inzet.tarief) === verwacht.bedrag) return { soort: "klopt" };
-  if (inzet.tarief !== null && inzet.tariefGeldigVanaf && verwacht.geldigVanaf > inzet.tariefGeldigVanaf) {
+  const sinds = kopieSinds(inzet, rows);
+  if (inzet.tarief !== null && sinds && verwacht.geldigVanaf > sinds) {
     // Klopte de kopie op haar eigen ingangsdatum precies met de historie? Dan is daarna alleen de tijd verstreken.
-    const toen = verwachtUitHistorie(rows, inzet.startdatum, inzet.tariefGeldigVanaf);
-    if (toen && toen.bedrag === centen(inzet.tarief) && toen.geldigVanaf === inzet.tariefGeldigVanaf) return { soort: "gaat_in", verwacht };
+    const toen = verwachtUitHistorie(rows, inzet.startdatum, sinds);
+    if (toen && toen.bedrag === centen(inzet.tarief) && toen.geldigVanaf === sinds) return { soort: "gaat_in", verwacht };
   }
   return { soort: "afwijking", verwacht };
+}
+
+/**
+ * Sinds wanneer het tarief op de inzet geldt. Staat er geen "tarief geldig vanaf" op de inzet (bv. na een Excel-import),
+ * dan geldt het sinds het begin: de datum van de eerste historieregel, mits die hetzelfde bedrag heeft. Zo gaat een
+ * gepland tarief ook bij zo'n inzet op zijn datum in.
+ */
+function kopieSinds(inzet: TariefKopie, rows: TariefRij[]): string | null {
+  if (inzet.tariefGeldigVanaf) return inzet.tariefGeldigVanaf;
+  if (inzet.tarief === null) return null;
+  const eerste = standUitHistorie(rows, inzet.startdatum, "0000-01-01").eerste;
+  return eerste && centen(eerste.bedrag) === centen(inzet.tarief) ? eerste.geldigVanaf : null;
+}
+
+/**
+ * Gaat het tarief omlaag doordat de historie wijzigt (bv. de tarieventabel uit een werkopdracht)? Vergelijkt wat er
+ * vóór en na de wijziging geldt op vandaag en op elke latere ingangsdatum, en geeft de eerste verlaging terug.
+ * Oudere regels die alleen het verleden aanvullen tellen niet: het gaat om wat nu en straks wordt gerekend.
+ */
+export function verlagingDoorHistorie(
+  kopie: string | null,
+  voor: TariefRij[],
+  na: TariefRij[],
+  startdatum: string | null,
+  today: string,
+): { van: string; naar: string; per: string } | null {
+  const datums = [today, ...new Set(na.map((r) => r.geldigVanaf).filter((d) => d > today))].sort();
+  for (const d of datums) {
+    const was = verwachtUitHistorie(voor, startdatum, d)?.bedrag ?? (kopie === null ? null : centen(kopie));
+    const wordt = verwachtUitHistorie(na, startdatum, d)?.bedrag ?? null;
+    if (was !== null && wordt !== null && Number(wordt) < Number(was)) return { van: was, naar: wordt, per: d };
+  }
+  return null;
 }
 
 /** Het tarief dat volgens de historie op `datum` geldt (null als er dan nog geen tarief was). */

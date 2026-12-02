@@ -30,6 +30,7 @@ const A = await import("@/app/(app)/inzetten/actions");
 const { tariefOverzicht, listTariefAfwijkingen } = await import("@/lib/queries/inzetten");
 const { verwerkIndexatie } = await import("@/lib/indexatie/verwerk");
 const { approveExtraction } = await import("@/lib/review/approve");
+const { VerlagingNietBevestigd } = await import("@/lib/review/verlaging");
 const { applyIndexatie } = await import("@/lib/review/apply-indexatie");
 const { runDailyRules } = await import("@/lib/rules/run");
 
@@ -107,7 +108,7 @@ describe("Tarief wijzigen (de enige weg)", () => {
     for (const bedrag of ["abc", "0", "-5", "0,00", ""]) {
       const r = await wijzig(id, { bedrag });
       expect(r, bedrag).toMatchObject({ ok: false });
-      expect(nl(r?.message)).toContain("Nieuw tarief: vul een bedrag groter dan 0 in");
+      expect(nl(r?.message)).toContain("Nieuw tarief: vul een bedrag groter dan 0 en kleiner dan 10.000 in");
       expect(r?.waarden?.bedrag).toBe(bedrag);
     }
     expect(await kopie(id)).toEqual(["101.00", "2025-01-01"]);
@@ -298,7 +299,14 @@ describe("alle routes via de historie", () => {
 });
 
 /** Een werkopdracht of tarievenbrief zoals het beoordelingsscherm hem verstuurt. */
-async function keurGoed(o: { soort: "werkopdracht" | "tarievenbrief"; inzetId: string; bedrag: number; geldigVanaf: string; akkoord?: boolean }) {
+async function keurGoed(o: {
+  soort: "werkopdracht" | "tarievenbrief";
+  inzetId: string;
+  bedrag: number | null;
+  geldigVanaf: string;
+  akkoord?: boolean;
+  tariefHistorie?: Array<{ bedrag: number; geldigVanaf: string; toelichting: string | null }>;
+}) {
   const inzet = (await db.query.inzetten.findFirst({ where: eq(inzetten.id, o.inzetId), with: { medewerker: true } }))!;
   const [mail] = await db.insert(emailsIn).values({ graphMessageId: `mail-${++nr}`, verwerkstatus: "te_beoordelen" }).returning();
   return approveExtraction(
@@ -332,7 +340,7 @@ async function keurGoed(o: { soort: "werkopdracht" | "tarievenbrief"; inzetId: s
       project: { naam: null, code: null, locatie: null },
       contactpersonen: [],
       contractTarieven: [],
-      inzetTarieven: o.soort === "tarievenbrief" ? [{ inzetId: o.inzetId, bedrag: o.bedrag, geldigVanaf: o.geldigVanaf, functie: "Modelleur", toepassen: true, verlagingAkkoord: o.akkoord }] : [],
+      inzetTarieven: o.soort === "tarievenbrief" ? [{ inzetId: o.inzetId, bedrag: o.bedrag!, geldigVanaf: o.geldigVanaf, functie: "Modelleur", toepassen: true, verlagingAkkoord: o.akkoord }] : [],
       personen:
         o.soort === "werkopdracht"
           ? [
@@ -343,6 +351,7 @@ async function keurGoed(o: { soort: "werkopdracht" | "tarievenbrief"; inzetId: s
                 functie: "Modelleur",
                 tarief: o.bedrag,
                 tariefGeldigVanaf: o.geldigVanaf,
+                tariefHistorie: o.tariefHistorie,
                 startdatum: null,
                 einddatum: null,
                 einddatumType: "einde_opdracht",
@@ -375,6 +384,117 @@ describe("B-113: de server weigert een tariefverlaging zonder akkoord bij werkop
     const id = await maakInzet({ tarief: "100.00", vanaf: "2025-01-01" });
     await keurGoed({ soort: "werkopdracht", inzetId: id, bedrag: 103, geldigVanaf: "2026-09-01" });
     expect(await kopie(id)).toEqual(["103.00", "2026-09-01"]);
+  });
+});
+
+describe("hertest: de server weigert elke verlaging zonder akkoord, ook een die het scherm niet kan zien", () => {
+  for (const soort of ["werkopdracht", "tarievenbrief"] as const) {
+    it(`${soort}: lager dan een tarief dat al gepland staat wordt geweigerd (met de regel erbij); met akkoord gaat het door`, async () => {
+      const id = await maakInzet({ tarief: "100.00", vanaf: "2025-01-01", historie: [["100.00", "2025-01-01", "initieel"], ["120.00", "2027-01-01", "indexatie"]] });
+      const fout = await keurGoed({ soort, inzetId: id, bedrag: 110, geldigVanaf: "2027-06-01" }).catch((e) => e);
+      expect(fout).toBeInstanceOf(VerlagingNietBevestigd);
+      expect(nl(fout.message)).toMatch(/gaat omlaag van € 120,00 naar € 110,00 per 01-06-2027/);
+      expect(fout.bij).toEqual(soort === "werkopdracht" ? { soort: "persoon", index: 0 } : { soort: "inzetTarief", inzetId: id });
+      expect(await historie(id)).toEqual([
+        ["2025-01-01", "100.00", "initieel"],
+        ["2027-01-01", "120.00", "indexatie"],
+      ]);
+      await keurGoed({ soort, inzetId: id, bedrag: 110, geldigVanaf: "2027-06-01", akkoord: true });
+      expect((await historie(id)).map((r) => r.slice(0, 2))).toEqual([
+        ["2025-01-01", "100.00"],
+        ["2027-01-01", "120.00"],
+        ["2027-06-01", "110.00"],
+      ]);
+      expect(await kopie(id)).toEqual(["100.00", "2025-01-01"]);
+    });
+  }
+
+  it("werkopdracht met een tarieventabel die het tarief van nu verlaagt: geweigerd zonder akkoord, ook als het tarief zelf leeg is", async () => {
+    for (const bedrag of [118, null]) {
+      const id = await maakInzet({ tarief: "118.00", vanaf: "2025-01-01", historie: [["118.00", "2025-01-01", "initieel"]] });
+      const tabel = [{ bedrag: 100, geldigVanaf: "2026-01-01", toelichting: null }];
+      const fout = await keurGoed({ soort: "werkopdracht", inzetId: id, bedrag, geldigVanaf: "2026-01-01", tariefHistorie: tabel }).catch((e) => e);
+      expect(fout).toBeInstanceOf(VerlagingNietBevestigd);
+      expect(nl(fout.message)).toMatch(/gaat omlaag van € 118,00 naar € 100,00/);
+      expect(await kopie(id)).toEqual(["118.00", "2025-01-01"]);
+      expect(await historie(id)).toEqual([["2025-01-01", "118.00", "initieel"]]);
+      await keurGoed({ soort: "werkopdracht", inzetId: id, bedrag, geldigVanaf: "2026-01-01", tariefHistorie: tabel, akkoord: true });
+      expect(await kopie(id)).toEqual(["100.00", "2026-01-01"]);
+    }
+  });
+
+  it("werkopdracht met een tarieventabel die alleen het verleden aanvult (75 → 88, nu 88): geen akkoord nodig, het tarief blijft", async () => {
+    const id = await maakInzet({ tarief: "88.00", start: "2021-08-18" });
+    await keurGoed({
+      soort: "werkopdracht",
+      inzetId: id,
+      bedrag: 88,
+      geldigVanaf: "2026-09-08",
+      tariefHistorie: [
+        { bedrag: 75, geldigVanaf: "2021-08-18", toelichting: "Start" },
+        { bedrag: 84.25, geldigVanaf: "2025-04-01", toelichting: "verhoging 4,2%" },
+        { bedrag: 88, geldigVanaf: "2026-09-08", toelichting: null },
+      ],
+    });
+    expect(await kopie(id)).toEqual(["88.00", "2026-09-08"]);
+  });
+
+  it("werkopdracht met een tarieventabel die een gepland tarief lager zet: geweigerd zonder akkoord", async () => {
+    const id = await maakInzet({ tarief: "100.00", vanaf: "2025-01-01", historie: [["100.00", "2025-01-01", "initieel"], ["120.00", "2027-01-01", "indexatie"]] });
+    const tabel = [{ bedrag: 105, geldigVanaf: "2027-03-01", toelichting: null }];
+    const fout = await keurGoed({ soort: "werkopdracht", inzetId: id, bedrag: 100, geldigVanaf: "2025-01-01", tariefHistorie: tabel }).catch((e) => e);
+    expect(fout).toBeInstanceOf(VerlagingNietBevestigd);
+    expect(nl(fout.message)).toMatch(/van € 120,00 naar € 105,00 per 01-03-2027/);
+    expect((await historie(id)).length).toBe(2);
+  });
+});
+
+describe("hertest: een inzet zonder 'tarief geldig vanaf' krijgt zijn geplande tarief op de datum", () => {
+  it("tarief gelijk aan de eerste regel van de historie: het geplande tarief gaat op zijn datum in en staat niet als afwijking", async () => {
+    const id = await maakInzet({ tarief: "100.00", vanaf: null, historie: [["100.00", "2024-01-01", "initieel"], ["110.00", "2026-12-15", "indexatie"]] });
+    expect((await T.tariefAfwijkingen("2026-12-15", db, { inzetIds: [id] })).length).toBe(0);
+    await T.activeerGeplandeTarieven({ today: "2026-12-14" }, db);
+    expect(await kopie(id)).toEqual(["100.00", null]);
+    await T.activeerGeplandeTarieven({ today: "2026-12-15" }, db);
+    expect(await kopie(id)).toEqual(["110.00", "2026-12-15"]);
+  });
+
+  it("tarief dat niet bij de eerste regel past: blijft een afwijking en wordt niet aangepast", async () => {
+    const id = await maakInzet({ tarief: "100.00", vanaf: null, historie: [["90.00", "2024-01-01", "initieel"], ["110.00", "2026-12-15", "indexatie"]] });
+    await T.activeerGeplandeTarieven({ today: "2026-12-15" }, db);
+    expect(await kopie(id)).toEqual(["100.00", null]);
+    expect((await T.tariefAfwijkingen("2026-12-15", db, { inzetIds: [id] })).length).toBe(1);
+  });
+});
+
+describe("hertest: kleine punten", () => {
+  it("een datum die niet bestaat (30 februari) geeft 'vul een geldige datum in' en wijzigt niets", async () => {
+    const id = await maakInzet({ tarief: "101.00", vanaf: "2025-01-01" });
+    const r = await wijzig(id, { bedrag: "104", geldigVanaf: "2026-02-30" });
+    expect(r?.ok).toBe(false);
+    expect(r?.message).toMatch(/geldige datum/i);
+    expect(await kopie(id)).toEqual(["101.00", "2025-01-01"]);
+  });
+
+  it("startdatum vervroegd in het inzetformulier: de beginregel schuift mee, het bedrag blijft", async () => {
+    const id = await maakInzet({ tarief: "95.10", vanaf: null, start: "2026-12-23", historie: [["95.10", "2026-12-23", "initieel"]] });
+    const r = await A.updateInzet(
+      null,
+      fd({ id, startdatum: "2026-11-02", einddatum: "", einddatumType: "einde_opdracht", functie: "Modelleur", inzetOmvang: "", actiehouderUserId: "", contactpersoonId: "", leidinggevende: "", contractnummerTekst: "", notities: "", tariefOpslag: "", tariefOpslagToelichting: "" }),
+    );
+    expect(r?.ok).toBe(true);
+    expect(await historie(id)).toEqual([["2026-11-02", "95.10", "initieel"]]);
+    expect((await kopie(id))[0]).toBe("95.10");
+  });
+
+  it("startdatum vervroegd terwijl vastligt sinds wanneer het tarief geldt: de regel blijft waar hij is", async () => {
+    const id = await maakInzet({ tarief: "118.00", vanaf: "2024-01-01", start: "2024-01-01", historie: [["118.00", "2024-01-01", "initieel"]] });
+    await A.updateInzet(
+      null,
+      fd({ id, startdatum: "2021-08-18", einddatum: "", einddatumType: "einde_opdracht", functie: "Modelleur", inzetOmvang: "", actiehouderUserId: "", contactpersoonId: "", leidinggevende: "", contractnummerTekst: "", notities: "", tariefOpslag: "", tariefOpslagToelichting: "" }),
+    );
+    expect(await historie(id)).toEqual([["2024-01-01", "118.00", "initieel"]]);
+    expect(await kopie(id)).toEqual(["118.00", "2024-01-01"]);
   });
 });
 

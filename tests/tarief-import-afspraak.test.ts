@@ -13,6 +13,7 @@ const { db } = await import("@/lib/db");
 const { runMigrations } = await import("@/lib/db/migrate");
 const { emailsIn, inzetten, klanten, medewerkers, tarieven, users } = await import("@/lib/db/schema");
 const { applyInzetafspraak } = await import("@/lib/review/apply-inzetafspraak");
+const { VerlagingNietBevestigd } = await import("@/lib/review/verlaging");
 const { importFactureerOverzicht } = await import("@/lib/excel/import");
 import type { ApplyInzetafspraakPayload } from "@/lib/review/apply-inzetafspraak";
 
@@ -106,6 +107,29 @@ describe("inzetafspraak uit de Inbox: tarief via de historie", () => {
     expect(await historie(b.inzetId)).toEqual([["2025-01-01", "100.00", "initieel"]]);
     await afspraak({ medewerkerId: b.medewerkerId, bestaandeInzetId: b.inzetId, tarief: 90, startdatum: "2026-11-01", verlagingAkkoord: true });
     expect(await kopie(b.inzetId)).toEqual(["90.00", "2026-11-01"]);
+  });
+
+  it("bestaande inzet, lager dan een tarief dat al gepland staat: de server weigert het zonder akkoord (hertest)", async () => {
+    const b = await bestaandeInzet({ tarief: "100.00", vanaf: "2025-01-01", historie: [["100.00", "2025-01-01"]] });
+    await db.insert(tarieven).values({ inzetId: b.inzetId, bedrag: "120.00", geldigVanaf: "2027-01-01", reden: "indexatie", bron: "test" });
+    const fout = await afspraak({ medewerkerId: b.medewerkerId, bestaandeInzetId: b.inzetId, tarief: 110, startdatum: "2027-06-01" }).catch((e) => e);
+    expect(fout).toBeInstanceOf(VerlagingNietBevestigd);
+    expect(fout.bij).toEqual({ soort: "persoon", index: 0 });
+    expect(fout.message.replace(/\u00a0/g, " ")).toMatch(/van € 120,00 naar € 110,00 per 01-06-2027/);
+    expect((await historie(b.inzetId)).length).toBe(2);
+    await afspraak({ medewerkerId: b.medewerkerId, bestaandeInzetId: b.inzetId, tarief: 110, startdatum: "2027-06-01", verlagingAkkoord: true });
+    expect((await historie(b.inzetId)).map((r) => r[1])).toEqual(["100.00", "120.00", "110.00"]);
+  });
+
+  it("de afspraak vervroegt de start: de beginregel staat op de nieuwe startdatum, ook als hij er al stond (hertest)", async () => {
+    for (const metRegel of [false, true]) {
+      const mId = await medewerker(`Vervroegd ${metRegel}`);
+      const [i] = await db.insert(inzetten).values({ medewerkerId: mId, klantId, status: "actief", einddatumType: "ntb", startdatum: "2026-12-23", tarief: "95.10" }).returning();
+      if (metRegel) await db.insert(tarieven).values({ inzetId: i.id, bedrag: "95.10", geldigVanaf: "2026-12-23", reden: "initieel", bron: "test" });
+      await afspraak({ medewerkerId: mId, bestaandeInzetId: i.id, tarief: 95.1, startdatum: "2026-11-02" });
+      expect(await historie(i.id)).toEqual([["2026-11-02", "95.10", "initieel"]]);
+      expect((await kopie(i.id))[0]).toBe("95.10");
+    }
   });
 
   it("bestaande inzet die al afweek van zijn historie: de historie krijgt de regel, het tarief op de inzet blijft, en dat wordt gemeld", async () => {

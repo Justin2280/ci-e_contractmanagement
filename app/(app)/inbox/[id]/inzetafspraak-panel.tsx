@@ -71,11 +71,17 @@ export function InzetafspraakPanel({
   // Een lager tarief dan dat van de gekozen bestaande inzet vraagt een uitdrukkelijk vinkje; de server weigert het anders (B1).
   const [verlagingAkkoord, setVerlagingAkkoord] = useState<boolean[]>(proposal.personen.map(() => false));
   const huidigTariefVan = (idx: number) => proposal.personen[idx].bestaandeInzetten.find((i) => i.id === personen[idx].bestaandeInzetId)?.huidigTarief ?? null;
-  const isVerlaging = (idx: number) => {
+  // De server kan een verlaging weigeren die hier niet te zien is (bv. lager dan een tarief dat al gepland staat): dan
+  // komt het vinkje er alsnog, zolang de invoer hetzelfde blijft.
+  const [serverVerlaging, setServerVerlaging] = useState<Record<number, { sleutel: string; tekst: string }>>({});
+  const sleutelVan = (idx: number) => [personen[idx].bestaandeInzetId, personen[idx].tarief, personen[idx].startdatum].join("|");
+  const serverTekst = (idx: number) => (serverVerlaging[idx]?.sleutel === sleutelVan(idx) ? serverVerlaging[idx].tekst : null);
+  const lagerDanHuidig = (idx: number) => {
     const h = huidigTariefVan(idx);
     const p = personen[idx];
-    return !p.overslaan && h !== null && p.tarief !== null && p.tarief < h;
+    return h !== null && p.tarief !== null && p.tarief < h;
   };
+  const isVerlaging = (idx: number) => !personen[idx].overslaan && (lagerDanHuidig(idx) || serverTekst(idx) !== null);
   const verlagingenOpen = personen.filter((_, i) => isVerlaging(i) && !verlagingAkkoord[i]).length;
   const str = (v: string) => (v.trim() === "" ? null : v);
   const select = "h-8 w-full rounded-md border bg-background px-2 text-xs";
@@ -97,6 +103,11 @@ export function InzetafspraakPanel({
     startTransition(async () => {
       const r = await applyInzetafspraakAction(payload);
       setResult(r ?? { ok: false, message: "Geen antwoord" });
+      const v = r?.verlaging;
+      if (v?.soort === "persoon") {
+        setServerVerlaging((m) => ({ ...m, [v.index]: { sleutel: sleutelVan(v.index), tekst: r?.message ?? "" } }));
+        setVerlagingAkkoord((l) => l.map((x, i) => (i === v.index ? false : x)));
+      }
       if (r?.ok) router.refresh();
     });
   }
@@ -286,7 +297,13 @@ export function InzetafspraakPanel({
                     {isVerlaging(idx) ? (
                       <label className="mt-1 flex items-start gap-1 text-xs font-medium text-amber-800">
                         <input type="checkbox" checked={verlagingAkkoord[idx]} onChange={(ev) => setVerlagingAkkoord((l) => l.map((x, i) => (i === idx ? ev.target.checked : x)))} />
-                        Let op: het tarief gaat omlaag van {bedragNl(huidigTariefVan(idx)!)} naar {bedragNl(p.tarief!)}. Vink aan als dat klopt.
+                        {lagerDanHuidig(idx) ? (
+                          <>
+                            Let op: het tarief gaat omlaag van {bedragNl(huidigTariefVan(idx)!)} naar {bedragNl(p.tarief!)}. Vink aan als dat klopt.
+                          </>
+                        ) : (
+                          <span data-testid="verlaging-server">Let op: {(serverTekst(idx) ?? "").replace(/ Dat gebeurt alleen.*$/, "").replace(/^Het /, "het ")} Vink aan als dat klopt.</span>
+                        )}
                       </label>
                     ) : null}
                     {v.basisTarief !== null && v.opslag ? (

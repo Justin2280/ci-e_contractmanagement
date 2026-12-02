@@ -14,7 +14,7 @@ import { fmtDateShort, fmtMoney, parseBedrag, todayIso } from "@/lib/format";
 import { besluitEindeInzet, EindeBesluitSchema } from "@/lib/inzetten/einde";
 import { verwijderInzet } from "@/lib/inzetten/verwijder";
 import { matchMedewerker, vindOfMaakMedewerker } from "@/lib/review/medewerker";
-import { legTariefVast, loopTariefNa, TariefVerlagingFout, trekTariefregelIn, verbeterTariefregel } from "@/lib/inzetten/tarieven";
+import { beginregelVolgtStart, legTariefVast, loopTariefNa, TariefVerlagingFout, trekTariefregelIn, verbeterTariefregel } from "@/lib/inzetten/tarieven";
 import { bedragVeld, formulierMelding, waardenUit, type VeldLabels } from "@/lib/formulier-meldingen";
 
 const optionalDate = z
@@ -138,6 +138,8 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
         notities: data.notities,
       })
       .where(eq(inzetten.id, data.id));
+    // Startdatum vervroegd: de beginregel van het tarief schuift mee (het bedrag blijft).
+    await beginregelVolgtStart(tx, data.id, current.startdatum);
 
     await tx.insert(auditLog).values({
       userId: user.id,
@@ -243,7 +245,14 @@ const isoDatum = (verplicht: boolean) =>
     .trim()
     .optional()
     .transform((v) => (v ? v : null))
-    .refine((v) => (v === null ? !verplicht : /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))), { message: "Vul een geldige datum in." });
+    .refine((v) => (v === null ? !verplicht : bestaandeDatum(v)), { message: "Vul een geldige datum in." });
+
+/** Een datum die echt bestaat (30 februari niet) en binnen een redelijk bereik ligt. */
+function bestaandeDatum(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v < "1990-01-01" || v > "2100-12-31") return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 
 const NieuweInzetSchema = z
   .object({
@@ -354,7 +363,7 @@ const TariefWijzigenSchema = z.object({
 });
 
 const TARIEF_LABELS: VeldLabels = {
-  bedrag: { label: "Nieuw tarief", hint: "vul een bedrag groter dan 0 in, bijvoorbeeld 95,50" },
+  bedrag: { label: "Nieuw tarief", hint: "vul een bedrag groter dan 0 en kleiner dan 10.000 in, bijvoorbeeld 95,50" },
   geldigVanaf: "Ingangsdatum",
   reden: "Reden",
   toelichting: "Toelichting",
@@ -451,7 +460,7 @@ const RegelVerbeterenSchema = z.object({
 });
 
 const REGEL_LABELS: VeldLabels = {
-  bedrag: { label: "Bedrag", hint: "vul een bedrag groter dan 0 in, bijvoorbeeld 95,50" },
+  bedrag: { label: "Bedrag", hint: "vul een bedrag groter dan 0 en kleiner dan 10.000 in, bijvoorbeeld 95,50" },
   geldigVanaf: "Datum",
 };
 

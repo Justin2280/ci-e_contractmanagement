@@ -1,11 +1,11 @@
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { inzetten, tarieven } from "@/lib/db/schema";
 import { nietBeeindigdOp } from "@/lib/inzetten/fase-sql";
 import { fmtDateShort, fmtMoney, todayIso } from "@/lib/format";
 import { beginregelDatum, centen, controleerKopie, kopieKloptDatum, standUitHistorie, tariefOpDatum, verwachtUitHistorie, type TariefControle } from "./tarief-stand";
 
-export { beginregelDatum, controleerKopie, kopieKloptDatum, standUitHistorie, tariefOpDatum, verwachtUitHistorie, type TariefControle, type TariefKopie } from "./tarief-stand";
+export { beginregelDatum, controleerKopie, kopieKloptDatum, standUitHistorie, tariefOpDatum, verlagingDoorHistorie, verwachtUitHistorie, type TariefControle, type TariefKopie } from "./tarief-stand";
 
 /**
  * Tarief via de historie (B1). De tabel `tarieven` is de bron; `inzetten.tarief` en `inzetten.tarief_geldig_vanaf` zijn
@@ -77,7 +77,7 @@ export async function activeerGeplandeTarieven(opts: { today?: string } = {}, da
     const r = await database
       .update(inzetten)
       .set({ tarief: c.verwacht.bedrag, tariefGeldigVanaf: c.verwacht.geldigVanaf })
-      .where(and(eq(inzetten.id, inzet.id), eq(inzetten.tarief, inzet.tarief!), eq(inzetten.tariefGeldigVanaf, inzet.tariefGeldigVanaf!)))
+      .where(and(eq(inzetten.id, inzet.id), eq(inzetten.tarief, inzet.tarief!), inzet.tariefGeldigVanaf ? eq(inzetten.tariefGeldigVanaf, inzet.tariefGeldigVanaf) : isNull(inzetten.tariefGeldigVanaf)))
       .returning({ id: inzetten.id });
     if (r.length) bijgewerkt.push(inzet.id);
   }
@@ -143,6 +143,26 @@ export async function zorgVoorBeginregel(tx: Tx, inzetId: string, today = todayI
   const datum = beginregelDatum(inzet, await historie(tx, inzetId), today);
   if (!datum) return false;
   await tx.insert(tarieven).values({ inzetId, functie: inzet.functie, bedrag: inzet.tarief, geldigVanaf: datum, reden: "initieel", bron: "Oorspronkelijk tarief van de inzet" });
+  return true;
+}
+
+/**
+ * De startdatum van een inzet is vervroegd: een beginregel die op de oude startdatum stond schuift mee naar de nieuwe
+ * (het bedrag blijft). Anders zou er tussen de nieuwe start en de regel volgens de historie geen tarief gelden, en zou
+ * een verlaging in die tijd niet als verlaging worden herkend.
+ *
+ * Alleen als op de inzet geen "tarief geldig vanaf" staat: dan betekende de regel "sinds het begin". Staat er wel een
+ * datum, dan is vastgelegd sinds wanneer dat tarief gold en blijft de regel waar hij is.
+ */
+export async function beginregelVolgtStart(tx: Tx, inzetId: string, oudeStart: string | null): Promise<boolean> {
+  if (!oudeStart) return false;
+  const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { startdatum: true, tariefGeldigVanaf: true } });
+  if (!inzet?.startdatum || inzet.startdatum >= oudeStart || inzet.tariefGeldigVanaf) return false;
+  const rows = await historie(tx, inzetId);
+  const eerste = rows[0];
+  if (!eerste || eerste.reden !== "initieel" || eerste.geldigVanaf !== oudeStart) return false;
+  if (rows.some((r) => r.id !== eerste.id && r.geldigVanaf <= oudeStart)) return false;
+  await tx.update(tarieven).set({ geldigVanaf: inzet.startdatum }).where(eq(tarieven.id, eerste.id));
   return true;
 }
 

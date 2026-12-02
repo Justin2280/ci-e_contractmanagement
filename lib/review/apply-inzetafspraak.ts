@@ -7,8 +7,9 @@ import { normalizeCompanyName } from "@/lib/normalize";
 import { vindOfMaakMedewerker } from "./medewerker";
 import { vindContact, vindProject } from "./koppelen";
 import { controleerInzetVanMedewerker, tariefMelding } from "./approve";
-import { fmtMoney, todayIso } from "@/lib/format";
-import { legTariefVast, zorgVoorBeginregel } from "@/lib/inzetten/tarieven";
+import { todayIso } from "@/lib/format";
+import { beginregelVolgtStart, legTariefVast, zorgVoorBeginregel } from "@/lib/inzetten/tarieven";
+import { metVerlagingBij, VerlagingNietBevestigd, verlagingTekst } from "./verlaging";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const optDate = isoDate.nullable();
@@ -104,11 +105,13 @@ export async function applyInzetafspraak(
     const actieIds: string[] = [];
     const tariefMeldingen: string[] = [];
 
-    for (const persoon of p.personen) {
+    for (const [persoonIndex, persoon] of p.personen.entries()) {
       if (persoon.overslaan) {
         overgeslagen.push(persoon.naam);
         continue;
       }
+      const bij = { soort: "persoon", index: persoonIndex } as const;
+      const akkoord = persoon.verlagingAkkoord === true;
       // Geen medewerker gekozen = "Nieuwe medewerker": dan ook echt een nieuwe (B-070).
       const medewerkerId = persoon.medewerkerId ?? (await vindOfMaakMedewerker(tx, persoon.naam, { functie: persoon.functie, nieuw: true })).id;
       // De inzet van een andere medewerker wordt nooit overschreven (B-065).
@@ -138,14 +141,10 @@ export async function applyInzetafspraak(
       const geldigVanaf = persoon.startdatum ?? today;
       let inzetId = persoon.bestaandeInzetId;
       if (inzetId) {
-        const current = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { tarief: true } });
-        if (tariefStr && current?.tarief && Number(tariefStr) < Number(current.tarief) && !persoon.verlagingAkkoord) {
-          throw new Error(
-            `Het tarief van ${persoon.naam} gaat omlaag van ${fmtMoney(current.tarief)} naar ${fmtMoney(tariefStr)}. Dat gebeurt alleen als je het uitdrukkelijk bevestigt: vink de verlaging aan en keur opnieuw goed.`,
-          );
+        const current = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { tarief: true, startdatum: true } });
+        if (tariefStr && current?.tarief && Number(tariefStr) < Number(current.tarief) && !akkoord) {
+          throw new VerlagingNietBevestigd(verlagingTekst(persoon.naam, current.tarief, tariefStr), bij);
         }
-        // Het oorspronkelijke tarief eerst in de historie, voordat de afspraak de inzet bijwerkt (B-100).
-        if (tariefStr) await zorgVoorBeginregel(tx, inzetId, today);
         const patch = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null && v !== undefined));
         patch.einddatumType = values.einddatumType;
         if (values.einddatumType !== "vast") patch.einddatum = null;
@@ -153,18 +152,25 @@ export async function applyInzetafspraak(
         // Een bestaande inzet houdt zijn opgeslagen status (een vastgelegd einde wordt niet ongedaan gemaakt).
         delete patch.status;
         await tx.update(inzetten).set(patch).where(eq(inzetten.id, inzetId));
+        // Het oorspronkelijke tarief in de historie (B-100), op de startdatum zoals die na de afspraak is: een
+        // beginregel die al op de oude startdatum stond schuift mee als de afspraak de start vervroegt.
+        const meeverhuisd = await beginregelVolgtStart(tx, inzetId, current?.startdatum ?? null);
+        if (tariefStr && !meeverhuisd) await zorgVoorBeginregel(tx, inzetId, today);
         if (tariefStr && current?.tarief !== tariefStr) {
-          const r = await legTariefVast(tx, {
-            inzetId,
-            bedrag: persoon.tarief!,
-            geldigVanaf,
-            reden: current?.tarief ? "verlenging" : "initieel",
-            bron: tariefBron,
-            functie: persoon.functie,
-            today,
-            // Hierboven al gecontroleerd tegen het huidige tarief (zoals het scherm het toont).
-            verlagingAkkoord: true,
-          });
+          // `legTariefVast` weigert zelf een tarief dat lager is dan wat op de ingangsdatum geldt (ook een gepland tarief).
+          const id = inzetId;
+          const r = await metVerlagingBij(persoon.naam, bij, () =>
+            legTariefVast(tx, {
+              inzetId: id,
+              bedrag: persoon.tarief!,
+              geldigVanaf,
+              reden: current?.tarief ? "verlenging" : "initieel",
+              bron: tariefBron,
+              functie: persoon.functie,
+              today,
+              verlagingAkkoord: akkoord,
+            }),
+          );
           tariefMeldingen.push(...tariefMelding(persoon.naam, tariefStr, r));
         }
       } else {
