@@ -93,8 +93,6 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
   const userOpties = users.map((u) => ({ id: u.id, label: u.naam ?? u.email }));
   // Het indexatieformulier staat hooguit één keer per contract op de pagina.
   const indexatieGetoond = new Set<string>();
-  // Verstuurde mails die op een kaart in een dringender groep staan (de kaart volgt zijn dringendste actie).
-  const elders = [...kaarten.nu, ...kaarten.binnenkort].reduce((n, k) => n + k.acties.filter((a) => a.status === "verstuurd").length, 0);
 
   const isLaat = (a: Rij) => Boolean(a.vervaldatum && a.vervaldatum < today && ["open", "conceptmail_klaar"].includes(a.status));
   const opvolgenNodig = (a: Rij) => Boolean(a.status === "verstuurd" && a.opvolgenOp && a.opvolgenOp <= today);
@@ -319,6 +317,8 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
           {(Object.keys(GROEP_LABELS) as ActieGroep[]).map((g) => {
             const metKwartaal = kwartaalGroep === g && kwartaalcontrole.length > 0;
             const aantal = kaarten[g].reduce((n, k) => n + k.acties.length, 0) + (metKwartaal ? kwartaalcontrole.length : 0);
+            // Een lege groep "Wacht op reactie" is ruis: dan geen kopje.
+            if (g === "wacht" && aantal === 0) return null;
             return (
               <section key={g} className="space-y-2">
                 <div className="flex flex-wrap items-baseline gap-2">
@@ -327,11 +327,7 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
                     {aantal} · {GROEP_TOELICHTING[g]}
                   </span>
                 </div>
-                {aantal === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    {g === "wacht" && elders > 0 ? `Niets apart: ${elders === 1 ? "de verstuurde mail staat" : `${elders} verstuurde mails staan`} bij de inzet hierboven.` : "Niets."}
-                  </p>
-                ) : null}
+                {aantal === 0 ? <p className="text-sm text-muted-foreground">Niets.</p> : null}
                 {metKwartaal ? kwartaalKaart() : null}
                 {kaarten[g].map(kaart)}
               </section>
