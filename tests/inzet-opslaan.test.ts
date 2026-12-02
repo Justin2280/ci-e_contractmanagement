@@ -100,4 +100,28 @@ describe("inzet opslaan", () => {
     ]);
     expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, i.id) }))!.tarief).toBe("92.75");
   });
+  it("hertest C (B-100): een handmatige wijziging met de ingangsdatum van een bestaande regel verbetert die regel, er komen geen twee regels op één datum", async () => {
+    const [m] = await db.insert(medewerkers).values({ naam: "Dubbel Datum", naamGenormaliseerd: "datum dubbel" }).returning();
+    const klantId = (await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId) }))!.klantId;
+    const [i] = await db
+      .insert(inzetten)
+      .values({ medewerkerId: m.id, klantId, status: "actief", startdatum: "2024-01-01", einddatumType: "einde_opdracht", tarief: "104.60", tariefGeldigVanaf: "2025-01-01" })
+      .returning();
+    await db.insert(tarieven).values([
+      { inzetId: i.id, bedrag: "100.00", geldigVanaf: "2024-01-01", reden: "initieel", bron: "Oorspronkelijk tarief" },
+      { inzetId: i.id, bedrag: "104.60", geldigVanaf: "2025-01-01", reden: "indexatie", bron: "Indexatie 2025: 4.6%" },
+    ]);
+    const historie = async () =>
+      (await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, i.id) })).map((t) => [t.geldigVanaf, t.bedrag, t.reden]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    // Het formulier vult "geldig vanaf" met de datum van het huidige tarief: wie alleen het bedrag aanpast, verstuurt dus dezelfde datum.
+    expect(await updateInzet(null, formulier(i.id, { startdatum: "2024-01-01", tarief: "1.000,50", tariefGeldigVanaf: "2025-01-01" }))).toMatchObject({ ok: true });
+    expect(await updateInzet(null, formulier(i.id, { startdatum: "2024-01-01", tarief: "104,00", tariefGeldigVanaf: "2025-01-01" }))).toMatchObject({ ok: true });
+    expect(await historie()).toEqual([
+      ["2024-01-01", "100.00", "initieel"],
+      ["2025-01-01", "104.00", "indexatie"],
+    ]);
+    const regel = (await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, i.id) })).find((t) => t.geldigVanaf === "2025-01-01")!;
+    expect(regel.bron).toContain("verbeterd door");
+    expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, i.id) }))!.tarief).toBe("104.00");
+  });
 });

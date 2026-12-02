@@ -152,10 +152,14 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
     if (tariefGewijzigd && nieuwTarief) {
       const geldigVanaf = data.tariefGeldigVanaf ?? todayIso();
       const bron = `Gewijzigd door ${user.naam ?? user.email}`;
-      // Zelfde ingangsdatum nog eens handmatig gewijzigd (typefout hersteld): de regel vervangen, niet stapelen (B-100).
-      const zelfde = await tx.query.tarieven.findFirst({ where: and(eq(tarieven.inzetId, data.id), eq(tarieven.geldigVanaf, geldigVanaf), eq(tarieven.reden, "handmatig")) });
-      if (zelfde) await tx.update(tarieven).set({ bedrag: nieuwTarief, bron }).where(eq(tarieven.id, zelfde.id));
-      else await tx.insert(tarieven).values({ inzetId: data.id, bedrag: nieuwTarief, geldigVanaf, reden: "handmatig", bron });
+      // Dezelfde ingangsdatum als een bestaande regel (het formulier vult die datum zelf in): die regel verbeteren, niet
+      // een tweede regel op dezelfde datum ernaast zetten (B-100). De reden blijft; de bron zegt wie het verbeterde.
+      const zelfde = await tx.query.tarieven.findFirst({ where: and(eq(tarieven.inzetId, data.id), eq(tarieven.geldigVanaf, geldigVanaf)) });
+      if (zelfde) {
+        const basis = (zelfde.bron ?? "").replace(/; verbeterd door .*$/, "");
+        const door = `verbeterd door ${user.naam ?? user.email}`;
+        await tx.update(tarieven).set({ bedrag: nieuwTarief, bron: zelfde.reden === "handmatig" ? bron : basis ? `${basis}; ${door}` : door }).where(eq(tarieven.id, zelfde.id));
+      } else await tx.insert(tarieven).values({ inzetId: data.id, bedrag: nieuwTarief, geldigVanaf, reden: "handmatig", bron });
     }
     await tx.insert(auditLog).values({
       userId: user.id,
