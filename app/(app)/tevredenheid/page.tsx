@@ -11,6 +11,9 @@ import { enqueteOverzicht, formDefinitie, samenvattingMetNietHerkend } from "@/l
 import { FLOW_ONDERWERP } from "@/lib/tevredenheid/reacties";
 import { zelfdePersoon } from "@/lib/tevredenheid/reacties";
 import { cn } from "@/lib/utils";
+import { inArray } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { emailsUit } from "@/lib/db/schema";
 import { ExcelUploadForm, OverslaanKnop, VernieuwFormulierenButton } from "./forms";
 import { zetUitnodigingTerugAction } from "./actions";
 
@@ -36,6 +39,11 @@ export default async function TevredenheidPage() {
   ]);
   const open = uitnodigingen.filter((u) => OPEN.includes(u.status));
   const historie = uitnodigingen.filter((u) => !OPEN.includes(u.status));
+  // Voor de linktekst: heeft de actie al een conceptmail ("Concept openen") of nog niet ("Concept maken")? Zelfde regel als op Acties.
+  const actieIds = open.flatMap((u) => (u.actie ? [u.actie.id] : []));
+  const metConcept = new Set(
+    actieIds.length ? (await db.select({ actieId: emailsUit.actieId }).from(emailsUit).where(inArray(emailsUit.actieId, actieIds))).map((m) => m.actieId) : [],
+  );
   const medewerkerReacties = reacties.filter((r) => r.soort === "medewerker");
   const jaarlijkseReacties = reacties.filter((r) => r.soort === "jaarlijks");
   // Alleen herkende medewerkers/klanten in de groepen; de rest als één regel "Niet herkend".
@@ -192,7 +200,7 @@ export default async function TevredenheidPage() {
                     <TableCell className="whitespace-nowrap text-right">
                       {u.actie ? (
                         <Link href={`/acties/${u.actie.id}/mail`} className={buttonVariants({ variant: "outline", size: "sm" })}>
-                          Mail
+                          {metConcept.has(u.actie.id) ? "Concept openen" : "Concept maken"}
                         </Link>
                       ) : null}
                       {u.status === "klaar" ? <OverslaanKnop id={u.id} wie={u.medewerker?.naam ?? u.klant?.naam ?? "deze uitnodiging"} /> : null}
