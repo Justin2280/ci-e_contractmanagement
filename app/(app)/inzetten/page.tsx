@@ -67,7 +67,7 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
   // Een gepland tarief (ingangsdatum na vandaag) krijgt in de kolom Tarief een klein teken.
   const zichtbaar = perMedewerker ? regelsPerMedewerker.flatMap((r) => r.inzetten.map((i) => i.id)) : gevonden.map((i) => i.id);
   const gepland = Object.fromEntries(
-    [...(await tariefStanden(zichtbaar, today))].filter(([, st]) => st.gepland).map(([id, st]) => [id, st.gepland!]),
+    [...(await tariefStanden(zichtbaar, today))].filter(([, st]) => st.gepland && st.huidig !== null).map(([id, st]) => [id, st.gepland!]),
   );
   const filtersActief = !!(filter.q || filter.klantId || status !== "actueel");
   const rows = sorteerInzetten(gevonden, sort.kolom, sort.dir, today);

@@ -395,6 +395,15 @@ describe("bestaande gegevens: beginregel in de dagelijkse run", () => {
     expect(await kopie(id)).toEqual(["99.00", "2027-01-01"]);
   });
 
+  it("een inzet die nog moet starten: het begintarief staat als het tarief dat geldt, niet als gepland", async () => {
+    const id = await maakInzet({ tarief: "90.00", vanaf: "2027-02-01", start: "2027-02-01", historie: [["90.00", "2027-02-01", "initieel"], ["93.00", "2027-06-01", "indexatie"]] });
+    const o = (await tariefOverzicht(id, VANDAAG))!;
+    expect(o.regels.map((r) => [r.geldigVanaf, r.stand])).toEqual([
+      ["2027-02-01", "geldt"],
+      ["2027-06-01", "gepland"],
+    ]);
+  });
+
   it("het openen van de inzetpagina maakt de beginregel en verandert het tarief niet", async () => {
     const id = await maakInzet({ tarief: "93.00", vanaf: "2025-02-01" });
     const o = (await tariefOverzicht(id, VANDAAG))!;

@@ -188,7 +188,7 @@ export interface TariefRegel {
   geldigVanaf: string;
   reden: string;
   bron: string | null;
-  /** geldt: het tarief van nu; gepland: gaat later in; eerder: oudere regel. */
+  /** geldt: het tarief van nu (of het begintarief van een inzet die nog moet starten); gepland: gaat later in; eerder: oudere regel. */
   stand: "geldt" | "gepland" | "eerder";
 }
 
@@ -208,7 +208,9 @@ export async function tariefOverzicht(inzetId: string, today = todayIso()) {
     }
   }
   const controle: TariefControle = controleerKopie(inzet, rows, today);
-  const { stand } = standUitHistorie(rows, inzet.startdatum, today);
+  // Start de inzet nog (geen tarief dat vandaag geldt), dan is het eerste tarief het begintarief, niet een wijziging.
+  const h = standUitHistorie(rows, inzet.startdatum, today);
+  const stand = h.stand ?? h.eerste;
   const regels: TariefRegel[] = [...rows]
     .sort((a, b) => a.geldigVanaf.localeCompare(b.geldigVanaf) || a.createdAt.getTime() - b.createdAt.getTime())
     .map((r) => ({
