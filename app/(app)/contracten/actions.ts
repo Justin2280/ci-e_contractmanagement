@@ -9,6 +9,8 @@ import { requireUser } from "@/lib/auth/current-user";
 import { verhuisContractNaarKlant } from "@/lib/contracts/verhuis";
 import { optioneleMaandDag } from "@/lib/settings-schema";
 import type { ActionState } from "../inzetten/actions";
+import { formulierMelding } from "@/lib/formulier-meldingen";
+import { CONTRACT_LABELS } from "@/lib/formulier-labels";
 
 const opt = z
   .string()
@@ -64,7 +66,7 @@ export async function updateContract(_prev: ActionState, formData: FormData): Pr
   if (!aanvraag.ok) return { ok: false, message: aanvraag.fout };
   const parsed = ContractSchema.safeParse(raw);
   if (!parsed.success) {
-    return { ok: false, message: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
+    return { ok: false, message: formulierMelding(parsed.error, CONTRACT_LABELS) };
   }
   const { verhuisInzetten, ...rest } = parsed.data;
   const d = { ...rest, indexatieMoment: moment.waarde, indexatieAanvraagMoment: aanvraag.waarde };

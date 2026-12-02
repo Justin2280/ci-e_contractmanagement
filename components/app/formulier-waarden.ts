@@ -1,4 +1,5 @@
 import { useActionState } from "react";
+import { waardenUit } from "@/lib/formulier-meldingen";
 
 type MetWaarden = { waarden?: Record<string, string> } | null;
 
@@ -17,6 +18,13 @@ export function formulierWaarden(state: MetWaarden | undefined) {
     tekst: (naam: string, opgeslagen: string | null | undefined): string => (w ? (w[naam] ?? "") : (opgeslagen ?? "")),
     /** Vinkje: aangevinkt na een fout als het was aangevinkt, anders de opgeslagen stand. */
     vinkje: (naam: string, opgeslagen: boolean): boolean => (w ? w[naam] === "on" : opgeslagen),
+    /** Jaarlijkse datum (dag- en maandveld, zie MaandDagVeld) als "MM-DD". */
+    maandDag: (naam: string, opgeslagen: string | null | undefined): string => {
+      if (!w) return opgeslagen ?? "";
+      const d = w[`${naam}Dag`] ?? "";
+      const m = w[`${naam}Maand`] ?? "";
+      return d && m ? `${m.padStart(2, "0")}-${d.padStart(2, "0")}` : "";
+    },
     /** Is er een fout teruggekomen (dan staan de ingevulde waarden in het formulier)? */
     heeftFout: !!w,
   };
@@ -27,9 +35,14 @@ export function formulierWaarden(state: MetWaarden | undefined) {
  * bouwen met de nieuwe `defaultValue`s (zoals de Next.js-gids "interactive apps" doet), in plaats van de
  * standaardwaarde van een bestaand veld te wijzigen; dat laatste geeft een waarschuwing van het invoercomponent.
  */
-export function useFormulierActie<S extends MetWaarden>(actie: (vorige: S, formData: FormData) => Promise<S>) {
+export function useFormulierActie<S extends MetWaarden & ({ ok: boolean } | null)>(actie: (vorige: S, formData: FormData) => Promise<S>) {
   const [st, formAction, pending] = useActionState<{ s: S; n: number }, FormData>(
-    async (vorige, formData) => ({ s: await actie(vorige.s, formData), n: vorige.n + 1 }),
+    async (vorige, formData) => {
+      const s = await actie(vorige.s, formData);
+      // Geeft de server action bij een fout zelf geen waarden terug, neem dan wat er verstuurd is.
+      const metWaarden = s && !s.ok && !s.waarden ? ({ ...s, waarden: waardenUit(formData) } as S) : s;
+      return { s: metWaarden, n: vorige.n + 1 };
+    },
     { s: null as S, n: 0 },
   );
   return [st.s, formAction, pending, st.n] as const;

@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { besluitEinde, type ActionState } from "@/app/(app)/inzetten/actions";
 import { MAIL_DOELEN, MAIL_DOEL_LABELS } from "@/lib/inzetten/einde";
 import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
+import { fmtDateShort } from "@/lib/format";
 
 type Besluit = "beeindigen_einddatum" | "beeindigen_andere_datum" | "verlengen";
 
@@ -32,7 +33,7 @@ export function EindeBesluitForm({
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         <label className={`flex items-center gap-1 ${einddatum ? "" : "text-muted-foreground"}`}>
           <input type="radio" name="besluit" value="beeindigen_einddatum" checked={besluit === "beeindigen_einddatum"} onChange={() => setBesluit("beeindigen_einddatum")} disabled={!einddatum} />
-          Beëindigen per einddatum{einddatum ? ` (${einddatum})` : ""}
+          Beëindigen per einddatum{einddatum ? ` (${fmtDateShort(einddatum)})` : ""}
         </label>
         <label className="flex items-center gap-1">
           <input type="radio" name="besluit" value="beeindigen_andere_datum" checked={besluit === "beeindigen_andere_datum"} onChange={() => setBesluit("beeindigen_andere_datum")} />

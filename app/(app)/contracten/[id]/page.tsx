@@ -8,7 +8,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { getContract, listContracten, listKlanten } from "@/lib/queries/master";
 import { db } from "@/lib/db";
 import { fmtDateShort, fmtMoney } from "@/lib/format";
-import { CONTRACT_SOORT_LABELS } from "@/lib/labels";
+import { aantal, CONTRACT_SOORT_LABELS, eindeTekst, label } from "@/lib/labels";
 import { ContractForm } from "./contract-form";
 import { IndexatieForm } from "@/components/app/indexatie-form";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
@@ -55,6 +55,7 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
     indexatie: c.indexatie,
     indexatieMoment: c.indexatieMoment,
     indexatieToelichting: c.indexatieToelichting,
+    indexatieKwartaal: c.indexatieKwartaal,
     betalingstermijnDagen: c.betalingstermijnDagen,
     facturatieFrequentie: c.facturatieFrequentie,
     factuurEisen: c.factuurEisen,
@@ -155,7 +156,7 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
                           {k.nummer}
                         </Link>{" "}
                         <span className="text-xs text-muted-foreground">
-                          {CONTRACT_SOORT_LABELS[k.soort]} · {k.inzetten.length} inzet(ten)
+                          {label(CONTRACT_SOORT_LABELS, k.soort)} · {aantal(k.inzetten.length, "inzet", "inzetten")}
                         </span>
                       </li>
                     ))}
@@ -238,7 +239,7 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
                   <TableCell>{i.project?.naam ?? "—"}</TableCell>
                   <TableCell className="text-right tabular-nums">{fmtMoney(i.tarief)}</TableCell>
                   <TableCell className="tabular-nums">{fmtDateShort(i.startdatum)}</TableCell>
-                  <TableCell className="tabular-nums">{i.einddatum ? fmtDateShort(i.einddatum) : i.einddatumType}</TableCell>
+                  <TableCell className="tabular-nums">{eindeTekst(i.einddatumType, i.einddatum, fmtDateShort)}</TableCell>
                   <TableCell>
                     <InzetStatusBadge status={i.status} />
                   </TableCell>

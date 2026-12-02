@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { cbsPercentageAction, verwerkIndexatieAction } from "@/app/(app)/acties/actions";
 import type { ActionState } from "@/app/(app)/inzetten/actions";
 import { AFRONDING_LABELS, indexeerBedrag, type Afronding } from "@/lib/indexatie/bereken";
+import { fmtMoney } from "@/lib/format";
 
 export interface IndexatieInzetOptie {
   id: string;
@@ -116,8 +117,8 @@ export function IndexatieForm({
             <input type="checkbox" name="inzetIds" value={i.id} defaultChecked={i.tarief !== null} />
             <span className="flex-1">{i.label}</span>
             <span className="tabular-nums text-muted-foreground">
-              {i.tarief !== null ? `€ ${i.tarief.toFixed(2)}` : "geen tarief"}
-              {i.tarief !== null && geldig ? ` → € ${indexeerBedrag(i.tarief, p, afronding).toFixed(2)}` : ""}
+              {i.tarief !== null ? fmtMoney(i.tarief) : "geen tarief"}
+              {i.tarief !== null && geldig ? ` → ${fmtMoney(indexeerBedrag(i.tarief, p, afronding))}` : ""}
             </span>
           </label>
         ))}

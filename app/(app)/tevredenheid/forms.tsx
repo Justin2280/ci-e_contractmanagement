@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { BestandKiezen } from "@/components/app/bestand-kiezen";
 import { slaUitnodigingOver, uploadExcel, vernieuwFormulieren } from "./actions";
 import type { ActionState } from "../inzetten/actions";
 
@@ -12,7 +12,7 @@ export function ExcelUploadForm() {
   const [state, action, pending] = useActionState<ActionState, FormData>(uploadExcel, null);
   return (
     <form action={action} className="space-y-2">
-      <Input type="file" name="bestand" accept=".xlsx,.xls,.csv" />
+      <BestandKiezen name="bestand" accept=".xlsx,.xls,.csv" />
       <div className="flex items-center gap-2">
         <Button type="submit" size="sm" disabled={pending}>
           {pending ? "Inlezen…" : "Excel inlezen"}

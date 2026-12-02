@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { enqueteReacties, enquetes } from "@/lib/db/schema";
 import { Button } from "@/components/ui/button";
 import { koppelAanUitnodiging } from "../actions";
-import { fmtDate } from "@/lib/format";
+import { fmtDate, fmtGetal } from "@/lib/format";
 import { ENQUETE_SOORT_LABELS, ENQUETE_STATUS_LABELS } from "@/lib/labels";
 
 export const metadata = { title: "Reactie klanttevredenheid" };
@@ -61,7 +61,7 @@ export default async function ReactiePage({ params }: PageProps<"/tevredenheid/[
             <CardTitle>Koppeling</CardTitle>
           </CardHeader>
           <CardContent className="space-y-1 text-sm">
-            <div>Gemiddelde: {r.gemiddelde ?? "—"} · Aanbeveling: {r.nps ?? "—"}</div>
+            <div>Gemiddelde: {fmtGetal(r.gemiddelde, 1)} (1–5) · Aanbeveling: {r.nps === null || r.nps === undefined ? "—" : `${r.nps}/10`}</div>
             <div>
               Klant: {r.klant ? <Link href={`/klanten/${r.klant.id}`} className="underline">{r.klant.naam}</Link> : <span className="text-muted-foreground">niet herkend ({r.organisatie ?? "leeg"})</span>}
             </div>

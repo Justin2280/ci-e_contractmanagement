@@ -16,13 +16,25 @@ export function GenerateForm({ actieId, enabled, hasDraft, defaultInstructie }: 
       <input type="hidden" name="actieId" value={actieId} />
       <Textarea name="instructie" rows={defaultInstructie ? 3 : 2} defaultValue={defaultInstructie} placeholder="Optionele aanwijzing, bv. 'noem dat we ook een tweede constructeur kunnen leveren'" />
       <div className="flex items-center gap-2">
-        <Button type="submit" disabled={pending || !enabled} title={enabled ? "" : "ANTHROPIC_API_KEY ontbreekt"}>
+        <Button type="submit" disabled={pending || !enabled}>
           {pending ? "Schrijven…" : hasDraft ? "Nieuw concept genereren" : "Concept genereren"}
         </Button>
         {state ? <span className={state.ok ? "text-xs text-emerald-700" : "text-xs text-destructive"}>{state.message}</span> : null}
       </div>
+      {enabled ? null : (
+        <p className="text-xs text-amber-800">Automatisch schrijven is niet beschikbaar: de koppeling met Claude is niet ingesteld. Vraag de beheerder, of schrijf de mail zelf.</p>
+      )}
     </form>
   );
+}
+
+/** Eén of meer adressen (gescheiden door komma of puntkomma), elk met een geldige vorm. */
+function ontvangerGeldig(aan: string): boolean {
+  const adressen = aan
+    .split(/[,;]/)
+    .map((a) => a.trim())
+    .filter(Boolean);
+  return adressen.length > 0 && adressen.every((a) => /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]{2,}$/.test(a));
 }
 
 export function ConceptForm({
@@ -61,7 +73,12 @@ export function ConceptForm({
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Aan</Label>
-              <Input name="aan" value={aan} onChange={(e) => setAan(e.target.value)} disabled={sent} />
+              <Input name="aan" value={aan} onChange={(e) => setAan(e.target.value)} disabled={sent} aria-invalid={!sent && !ontvangerGeldig(aan)} aria-describedby="aan-waarschuwing" />
+              {!sent && !ontvangerGeldig(aan) ? (
+                <p id="aan-waarschuwing" className="text-xs text-amber-800">
+                  Ontvanger ontbreekt of is geen geldig e-mailadres. Opslaan kan wel; versturen pas als hier een geldig adres staat.
+                </p>
+              ) : null}
               {suggesties.length ? (
                 <div className="flex flex-wrap gap-1 text-xs">
                   {suggesties.map((s) => (
@@ -95,14 +112,20 @@ export function ConceptForm({
                 <Button type="submit" name="mode" value="save" variant="secondary" disabled={pending}>
                   Opslaan
                 </Button>
-                <Button type="submit" name="mode" value="outlook" variant="outline" disabled={pending || !graph} title={graph ? `Concept in Outlook van ${mailbox}` : "Graph niet geconfigureerd"}>
+                <Button type="submit" name="mode" value="outlook" variant="outline" disabled={pending || !graph} title={graph ? `Concept in Outlook van ${mailbox}` : undefined}>
                   Als concept in mijn Outlook
                 </Button>
-                <Button type="submit" name="mode" value="send" disabled={pending || !graph} title={graph ? `Versturen vanuit ${mailbox}` : "Graph niet geconfigureerd"}>
+                <Button type="submit" name="mode" value="send" disabled={pending || !graph} title={graph ? `Versturen vanuit ${mailbox}` : undefined}>
                   Verstuur vanuit {mailbox || "mijn mailbox"}
                 </Button>
                 {state ? <span className={state.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>{state.message}</span> : null}
               </div>
+              {graph ? null : (
+                <p className="text-xs text-amber-800">
+                  ‘Als concept in mijn Outlook’ en ‘Verstuur’ werken pas als de koppeling met de mailbox is ingesteld (vraag de beheerder). Tot dan: sla op, kopieer de
+                  tekst en verstuur hem zelf vanuit Outlook.
+                </p>
+              )}
               <p className="text-xs text-muted-foreground">
                 Externe mails gaan altijd vanuit jouw eigen mailbox. De gedeelde mailbox {sharedMailbox} leest alleen contracten in en stuurt interne herinneringen.
               </p>

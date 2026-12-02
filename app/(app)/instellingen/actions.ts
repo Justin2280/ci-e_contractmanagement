@@ -15,6 +15,8 @@ import { ensureInboxSubscription } from "@/lib/graph/subscriptions";
 import { listSentItems } from "@/lib/graph/mail";
 import { graphConfigured } from "@/lib/graph/client";
 import type { ActionState } from "../inzetten/actions";
+import { formulierMelding } from "@/lib/formulier-meldingen";
+import { INSTELLINGEN_LABELS } from "@/lib/formulier-labels";
 
 function rev() {
   revalidatePath("/instellingen");
@@ -37,7 +39,7 @@ function valideerDeel(velden: Record<string, unknown>): z.ZodSafeParseResult<Par
 }
 
 function zodMelding(error: z.ZodError): string {
-  return error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+  return formulierMelding(error, INSTELLINGEN_LABELS);
 }
 
 /**
@@ -154,7 +156,7 @@ const VoorbeeldSchema = z.object({
 export async function addVoorbeeld(_prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireUser();
   const parsed = VoorbeeldSchema.safeParse(Object.fromEntries(formData.entries()));
-  if (!parsed.success) return { ok: false, message: parsed.error.issues.map((i) => i.message).join("; ") };
+  if (!parsed.success) return { ok: false, message: formulierMelding(parsed.error, INSTELLINGEN_LABELS) };
   await db.insert(stijlVoorbeelden).values({ titel: parsed.data.titel || null, tekst: parsed.data.tekst, soort: parsed.data.soort, bron: "handmatig" });
   rev();
   return { ok: true, message: "Voorbeeld toegevoegd" };
@@ -237,7 +239,7 @@ export async function updateUser(_prev: ActionState, formData: FormData): Promis
   const me = await requireUser();
   if (me.role !== "admin") return { ok: false, message: "Alleen beheerders kunnen gebruikers wijzigen" };
   const parsed = UserSchema.safeParse(Object.fromEntries(formData.entries()));
-  if (!parsed.success) return { ok: false, message: parsed.error.issues.map((i) => i.message).join("; ") };
+  if (!parsed.success) return { ok: false, message: formulierMelding(parsed.error, INSTELLINGEN_LABELS) };
   const d = parsed.data;
   const blijftActieveAdmin = d.role === "admin" && d.actief === "on";
   if (!blijftActieveAdmin) {

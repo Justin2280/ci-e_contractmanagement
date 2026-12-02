@@ -4,7 +4,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { listContracten } from "@/lib/queries/master";
 import { fmtDateShort } from "@/lib/format";
-import { CONTRACT_SOORT_LABELS, CONTRACT_STATUS_LABELS, INDEXATIE_LABELS } from "@/lib/labels";
+import { CONTRACT_SOORT_LABELS, CONTRACT_STATUS_LABELS, eindeTekst, INDEXATIE_LABELS } from "@/lib/labels";
 
 export const metadata = { title: "Contracten" };
 
@@ -23,7 +23,7 @@ export default async function ContractenPage() {
               <TableHead>Project</TableHead>
               <TableHead>Medewerkers</TableHead>
               <TableHead>Looptijd</TableHead>
-              <TableHead>Opzeg</TableHead>
+              <TableHead>Opzegtermijn</TableHead>
               <TableHead>Indexatie</TableHead>
               <TableHead>Status</TableHead>
             </TableRow>
@@ -47,9 +47,9 @@ export default async function ContractenPage() {
                 <TableCell>{c.project?.naam ?? "—"}</TableCell>
                 <TableCell className="text-sm">{Array.from(new Set(c.inzetten.map((i) => i.medewerker.naam))).join(", ") || "—"}</TableCell>
                 <TableCell className="tabular-nums text-sm">
-                  {c.startdatum || c.einddatum ? `${fmtDateShort(c.startdatum)} – ${c.einddatum ? fmtDateShort(c.einddatum) : c.einddatumType}` : "—"}
+                  {c.startdatum || c.einddatum ? `${fmtDateShort(c.startdatum)} – ${eindeTekst(c.einddatumType, c.einddatum, fmtDateShort)}` : "—"}
                 </TableCell>
-                <TableCell className="text-sm">{c.opzegtermijnDagen ? `${c.opzegtermijnDagen} dgn` : "—"}</TableCell>
+                <TableCell className="text-sm">{c.opzegtermijnDagen ? `${c.opzegtermijnDagen} dagen` : "—"}</TableCell>
                 <TableCell className="text-sm">{INDEXATIE_LABELS[c.indexatie]}</TableCell>
                 <TableCell>{CONTRACT_STATUS_LABELS[c.status]}</TableCell>
               </TableRow>

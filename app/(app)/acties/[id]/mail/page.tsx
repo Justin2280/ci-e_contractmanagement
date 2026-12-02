@@ -6,8 +6,10 @@ import { ActieStatusBadge } from "@/components/app/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/lib/db";
 import { acties, emailsUit } from "@/lib/db/schema";
-import { ACTIE_SOORT_LABELS } from "@/lib/labels";
-import { fmtDate, fmtDateShort } from "@/lib/format";
+import { ACTIE_SOORT_LABELS, eindeTekst, label } from "@/lib/labels";
+
+const MAIL_UIT_STATUS: Record<string, string> = { concept: "Concept", in_outlook: "In Outlook", verstuurd: "Verstuurd" };
+import { fmtDate, fmtDateShort, fmtMoney } from "@/lib/format";
 import { llmConfigured } from "@/lib/llm/client";
 import { graphConfigured } from "@/lib/graph/client";
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -76,9 +78,9 @@ export default async function ActieMailPage({ params, searchParams }: PageProps<
                   <div>Project: {actie.inzet.project?.naam ?? "—"}</div>
                   <div>Contract: {actie.inzet.contract?.nummer ?? actie.inzet.contractnummerTekst ?? "—"}</div>
                   <div>
-                    Looptijd: {fmtDateShort(actie.inzet.startdatum)} – {actie.inzet.einddatum ? fmtDateShort(actie.inzet.einddatum) : actie.inzet.einddatumType}
+                    Looptijd: {fmtDateShort(actie.inzet.startdatum)} – {eindeTekst(actie.inzet.einddatumType, actie.inzet.einddatum, fmtDateShort)}
                   </div>
-                  <div>Tarief: {actie.inzet.tarief ? `€ ${actie.inzet.tarief}` : "—"}</div>
+                  <div>Tarief: {fmtMoney(actie.inzet.tarief)}</div>
                 </>
               ) : null}
               {actie.contract && !actie.inzet ? <div>Contract: {actie.contract.nummer}</div> : null}
@@ -97,7 +99,18 @@ export default async function ActieMailPage({ params, searchParams }: PageProps<
                 </div>
               ) : null}
               <div className="pt-2 text-xs text-muted-foreground">
-                Contactpersonen: {contacten.map((c) => `${c.naam}${c.email ? ` <${c.email}>` : ""}`).join("; ") || "geen bekend — voeg toe bij de klant"}
+                Contactpersonen:{" "}
+                {contacten.map((c) => `${c.naam}${c.email ? ` <${c.email}>` : ""}`).join("; ") ||
+                  (klant ? (
+                    <>
+                      geen bekend —{" "}
+                      <Link href={`/klanten/${klant.id}`} className="underline">
+                        voeg toe bij de klant
+                      </Link>
+                    </>
+                  ) : (
+                    "geen bekend"
+                  ))}
               </div>
               {actie.soort.startsWith("indexatie_") ? (
                 <div className="text-xs text-muted-foreground">
@@ -122,7 +135,7 @@ export default async function ActieMailPage({ params, searchParams }: PageProps<
               <CardContent className="space-y-1 text-xs text-muted-foreground">
                 {mails.slice(1).map((m) => (
                   <div key={m.id}>
-                    {fmtDate(m.createdAt, "d MMM HH:mm")} · {m.status} · {m.onderwerp}
+                    {fmtDate(m.createdAt, "d MMM HH:mm")} · {label(MAIL_UIT_STATUS, m.status)} · {m.onderwerp}
                   </div>
                 ))}
               </CardContent>
@@ -142,7 +155,11 @@ export default async function ActieMailPage({ params, searchParams }: PageProps<
             />
           ) : (
             <Card>
-              <CardContent className="pt-6 text-sm text-muted-foreground">Nog geen concept. Genereer er een of schrijf hem zelf na het genereren.</CardContent>
+              <CardContent className="pt-6 text-sm text-muted-foreground">
+                {llmConfigured() || tevredenheid
+                  ? "Nog geen concept. Klik links op ‘Concept genereren’; daarna kun je de tekst hier aanpassen."
+                  : "Nog geen concept. Automatisch schrijven is niet beschikbaar (zie links); schrijf deze mail zelf in Outlook."}
+              </CardContent>
             </Card>
           )}
         </div>
