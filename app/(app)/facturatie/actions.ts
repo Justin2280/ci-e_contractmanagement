@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { facturatiePeriodes, facturatieRegels } from "@/lib/db/schema";
@@ -47,6 +47,25 @@ export async function zetOpmerking(input: { id: string; opmerking: string }): Pr
   if (!rij) return { ok: false, message: "Regel niet gevonden" };
   revalidatePath(`/facturatie/${rij.periodeId}`);
   return { ok: true };
+}
+
+/** Alle regels van één periode in één keer op "gefactureerd" zetten (na bevestiging in het scherm). */
+export async function allesGefactureerd(input: { periodeId: string }): Promise<ActionState> {
+  await requireUser();
+  const parsed = z.object({ periodeId: z.string().uuid() }).safeParse(input);
+  if (!parsed.success) return { ok: false, message: "Onbekende periode" };
+  const { periodeId } = parsed.data;
+  const periode = await db.query.facturatiePeriodes.findFirst({ where: eq(facturatiePeriodes.id, periodeId) });
+  if (!periode) return { ok: false, message: "Onbekende periode" };
+  const gewijzigd = await db
+    .update(facturatieRegels)
+    .set({ gefactureerd: true })
+    .where(and(eq(facturatieRegels.periodeId, periodeId), eq(facturatieRegels.gefactureerd, false)))
+    .returning({ id: facturatieRegels.id });
+  revalidatePath(`/facturatie/${periodeId}`);
+  revalidatePath("/facturatie");
+  const n = gewijzigd.length;
+  return { ok: true, message: n === 0 ? "Iedereen stond al op gefactureerd." : `${n} ${n === 1 ? "regel" : "regels"} op gefactureerd gezet.` };
 }
 
 export async function togglePeriode(formData: FormData) {
