@@ -2,6 +2,7 @@ import { addDays, addMonths, differenceInCalendarDays, parseISO } from "date-fns
 import { correctieTekst, periodeVoorDatum } from "@/lib/periods";
 import { normaliseerMaandDag, type Settings } from "@/lib/settings-schema";
 import { toIsoDate } from "@/lib/format";
+import { bedragNl, datumNl, isoDatumsNaarNl } from "./tekst";
 
 /**
  * Pure rules engine: given the current state it returns the actions that
@@ -170,12 +171,12 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
     const opzegZin = !opzeg
       ? ""
       : uiterlijk >= today
-        ? ` Opzegtermijn ${opzeg} dagen: uiterlijk ${uiterlijk} duidelijkheid.`
+        ? ` Opzegtermijn ${opzeg} dagen: uiterlijk ${datumNl(uiterlijk)} duidelijkheid.`
         : ` Opzegtermijn ${opzeg} dagen: de opzegdatum is al verstreken; zo snel mogelijk duidelijkheid.`;
     out.push({
       soort: "verlenging_uitvragen",
       titel: `Verlenging uitvragen: ${wie}`,
-      omschrijving: `Inzet eindigt op ${i.einddatum} (over ${dagenTotEinde} dagen).${opzegZin}`,
+      omschrijving: `Inzet eindigt op ${datumNl(i.einddatum)} (over ${dagenTotEinde} dagen).${opzegZin}`,
       vervaldatum: laterOf(today, uiterlijk),
       dedupeKey: `verlenging_uitvragen:${i.id}:${i.einddatum}`,
       inzetId: i.id,
@@ -193,11 +194,11 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
     if (i.einddatumType !== "vast" || !i.einddatum || nogNietGestart(i)) return;
     if (daysBetween(today, i.einddatum) >= 0) return;
     const wie = `${i.medewerkerNaam} bij ${i.klantNaam ?? "?"}${i.projectNaam ? ` (${i.projectNaam})` : ""}`;
-    const contractVerlopen = i.contract?.einddatum && i.contract.einddatum < today ? ` Ook het contract ${i.contract.nummer} liep af op ${i.contract.einddatum}.` : "";
+    const contractVerlopen = i.contract?.einddatum && i.contract.einddatum < today ? ` Ook het contract ${i.contract.nummer} liep af op ${datumNl(i.contract.einddatum)}.` : "";
     out.push({
       soort: "einde_beoordelen",
       titel: `Einde beoordelen: ${wie}`,
-      omschrijving: `De inzet liep tot ${i.einddatum} en staat nog op lopend. Beëindigen per die datum, per een andere datum, of verlengen?${contractVerlopen}`,
+      omschrijving: `De inzet liep tot ${datumNl(i.einddatum)} en staat nog op lopend. Beëindigen per die datum, per een andere datum, of verlengen?${contractVerlopen}`,
       vervaldatum: laterOf(today, toIsoDate(addDays(parseISO(i.einddatum), settings.eindeBeoordelenDagenNa))),
       dedupeKey: `einde_beoordelen:${i.id}:${i.einddatum}`,
       inzetId: i.id,
@@ -262,7 +263,8 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       const teIndexeren = list.filter((i) => !ditJaarGestart.includes(i) && !alGeindexeerd.includes(i));
       if (teIndexeren.length === 0) return;
       const anker = teIndexeren[0];
-      const correctie = correctieTekst(today);
+      const c0 = correctieTekst(today);
+      const correctie = { tm: isoDatumsNaarNl(c0.tm), vanaf: isoDatumsNaarNl(c0.vanaf) };
       const peilOud = `${momentMmdd.slice(3)}-${momentMmdd.slice(0, 2)}-${jaar - 1}`;
       const peilNieuw = `${momentMmdd.slice(3)}-${momentMmdd.slice(0, 2)}-${jaar}`;
       const kwartaal = c.indexatieKwartaal && c.indexatieKwartaal >= 1 && c.indexatieKwartaal <= 4 ? c.indexatieKwartaal : 2;
@@ -270,14 +272,13 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       // CBS-reeks: zonder gepubliceerd cijfer is er niets uit te vragen; de bewaking toont "wacht op CBS".
       if (c.indexatie === "jaarlijks_cbs" && !cbs) return;
       const eindeLopendePeriode = periodeVoorDatum(today).einddatum;
-      const dmy = (iso: string) => `${iso.slice(8, 10)}-${iso.slice(5, 7)}-${iso.slice(0, 4)}`;
       const naamMetTarief = (i: RegelInzet) =>
-        `${i.medewerkerNaam}${i.tarief !== null && i.tarief !== undefined ? ` (€ ${i.tarief.toFixed(2)})` : ""}`;
+        `${i.medewerkerNaam}${i.tarief !== null && i.tarief !== undefined ? ` (${bedragNl(i.tarief)})` : ""}`;
       const uniek = (arr: string[]) => arr.filter((v, idx) => arr.indexOf(v) === idx).join(", ");
       const tarieven = uniek(teIndexeren.map(naamMetTarief));
       const uitgesloten =
         (ditJaarGestart.length
-          ? ` Niet indexeren (gestart in ${jaar}, prijspeil ${jaar}): ${uniek(ditJaarGestart.map((i) => `${i.medewerkerNaam} (start ${i.startdatum && i.startdatum >= indexatiemoment ? i.startdatum : i.contract?.startdatum})`))}.`
+          ? ` Niet indexeren (gestart in ${jaar}, prijspeil ${jaar}): ${uniek(ditJaarGestart.map((i) => `${i.medewerkerNaam} (start ${datumNl(i.startdatum && i.startdatum >= indexatiemoment ? i.startdatum : i.contract?.startdatum)})`))}.`
           : "") +
         (alGeindexeerd.length ? ` Al op prijspeil ${jaar}: ${uniek(alGeindexeerd.map((i) => i.medewerkerNaam))}.` : "");
       const cbsZin = cbs
@@ -286,7 +287,7 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       out.push({
         soort: "indexatie_aanvragen",
         titel: `Indexatie ${jaar} aanvragen: ${c.nummer} (${list[0].klantNaam ?? "?"}) — achteraf, correctie vanaf ${momentMmdd.slice(3)}-${momentMmdd.slice(0, 2)}`,
-        omschrijving: `Tarieven staan op prijspeil ${peilOud}; indexeren naar ${peilNieuw}. ${cbsZin} Mail de financiële contactpersoon van de klant met het percentage en de betrokken medewerkers en vraag akkoord en een indexatiebon; daarna één correctiefactuur voor week 1 t/m ${correctie.tm} en vanaf ${correctie.vanaf} het nieuwe tarief. Stuur het verzoek voor ${dmy(eindeLopendePeriode)} (einde lopende periode); daarna schuift de correctie één periode op. Betreft: ${tarieven}.${uitgesloten}`,
+        omschrijving: `Tarieven staan op prijspeil ${peilOud}; indexeren naar ${peilNieuw}. ${cbsZin} Mail de financiële contactpersoon van de klant met het percentage en de betrokken medewerkers en vraag akkoord en een indexatiebon; daarna één correctiefactuur voor week 1 t/m ${correctie.tm} en vanaf ${correctie.vanaf} het nieuwe tarief. Stuur het verzoek voor ${datumNl(eindeLopendePeriode)} (einde lopende periode); daarna schuift de correctie één periode op. Betreft: ${tarieven}.${uitgesloten}`,
         vervaldatum: c.indexatie === "jaarlijks_cbs" ? eindeLopendePeriode : laterOf(today, aanvraagdatum),
         dedupeKey: `indexatie_aanvragen:${contractId}:${jaar}`,
         inzetId: anker.id,
@@ -305,7 +306,7 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
     out.push({
       soort: "indexatie_aanvragen",
       titel: `Indexatie aanvragen: ${c.nummer} (${list[0].klantNaam ?? "?"})`,
-      omschrijving: `Tarieven worden per ${moment} geïndexeerd (${formule}). Betreft: ${namen}.`,
+      omschrijving: `Tarieven worden per ${datumNl(moment)} geïndexeerd (${formule}). Betreft: ${namen}.`,
       vervaldatum: laterOf(today, toIsoDate(addDays(parseISO(moment), -14))),
       dedupeKey: `indexatie_aanvragen:${contractId}:${moment.slice(0, 4)}`,
       inzetId: list[0].id,
@@ -333,10 +334,10 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
     const jaar = (bijVerlenging ? today : verjaardag).slice(0, 4);
     const voorstel = input.cbs && i.tarief ? Math.round(i.tarief * (1 + input.cbs.percentage / 100) * 100) / 100 : null;
     const details = [
-      `Laatste tariefwijziging ${laatste} (${maanden} maanden geleden)`,
-      i.tarief ? `huidig tarief € ${i.tarief.toFixed(2)}` : null,
+      `Laatste tariefwijziging ${datumNl(laatste)} (${maanden} maanden geleden)`,
+      i.tarief ? `huidig tarief ${bedragNl(i.tarief)}` : null,
       input.cbs ? input.cbs.tekst : null,
-      voorstel ? `voorstel € ${voorstel.toFixed(2)}` : null,
+      voorstel ? `voorstel ${bedragNl(voorstel)}` : null,
     ].filter(Boolean);
     out.push({
       soort: "indexatie_voorstellen",
@@ -364,8 +365,8 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       titel: `Contract opvragen: ${i.medewerkerNaam} bij ${i.klantNaam ?? "?"}`,
       omschrijving:
         i.status === "contract_wachten"
-          ? `Inzet staat op ‘contract afwachten’${i.startdatum ? ` en is per ${i.startdatum} gestart` : ""}; de overeenkomst is nog niet ontvangen.`
-          : `Inzet is gestart op ${i.startdatum} maar er is geen contract(nummer) bekend.`,
+          ? `Inzet staat op ‘contract afwachten’${i.startdatum ? ` en is per ${datumNl(i.startdatum)} gestart` : ""}; de overeenkomst is nog niet ontvangen.`
+          : `Inzet is gestart op ${datumNl(i.startdatum)} maar er is geen contract(nummer) bekend.`,
       vervaldatum: today,
       dedupeKey: `contract_opvragen:${i.id}:${today.slice(0, 4)}`,
       inzetId: i.id,

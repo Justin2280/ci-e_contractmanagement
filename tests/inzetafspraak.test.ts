@@ -135,7 +135,7 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     await runDailyRules({ today: "2026-11-20" });
     const opvragen = await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "contract_opvragen") });
     expect(opvragen).toHaveLength(1);
-    expect(opvragen[0].omschrijving).toContain("per 2026-11-02 gestart");
+    expect(opvragen[0].omschrijving).toContain("per 02-11-2026 gestart");
   });
 
   it("does not merge the afspraak into a running inzet that ends before the new start or is on another project", async () => {

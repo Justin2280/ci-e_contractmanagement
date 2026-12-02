@@ -239,9 +239,9 @@ describe("indexatie achteraf: aanvraag-actie en verwerking", () => {
     expect(a.omschrijving).toContain("CBS 7112 jaarmutatie 1e kwartaal 2026: 4,6 %"); // het contractkwartaal, niet K2
     expect(a.omschrijving).not.toContain("5,0 %");
     expect(a.omschrijving).toContain("Tarieven staan op prijspeil 01-01-2025; indexeren naar 01-01-2026.");
-    expect(a.omschrijving).toContain("week 1 t/m week 40 (periode 10, loopt t/m 2026-10-07) en vanaf periode 11 (week 41)");
+    expect(a.omschrijving).toContain("week 1 t/m week 40 (periode 10, loopt t/m 07-10-2026) en vanaf periode 11 (week 41)");
     for (const [naam] of mensen) expect(a.omschrijving).toContain(naam);
-    expect(a.omschrijving).toContain("Boris Prins (€ 87.93)");
+    expect(a.omschrijving).toContain("Boris Prins (€ 87,93)");
     // Wie niet meer op het project werkt (beëindigd) wordt niet genoemd, ook niet met een einddatum later dit jaar of daarna.
     expect(a.omschrijving).not.toContain("Glenn");
     expect(a.omschrijving).not.toContain("Broek");
@@ -254,7 +254,7 @@ describe("indexatie achteraf: aanvraag-actie en verwerking", () => {
       .where(eq(acties.id, a.id));
     expect(await ververseIndexatieAanvraag(a.id, { today: "2026-10-02" })).toBe(true);
     const vers = (await db.query.acties.findFirst({ where: (x, { eq: gelijk }) => gelijk(x.id, a.id) }))!;
-    expect(vers.omschrijving).toContain("Jelle Schenk (€ 92.47)");
+    expect(vers.omschrijving).toContain("Jelle Schenk (€ 92,47)");
     expect(vers.omschrijving).not.toContain("Glenn");
     expect(vers.omschrijving).not.toContain("Broek");
     expect(vers.omschrijving).not.toContain("eindigt");
@@ -263,7 +263,7 @@ describe("indexatie achteraf: aanvraag-actie en verwerking", () => {
     expect(await ververseIndexatieAanvraag(a.id, { today: "2026-10-02" })).toBe(false);
     // Boris werkt al langer op dit project en wordt geïndexeerd; zijn nieuwe inzet elders komt niet in deze actie voor.
     expect(a.omschrijving).not.toContain("Niet indexeren");
-    expect(a.omschrijving).not.toContain("2026-10-12");
+    expect(a.omschrijving).not.toContain("12-10-2026");
     expect((a.omschrijving ?? "").match(/Boris Prins/g)).toHaveLength(1);
   });
 });
