@@ -12,6 +12,7 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { enqueteReacties } from "@/lib/db/schema";
 import { heeftEindbesluit } from "@/lib/inzetten/fase";
+import { ArrowLeft } from "lucide-react";
 
 export default async function MedewerkerPage({ params }: PageProps<"/medewerkers/[id]">) {
   const { id } = await params;
@@ -35,6 +36,10 @@ export default async function MedewerkerPage({ params }: PageProps<"/medewerkers
     }));
   return (
     <div>
+      {/* De lijst Medewerkers is Inzetten "Per medewerker" geworden (A3): daar gaat de terug-link heen. */}
+      <Link href="/inzetten?weergave=medewerker" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground hover:underline">
+        <ArrowLeft className="size-4" aria-hidden /> Inzetten per medewerker
+      </Link>
       <PageHeader
         title={m.naam}
         description={[m.functie, m.email, m.actief ? null : `uit dienst${m.uitDienstOp ? ` per ${fmtDateShort(m.uitDienstOp)}` : ""}`].filter(Boolean).join(" · ") || undefined}

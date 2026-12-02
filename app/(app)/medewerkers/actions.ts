@@ -44,7 +44,6 @@ export async function zetUitDienst(_prev: ActionState, formData: FormData): Prom
       naar: a.nietGestart ? "gaat niet door (startte pas later)" : `tot ${datumNl(a.naar.einddatum)}`,
     };
   });
-  revalidatePath("/medewerkers");
   revalidatePath(`/medewerkers/${id}`);
   revalidatePath("/inzetten");
   revalidatePath("/acties");
@@ -66,7 +65,6 @@ export async function herstelInDienst(_prev: ActionState, formData: FormData): P
     await tx.insert(auditLog).values({ userId: user.id, actie: "medewerker.in_dienst", entiteit: "medewerker", entiteitId: id, details: { hersteld: r.hersteld } });
     return r;
   });
-  revalidatePath("/medewerkers");
   revalidatePath(`/medewerkers/${id}`);
   revalidatePath("/inzetten");
   return {

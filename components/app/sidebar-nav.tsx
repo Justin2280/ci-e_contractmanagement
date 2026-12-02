@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
-  Users,
   Briefcase,
   FileText,
   Building2,
@@ -19,13 +18,15 @@ import { cn } from "@/lib/utils";
 
 type Item = { href: string; label: string; icon: LucideIcon };
 
-/** Volgorde naar gebruik (3D-W6): eerst waar het dagelijkse werk gebeurt; Instellingen los onderaan. */
+/**
+ * Volgorde naar gebruik (3D-W6): eerst waar het dagelijkse werk gebeurt; Instellingen los onderaan.
+ * Medewerkers staat niet meer apart: dat is Inzetten, weergave "Per medewerker" (A3).
+ */
 const items: Item[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/inbox", label: "Inbox", icon: Inbox },
   { href: "/acties", label: "Acties", icon: ListChecks },
   { href: "/inzetten", label: "Inzetten", icon: Briefcase },
-  { href: "/medewerkers", label: "Medewerkers", icon: Users },
   { href: "/klanten", label: "Klanten", icon: Building2 },
   { href: "/contracten", label: "Contracten", icon: FileText },
   { href: "/facturatie", label: "Facturatie", icon: Receipt },
@@ -42,7 +43,8 @@ const BADGE_UITLEG: Record<string, string> = {
 export function SidebarNav({ badges, onNavigate }: { badges?: Partial<Record<string, number>>; onNavigate?: () => void }) {
   const pathname = usePathname();
   const link = ({ href, label, icon: Icon }: Item) => {
-    const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+    // De pagina van één medewerker hoort bij Inzetten (de lijst Medewerkers is daarin opgegaan).
+    const active = href === "/" ? pathname === "/" : pathname.startsWith(href) || (href === "/inzetten" && pathname.startsWith("/medewerkers"));
     const badge = badges?.[href];
     return (
       <Link

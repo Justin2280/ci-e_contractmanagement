@@ -174,7 +174,7 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
 
   revalidatePath("/inzetten");
   revalidatePath(`/inzetten/${data.id}`);
-  revalidatePath("/medewerkers");
+  revalidatePath("/medewerkers/[id]", "page");
   revalidatePath("/");
   // Andere klant gekozen terwijl het gekoppelde contract bij de vorige klant hoort: niet stil laten staan (B-101).
   const nieuweKlantId = data.klantId === undefined ? current.klantId : data.klantId;
@@ -254,7 +254,6 @@ export async function deleteInzet(_prev: ActionState, formData: FormData): Promi
     return { ok: false, message: gebruikersFout(err, "Inzet-actie mislukt") };
   }
   revalidatePath("/inzetten");
-  revalidatePath("/medewerkers");
   revalidatePath(`/medewerkers/${medewerkerId}`);
   revalidatePath("/acties");
   revalidatePath("/facturatie");
@@ -350,7 +349,7 @@ export async function createInzet(_prev: NieuweInzetState, formData: FormData): 
     return { ok: false, message: gebruikersFout(err, "Nieuwe inzet mislukt"), waarden };
   }
   revalidatePath("/inzetten");
-  revalidatePath("/medewerkers");
+  revalidatePath("/medewerkers/[id]", "page");
   revalidatePath("/");
   redirect(`/inzetten/${inzetId}`);
 }
