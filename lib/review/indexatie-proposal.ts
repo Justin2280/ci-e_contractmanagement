@@ -1,9 +1,8 @@
-import { inArray } from "drizzle-orm";
 import { db as defaultDb, type Db } from "@/lib/db";
-import { inzetten, type EmailIn } from "@/lib/db/schema";
+import { type EmailIn } from "@/lib/db/schema";
 import { IndexatieExtractionSchema, type IndexatieExtraction } from "@/lib/llm/schemas";
 import { normalizeCompanyName, tokenOverlap, tokens } from "@/lib/normalize";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { klantMatchSterk, scoreKlant, type Kandidaat } from "./proposal";
 import { matchMedewerker } from "./medewerker";
 import { fmtMoney } from "@/lib/format";
@@ -118,7 +117,7 @@ export async function buildIndexatieProposal(email: EmailIn, ctx: Context, datab
   const klantId = klantKandidaten[0]?.sterk ? klantKandidaten[0].id : null;
 
   const rows = await database.query.inzetten.findMany({
-    where: inArray(inzetten.status, LOPENDE_STATUSSEN),
+    where: zonderEindbesluit(),
     with: { klant: true, project: true, contract: { with: { parent: true } } },
   });
 

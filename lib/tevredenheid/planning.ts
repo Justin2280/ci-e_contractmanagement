@@ -2,6 +2,7 @@ import { addDays, addMonths, parseISO } from "date-fns";
 import { fmtDateShort, toIsoDate } from "@/lib/format";
 import { normalizeText, personMatchKey } from "@/lib/normalize";
 import { normaliseerMaandDag } from "@/lib/settings-schema";
+import { heeftEindbesluit } from "@/lib/inzetten/fase";
 
 /**
  * Pure planning van klanttevredenheidsformulieren (geen I/O):
@@ -10,8 +11,6 @@ import { normaliseerMaandDag } from "@/lib/settings-schema";
  * De actie verschijnt `voorloopDagen` vóór de ronde; rondes die langer dan `inhaalDagen` geleden zijn, worden niet
  * meer ingehaald (zo levert het aanzetten van de module geen stapel oude uitnodigingen op).
  */
-
-export const LOPEND = ["actief", "verlengen", "in_contact", "contract_wachten"];
 
 export interface PlanInzet {
   id: string;
@@ -70,7 +69,8 @@ export function planEnquetes(inzetten: PlanInzet[], opts: PlanOpties): EnqueteVo
   const out: EnqueteVoorstel[] = [];
 
   for (const i of inzetten) {
-    if (!LOPEND.includes(i.status) || !i.klantId || !i.startdatum || i.startdatumVoorlopig) continue;
+    // Zonder vastgelegd einde (A2: de oude statussen verlengen/in contact/contract afwachten tellen als actief).
+    if (heeftEindbesluit(i.status) || !i.klantId || !i.startdatum || i.startdatumVoorlopig) continue;
     if (i.startdatum > opts.today) continue;
     const rondes = medewerkerRondes(i.startdatum, horizon);
     const ronde = rondes[rondes.length - 1];
@@ -105,8 +105,8 @@ export function planEnquetes(inzetten: PlanInzet[], opts: PlanOpties): EnqueteVo
     const perKlant = new Map<string, { naam: string | null; actiehouders: Map<string, number> }>();
     for (const i of inzetten) {
       if (!i.klantId || !i.startdatum || i.startdatum > ronde) continue;
-      const loopt = LOPEND.includes(i.status) && !(i.einddatumType === "vast" && i.einddatum && i.einddatum < jaarGeleden);
-      const recentGestopt = i.status === "beeindigd" && i.einddatum !== null && i.einddatum >= jaarGeleden;
+      const loopt = !heeftEindbesluit(i.status) && !(i.einddatumType === "vast" && i.einddatum && i.einddatum < jaarGeleden);
+      const recentGestopt = heeftEindbesluit(i.status) && i.einddatum !== null && i.einddatum >= jaarGeleden;
       if (!loopt && !recentGestopt) continue;
       const k = perKlant.get(i.klantId) ?? { naam: i.klantNaam, actiehouders: new Map() };
       if (i.actiehouderUserId) k.actiehouders.set(i.actiehouderUserId, (k.actiehouders.get(i.actiehouderUserId) ?? 0) + 1);

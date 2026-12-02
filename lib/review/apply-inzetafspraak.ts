@@ -57,7 +57,7 @@ const SOORT_LABEL: Record<ApplyInzetafspraakPayload["verwachtContractSoort"], st
 
 /**
  * Legt een inzetafspraak vast waarvan het contract nog moet volgen: per persoon een inzet met
- * status `contract_wachten` en zonder contractnummer, plus een actie om de overeenkomst op te
+ * status `actief` en zonder contract (dat is wat "Contract ontbreekt" laat zien), plus een actie om de overeenkomst op te
  * vragen. Zodra het contract binnenkomt koppelt de gewone contractverwerking zich aan deze inzet.
  */
 export async function applyInzetafspraak(
@@ -124,7 +124,8 @@ export async function applyInzetafspraak(
         inzetOmvang: persoon.inzetOmvang,
         actiehouderUserId: p.actiehouderUserId,
         contactpersoonId: contact?.id ?? null,
-        status: "contract_wachten" as const,
+        // A2: de oude status contract_wachten wordt niet meer geschreven; "geen contract gekoppeld" zegt hetzelfde.
+        status: "actief" as const,
       };
 
       let inzetId = persoon.bestaandeInzetId;
@@ -133,6 +134,8 @@ export async function applyInzetafspraak(
         patch.einddatumType = values.einddatumType;
         if (values.einddatumType !== "vast") patch.einddatum = null;
         patch.startdatumVoorlopig = values.startdatumVoorlopig;
+        // Een bestaande inzet houdt zijn opgeslagen status (een vastgelegd einde wordt niet ongedaan gemaakt).
+        delete patch.status;
         await tx.update(inzetten).set(patch).where(eq(inzetten.id, inzetId));
       } else {
         inzetId = (await tx.insert(inzetten).values(values).returning())[0].id;

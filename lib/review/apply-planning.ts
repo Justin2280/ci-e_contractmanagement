@@ -1,6 +1,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { claimMailVoorVerwerken } from "./mail-status";
+import { oudeStatusNalopen } from "@/lib/inzetten/fase";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, auditLog, contactpersonen, inzetten } from "@/lib/db/schema";
 import { effectiveContract } from "@/lib/contracts/effective";
@@ -83,7 +84,8 @@ export async function applyPlanning(payload: ApplyPlanningPayload, userId: strin
         .set({
           einddatum: zonderDatum ? null : r.nieuweEinddatum,
           einddatumType: zonderDatum ? "ntb" : "vast",
-          status: ["verlengen", "in_contact"].includes(inzet.status) ? "actief" : inzet.status,
+          // Een oude status (in contact, verlengen) is met deze planning nagelopen: actief, net als "Klopt zo" (A2).
+          status: oudeStatusNalopen(inzet.status) ? "actief" : inzet.status,
           ...(notitie ? { notities: [inzet.notities, notitie].filter(Boolean).join("\n") } : {}),
         })
         .where(eq(inzetten.id, inzet.id));

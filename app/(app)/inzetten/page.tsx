@@ -1,41 +1,94 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
-import { InzetStatusBadge, INZET_STATUS_LABELS } from "@/components/app/status-badge";
-import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
+import { InzetFaseCel } from "@/components/app/status-badge";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Plus } from "lucide-react";
-import { listInzetten, type InzetFilter } from "@/lib/queries/inzetten";
-import { listKlanten, listMedewerkers, listProjecten } from "@/lib/queries/master";
-import { fmtDateShort, fmtMoney, todayIso } from "@/lib/format";
+import {
+  aantalNaTeLopen,
+  INZET_FILTER_LABELS,
+  inzettenDoorverwijzing,
+  listInzetten,
+  parseInzetFilter,
+  parseWeergave,
+  type InzetFilter,
+  type InzetMetRelaties,
+} from "@/lib/queries/inzetten";
+import { aantalZonderInzet, listInzettenPerMedewerker, listKlanten, listMedewerkers, listProjecten } from "@/lib/queries/master";
+import { fmtDateShort, todayIso } from "@/lib/format";
 import { aantal, eindeTekst } from "@/lib/labels";
+import { oudeStatusNalopen } from "@/lib/inzetten/fase";
 import { NieuweInzet } from "./nieuwe-inzet";
-import { parseSort, sorteerInzetten } from "@/lib/inzetten/sort";
-import { SortHeader } from "@/components/app/sort-header";
+import { KloptZoKnop } from "./klopt-zo-knop";
+import { parseSort, sorteerInzetten, sorteerPerMedewerker, STANDAARD_SORT, STANDAARD_SORT_PER_MEDEWERKER } from "@/lib/inzetten/sort";
+import { WeergaveSchakelaar } from "./weergave-schakelaar";
+import { LijstPerInzet } from "./lijst-per-inzet";
+import { LijstPerMedewerker } from "./lijst-per-medewerker";
+import { inzettenHref } from "./lijst-url";
 
 export const metadata = { title: "Inzetten" };
 
 export default async function InzettenPage({ searchParams }: PageProps<"/inzetten">) {
   const sp = await searchParams;
-  const filter: InzetFilter = {
-    status: (typeof sp.status === "string" ? sp.status : "lopend") as InzetFilter["status"],
-    klantId: typeof sp.klant === "string" && sp.klant ? sp.klant : undefined,
-    q: typeof sp.q === "string" && sp.q ? sp.q : undefined,
-  };
-  const sort = parseSort(sp);
-  const nieuw = sp.nieuw === "1";
-  const [gevonden, klanten, medewerkers, projecten] = await Promise.all([listInzetten(filter), listKlanten(), nieuw ? listMedewerkers() : [], nieuw ? listProjecten() : []]);
-  const filtersActief = !!(filter.q || filter.klantId || (typeof sp.status === "string" && sp.status !== "lopend"));
+  // Oude waarden (?status=lopend, …) en een weergave die niet bij het filter past (Geen inzet → per medewerker).
+  const naar = inzettenDoorverwijzing(sp);
+  if (naar) redirect(naar);
+  const { status } = parseInzetFilter(sp.status);
+  const weergave = parseWeergave(sp.weergave, status);
+  const perMedewerker = weergave === "medewerker";
   const today = todayIso();
-  const rows = sorteerInzetten(gevonden, sort.kolom, sort.dir);
-  // Filters die in de koppen en het formulier behouden blijven bij sorteren.
-  const urlFilter = { status: typeof sp.status === "string" ? sp.status : undefined, klant: filter.klantId, q: filter.q };
+  const filter: InzetFilter = {
+    status,
+    // "Geen inzet" gaat over medewerkers zonder inzet: een klant kiezen heeft daar geen betekenis.
+    klantId: typeof sp.klant === "string" && sp.klant && status !== "geen_inzet" ? sp.klant : undefined,
+    q: typeof sp.q === "string" && sp.q ? sp.q : undefined,
+    today,
+  };
+  const sort = parseSort(sp, perMedewerker ? STANDAARD_SORT_PER_MEDEWERKER : STANDAARD_SORT);
+  const nieuw = sp.nieuw === "1";
+  const toonBank = perMedewerker && status === "actueel" && !filter.q && !filter.klantId;
+  const [gevonden, regelsPerMedewerker, klanten, medewerkers, projecten, naTeLopen, opDeBank] = await Promise.all([
+    perMedewerker ? [] : listInzetten(filter),
+    perMedewerker ? listInzettenPerMedewerker(filter) : [],
+    listKlanten({ today }),
+    nieuw ? listMedewerkers({ today }) : [],
+    nieuw ? listProjecten() : [],
+    aantalNaTeLopen(),
+    toonBank ? aantalZonderInzet(today) : 0,
+  ]);
+  const filtersActief = !!(filter.q || filter.klantId || status !== "actueel");
+  const rows = sorteerInzetten(gevonden, sort.kolom, sort.dir, today);
+  const regels = sorteerPerMedewerker(regelsPerMedewerker, sort.kolom, sort.dir, today);
+  // Filters die in de koppen, de schakelaar en het formulier behouden blijven.
+  const urlFilter = { weergave: perMedewerker ? "medewerker" : undefined, status: status === "actueel" ? undefined : status, klant: filter.klantId, q: filter.q };
+  const basis = perMedewerker ? "/inzetten?weergave=medewerker" : "/inzetten";
+  const perInzetHref = inzettenHref({ ...urlFilter, weergave: undefined, status: status === "geen_inzet" ? undefined : urlFilter.status });
+  const perMedewerkerHref = inzettenHref({ ...urlFilter, weergave: "medewerker", status: status === "nalopen" ? undefined : urlFilter.status });
+  const geenInzetTekst = status === "actueel" || status === "geen_inzet" ? "Geen actuele inzet" : "Geen inzet in dit filter";
+
+  const leeg = (wat: string) => (
+    <>
+      <p>{wat}</p>
+      <div className="mt-3 flex justify-center gap-2">
+        {filtersActief ? (
+          <Link href={basis} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Filters wissen
+          </Link>
+        ) : null}
+        <Link href="/inzetten?nieuw=1" className={buttonVariants({ variant: filtersActief ? "ghost" : "outline", size: "sm" })}>
+          Nieuwe inzet
+        </Link>
+      </div>
+    </>
+  );
 
   return (
     <div>
       <PageHeader
         title="Inzetten"
-        description="Wie zit waar, op welk contract en tegen welk tarief."
+        description={perMedewerker ? "Per medewerker: waar iemand zit, en wie nu geen inzet heeft." : "Wie zit waar, op welk contract en tegen welk tarief."}
         actions={
           nieuw ? null : (
             <Link href="/inzetten?nieuw=1" className={buttonVariants()}>
@@ -53,130 +106,154 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
         />
       ) : null}
 
+      {naTeLopen > 0 && status !== "nalopen" ? (
+        <p className="mb-4 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+          {naTeLopen === 1 ? "1 inzet stond" : `${naTeLopen} inzetten stonden`} op ‘In contact’ of ‘Verlengen’. Die statussen bestaan niet meer: loop na of het klopt.{" "}
+          <Link href="/inzetten?status=nalopen" className="font-medium underline underline-offset-4">
+            Nalopen
+          </Link>
+        </p>
+      ) : null}
+
       <form className="mb-4 flex flex-wrap items-end gap-3" method="get">
-        <input type="hidden" name="sort" value={sort.kolom} />
-        <input type="hidden" name="dir" value={sort.dir} />
-        <div className="space-y-1">
-          <label className="text-xs text-muted-foreground" htmlFor="q">
+        <WeergaveSchakelaar huidig={weergave} perInzet={perInzetHref} perMedewerker={perMedewerkerHref} />
+        {perMedewerker ? <input type="hidden" name="weergave" value="medewerker" /> : null}
+        {typeof sp.sort === "string" ? (
+          <>
+            <input type="hidden" name="sort" value={sort.kolom} />
+            <input type="hidden" name="dir" value={sort.dir} />
+          </>
+        ) : null}
+        <div className="w-72 max-w-full space-y-1">
+          <label className="block text-xs text-muted-foreground" htmlFor="q">
             Zoeken
           </label>
-          <Input id="q" name="q" placeholder="Naam, klant, project, contractnummer…" defaultValue={filter.q ?? ""} className="w-72 max-w-full" />
+          <Input id="q" name="q" placeholder={perMedewerker ? "Naam, klant, project…" : "Naam, klant, project, contractnummer…"} defaultValue={filter.q ?? ""} className="w-full" />
         </div>
         <div className="space-y-1">
-          <label className="text-xs text-muted-foreground" htmlFor="status">
+          <label className="block text-xs text-muted-foreground" htmlFor="status">
             Status
           </label>
-          <select id="status" name="status" defaultValue={filter.status} className="h-9 rounded-md border bg-background px-2 text-sm">
-            <option value="lopend">Lopend</option>
-            <option value="alle">Alle</option>
-            {Object.entries(INZET_STATUS_LABELS).map(([k, v]) => (
+          <select id="status" name="status" defaultValue={status} className="h-9 max-w-full rounded-md border bg-background px-2 text-sm">
+            {Object.entries(INZET_FILTER_LABELS).map(([k, v]) => (
               <option key={k} value={k}>
-                {v}
+                {perMedewerker && k === "geen_inzet" ? "Geen inzet" : v}
               </option>
             ))}
+            {status === "nalopen" ? <option value="nalopen">Na te lopen (oude status)</option> : null}
           </select>
         </div>
-        <div className="space-y-1">
-          <label className="text-xs text-muted-foreground" htmlFor="klant">
-            Klant
-          </label>
-          <select id="klant" name="klant" defaultValue={filter.klantId ?? ""} className="h-9 rounded-md border bg-background px-2 text-sm">
-            <option value="">Alle klanten</option>
-            {klanten.map((k) => (
-              <option key={k.id} value={k.id}>
-                {k.naam}
-              </option>
-            ))}
-          </select>
-        </div>
+        {status !== "geen_inzet" ? (
+          <div className="max-w-full space-y-1">
+            <label className="block text-xs text-muted-foreground" htmlFor="klant">
+              Klant
+            </label>
+            <select id="klant" name="klant" defaultValue={filter.klantId ?? ""} className="h-9 w-full max-w-full rounded-md border bg-background px-2 text-sm">
+              <option value="">Alle klanten</option>
+              {klanten.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.naam}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
         <Button type="submit" variant="secondary">
           Filter
         </Button>
         {filtersActief ? (
-          <Link href="/inzetten" className={buttonVariants({ variant: "ghost" })}>
+          <Link href={basis} className={buttonVariants({ variant: "ghost" })}>
             Filters wissen
           </Link>
         ) : null}
-        <span className="text-sm text-muted-foreground">{aantal(rows.length, "inzet", "inzetten")}</span>
+        <span className="text-sm text-muted-foreground">
+          {perMedewerker
+            ? `${aantal(regels.length, "medewerker", "medewerkers")}${status === "geen_inzet" ? "" : ` · ${aantal(regels.reduce((n, r) => n + r.inzetten.length, 0), "inzet", "inzetten")}`}`
+            : aantal(rows.length, "inzet", "inzetten")}
+        </span>
       </form>
 
+      {toonBank && opDeBank > 0 ? (
+        <p className="mb-4 text-sm text-muted-foreground">
+          {opDeBank === 1 ? "1 medewerker in dienst heeft" : `${opDeBank} medewerkers in dienst hebben`} nu geen actuele inzet.{" "}
+          <Link href="/inzetten?weergave=medewerker&status=geen_inzet" className="font-medium text-foreground underline underline-offset-4">
+            Toon wie
+          </Link>
+        </p>
+      ) : null}
+
+      {status === "nalopen" ? (
+        <NalopenLijst rows={rows} today={today} />
+      ) : perMedewerker ? (
+        <LijstPerMedewerker
+          regels={regels}
+          today={today}
+          sort={sort}
+          params={urlFilter}
+          geenInzetTekst={geenInzetTekst}
+          leeg={leeg(status === "geen_inzet" && !filter.q ? "Iedereen in dienst heeft een actuele inzet." : "Geen medewerkers gevonden.")}
+        />
+      ) : (
+        <LijstPerInzet rows={rows} today={today} sort={sort} params={urlFilter} leeg={leeg("Geen inzetten gevonden.")} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Inzetten die nog op een oude status ("In contact", "Verlengen") staan. De enige plek waar die oude status nog
+ * te zien is: per inzet "Klopt zo" (de uitgerekende status klopt) of naar de inzet om te beëindigen of de datums te verbeteren.
+ */
+function NalopenLijst({ rows, today }: { rows: InzetMetRelaties[]; today: string }) {
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Deze inzetten stonden op een status die niet meer bestaat. De status is nu uitgerekend uit de datums. Klopt hij, kies <span className="font-medium text-foreground">Klopt zo</span>; anders open de inzet om
+        hem te beëindigen of de datums te verbeteren.
+      </p>
       <div className="overflow-x-auto rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>
-              <SortHeader kolom="medewerker" label="Medewerker" huidig={sort} params={urlFilter} titel="Sorteer op achternaam" />
-              <SortHeader kolom="klant" label="Klant" huidig={sort} params={urlFilter} />
-              <SortHeader kolom="project" label="Project" huidig={sort} params={urlFilter} />
-              <SortHeader kolom="contract" label="Contract" huidig={sort} params={urlFilter} />
-              <SortHeader kolom="tarief" label="Tarief" huidig={sort} params={urlFilter} className="text-right" />
-              <SortHeader kolom="start" label="Start" huidig={sort} params={urlFilter} />
-              <SortHeader kolom="einde" label="Einde" huidig={sort} params={urlFilter} />
-              <SortHeader kolom="status" label="Status" huidig={sort} params={urlFilter} />
-              <SortHeader kolom="contactpersoon" label="Contactpersoon" huidig={sort} params={urlFilter} />
-              <SortHeader kolom="actiehouder" label="Actiehouder" huidig={sort} params={urlFilter} />
+              <TableHead>Medewerker</TableHead>
+              <TableHead>Klant</TableHead>
+              <TableHead>Start</TableHead>
+              <TableHead>Einde</TableHead>
+              <TableHead>Stond op</TableHead>
+              <TableHead>Status nu</TableHead>
+              <TableHead>
+                <span className="sr-only">Nalopen</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((i) => (
               <TableRow key={i.id}>
-                <TableCell className="font-medium">
-                  <Link href={`/inzetten/${i.id}`} className="hover:underline">
-                    {i.medewerker.naam}
-                  </Link>
-                  {i.inzetOmvang ? <div className="text-xs text-muted-foreground">{i.inzetOmvang}</div> : null}
-                </TableCell>
-                <TableCell>
-                  {i.klant ? (
-                    <Link href={`/klanten/${i.klant.id}`} className="hover:underline">
-                      {i.klant.naam}
-                    </Link>
-                  ) : (
-                    "—"
-                  )}
-                </TableCell>
-                <TableCell>{i.project?.naam ?? "—"}</TableCell>
-                <TableCell className="font-mono text-xs">
-                  {i.contract ? (
-                    <Link href={`/contracten/${i.contract.id}`} className="hover:underline">
-                      {i.contract.nummer}
-                    </Link>
-                  ) : (
-                    (i.contractnummerTekst ?? "—")
-                  )}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">{fmtMoney(i.tarief)}</TableCell>
+                <TableCell className="font-medium">{i.medewerker.naam}</TableCell>
+                <TableCell>{i.klant?.naam ?? "—"}</TableCell>
                 <TableCell className="tabular-nums">{fmtDateShort(i.startdatum)}</TableCell>
-                <TableCell className="tabular-nums">
-                  {i.einddatumType === "vast" && i.einddatum && i.einddatum < today && i.status !== "beeindigd" ? (
-                    <span className="font-medium text-red-700" title="De einddatum is verstreken terwijl de inzet nog niet is beëindigd">
-                      {fmtDateShort(i.einddatum)}
-                      <span className="block text-xs font-normal">verstreken</span>
-                    </span>
-                  ) : (
-                    eindeTekst(i.einddatumType, i.einddatum, fmtDateShort)
-                  )}
+                <TableCell className="tabular-nums">{eindeTekst(i.einddatumType, i.einddatum, fmtDateShort)}</TableCell>
+                <TableCell className="text-muted-foreground">{oudeStatusNalopen(i.status) ?? "—"}</TableCell>
+                <TableCell>
+                  <InzetFaseCel inzet={i} today={today} detail />
                 </TableCell>
                 <TableCell>
-                  <InzetStatusBadge status={i.status} />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <KloptZoKnop id={i.id} wie={`${i.medewerker.naam} bij ${i.klant?.naam ?? "?"}`} />
+                    <Link href={`/inzetten/${i.id}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+                      Beëindigen of datums verbeteren
+                    </Link>
+                  </div>
                 </TableCell>
-                <TableCell>{i.contactpersoon?.naam ?? "—"}</TableCell>
-                <TableCell>{i.actiehouder?.naam ?? "—"}</TableCell>
               </TableRow>
             ))}
             {rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={10} className="py-8 text-center text-muted-foreground">
-                  <p>Geen inzetten gevonden.</p>
-                  <div className="mt-3 flex justify-center gap-2">
-                    {filtersActief ? (
-                      <Link href="/inzetten" className={buttonVariants({ variant: "outline", size: "sm" })}>
-                        Filters wissen
-                      </Link>
-                    ) : null}
-                    <Link href="/inzetten?nieuw=1" className={buttonVariants({ variant: filtersActief ? "ghost" : "outline", size: "sm" })}>
-                      Nieuwe inzet
-                    </Link>
-                  </div>
+                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
+                  Niets meer na te lopen.{" "}
+                  <Link href="/inzetten" className="underline underline-offset-4">
+                    Terug naar de inzetten
+                  </Link>
                 </TableCell>
               </TableRow>
             ) : null}

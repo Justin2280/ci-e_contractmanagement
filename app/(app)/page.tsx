@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { and, asc, eq, gte, inArray, lte, notInArray } from "drizzle-orm";
+import { inzetFase } from "@/lib/inzetten/fase";
+import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { addDays, parseISO } from "date-fns";
 import { PageHeader } from "@/components/app/page-header";
-import { InzetStatusBadge } from "@/components/app/status-badge";
+import { InzetFaseBadge } from "@/components/app/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/lib/db";
 import { acties, inzetten } from "@/lib/db/schema";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { fmtDateShort, todayIso, toIsoDate } from "@/lib/format";
 import { ACTIE_SOORT_LABELS } from "@/lib/labels";
 import { LOOPT_AF_DAGEN, tellingen } from "@/lib/acties/tellingen";
@@ -36,7 +37,7 @@ export default async function DashboardPage() {
       limit: KORT,
     }),
     db.query.inzetten.findMany({
-      where: and(inArray(inzetten.status, LOPENDE_STATUSSEN), eq(inzetten.einddatumType, "vast"), gte(inzetten.einddatum, today), lte(inzetten.einddatum, horizon)),
+      where: and(zonderEindbesluit(), eq(inzetten.einddatumType, "vast"), gte(inzetten.einddatum, today), lte(inzetten.einddatum, horizon)),
       with: { medewerker: true, klant: true, project: true },
       orderBy: [asc(inzetten.einddatum)],
       limit: KORT,
@@ -56,7 +57,15 @@ export default async function DashboardPage() {
           href="/acties"
         />
         <Stat label="Mails te beoordelen" value={t.mailsTeBeoordelen} href="/inbox" />
-        <Stat label="Lopende inzetten" value={t.lopendeInzetten} href="/inzetten" />
+        {/* A2: alleen wat vandaag echt loopt; een verstreken einde zonder besluit staat er apart onder. */}
+        <Stat
+          label="Lopende inzetten"
+          value={t.lopendeInzetten}
+          href="/inzetten?status=loopt"
+          sub={t.eindeVerstreken ? `${t.eindeVerstreken} einde verstreken` : undefined}
+          subHref="/inzetten?status=einde_verstreken"
+          waarschuwing={t.eindeVerstreken > 0}
+        />
         <Stat label={`Loopt af binnen ${LOOPT_AF_DAGEN} dagen`} value={t.looptAf90} href="/inzetten?sort=einde&dir=asc" />
       </div>
 
@@ -121,7 +130,7 @@ export default async function DashboardPage() {
                   {i.project?.naam ? `${i.project.naam} · ` : ""}einde {fmtDateShort(i.einddatum)}
                 </div>
               </div>
-              <InzetStatusBadge status={i.status} />
+              <InzetFaseBadge fase={inzetFase(i, today)} />
             </Link>
           ))}
         </Blok>
@@ -174,7 +183,23 @@ function Leeg({ children }: { children: React.ReactNode }) {
   return <p className="text-sm text-muted-foreground">{children}</p>;
 }
 
-function Stat({ label, value, sub, href, waarschuwing }: { label: string; value: number; sub?: string; href: string; waarschuwing?: boolean }) {
+function Stat({ label, value, sub, href, subHref, waarschuwing }: { label: string; value: number; sub?: string; href: string; subHref?: string; waarschuwing?: boolean }) {
+  // Een eigen link voor de regel eronder (bv. "2 einde verstreken" naar dat filter): dan is de tegel geen link-in-link.
+  if (sub && subHref) {
+    return (
+      <Card size="sm" className="h-full transition-colors hover:bg-muted/50">
+        <CardContent>
+          <Link href={href} className="block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+            <div className="text-sm text-muted-foreground">{label}</div>
+            <div className="text-3xl font-semibold tabular-nums">{value}</div>
+          </Link>
+          <Link href={subHref} className={cn("text-xs underline-offset-4 hover:underline", waarschuwing ? "font-medium text-red-700" : "text-muted-foreground")}>
+            {sub}
+          </Link>
+        </CardContent>
+      </Card>
+    );
+  }
   return (
     <Link href={href} className="rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
       <Card size="sm" className="h-full transition-colors hover:bg-muted/50">

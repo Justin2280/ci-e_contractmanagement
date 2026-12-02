@@ -59,16 +59,20 @@ describe("sorteren van inzetten", () => {
   it("sorteert contractnummers natuurlijk, met het tekstnummer als terugval, en status op werkvolgorde", () => {
     // Cijfers tellen als getal: 21116-037C (2, 3), 21116-037Ca (4), 041802483-010594 (6), dan letters: C-EK (5, tekstnummer), JOB (1), VHB (7)
     expect(sorteerInzetten(lijst, "contract", "asc").map((r) => r.id)).toEqual(["2", "3", "4", "6", "5", "1", "7"]);
-    const status = sorteerInzetten(lijst, "status", "asc");
-    expect(status[0].status).toBe("actief");
-    expect(status[status.length - 1].status).toBe("contract_wachten"); // Michel Storm (7)
+    // A2: status = de uitgerekende fase (einde verstreken, loopt, gepland, beëindigd); vandaag wordt meegegeven.
+    const status = sorteerInzetten(lijst, "status", "asc", "2026-10-15");
+    expect(status.at(-1)!.id).toBe("7"); // Michel Storm: start 02-11-2026, dus gepland
+    // Op 02-12-2026 is de einddatum van Boris Prins (4) verstreken: die staat bovenaan, Michel loopt dan.
+    const later = sorteerInzetten(lijst, "status", "asc", "2026-12-02").map((r) => r.id);
+    expect(later[0]).toBe("4");
+    expect(later).toContain("7");
   });
 
   it("verandert de invoer niet en blijft stabiel bij gelijke waarden", () => {
     const kopie = [...lijst];
-    const uit = sorteerInzetten(lijst, "status", "asc");
+    const uit = sorteerInzetten(lijst, "status", "asc", "2026-10-15");
     expect(lijst).toEqual(kopie);
-    // Zes keer 'actief': onderling op achternaam
+    // Zes keer 'loopt': onderling op achternaam
     expect(uit.slice(0, 6).map((r) => r.id)).toEqual(["2", "3", "1", "4", "5", "6"]);
   });
 

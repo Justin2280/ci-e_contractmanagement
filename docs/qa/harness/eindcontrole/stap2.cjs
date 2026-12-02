@@ -23,8 +23,9 @@ const { start, regels } = require("./lib.cjs");
   const kh = await p.locator("a", { hasText: "Van Hattum en Blankevoort" }).first().getAttribute("href");
   await go(kh);
   console.log("[5] klantpagina VHB:", regels(await tekst(), /Sanne de Vries|tevredenheid|Gem\./i, 8).join(" || ").slice(0, 700));
-  await go("/medewerkers");
-  const medewerkerHref = await p.locator("a", { hasText: NAAM }).first().getAttribute("href");
+  // De lijst Medewerkers is Inzetten "Per medewerker" (A3); de naam linkt naar de medewerkerpagina.
+  await go("/inzetten?weergave=medewerker&q=" + encodeURIComponent(NAAM));
+  const medewerkerHref = await p.locator("main a[href^='/medewerkers/']", { hasText: NAAM }).first().getAttribute("href");
   await go(medewerkerHref);
   console.log("[5] medewerkerpagina Boris:", regels(await tekst(), /Sanne de Vries|tevredenheid|Gem\./i, 8).join(" || ").slice(0, 700));
   await go("/inbox");

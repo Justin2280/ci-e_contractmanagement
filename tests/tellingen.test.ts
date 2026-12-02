@@ -39,14 +39,23 @@ describe("tellingen voor Dashboard en menu (B-098)", () => {
     ]);
     const [k] = await db.insert(klanten).values({ naam: "Klant", naamGenormaliseerd: "klant" }).returning();
     const [m] = await db.insert(medewerkers).values({ naam: "Piet", naamGenormaliseerd: "piet" }).returning();
-    const inzet = (status: "actief" | "verlengen" | "beeindigd", einddatumType: "vast" | "onbepaald", einddatum: string | null) => ({ medewerkerId: m.id, klantId: k.id, status, einddatumType, einddatum });
+    const inzet = (status: "actief" | "verlengen" | "beeindigd", einddatumType: "vast" | "onbepaald", einddatum: string | null, startdatum: string | null = null) => ({
+      medewerkerId: m.id,
+      klantId: k.id,
+      status,
+      einddatumType,
+      einddatum,
+      startdatum,
+    });
     await db.insert(inzetten).values([
       inzet("actief", "vast", "2026-10-02"), // vandaag: telt mee
       inzet("verlengen", "vast", "2026-12-31"), // binnen 90 dagen
       inzet("actief", "vast", "2027-01-01"), // dag 91: niet
-      inzet("actief", "vast", "2026-10-01"), // al verstreken: niet in "loopt af", wel lopend
+      inzet("actief", "vast", "2026-10-01"), // al verstreken: niet in "loopt af" en niet lopend, wel "einde verstreken" (A2)
       inzet("actief", "onbepaald", null),
-      inzet("beeindigd", "vast", "2026-11-01"), // beëindigd: telt nergens
+      inzet("beeindigd", "vast", "2026-11-01"), // einde vastgelegd per 01-11: loopt tot dan (A2), maar niet in "loopt af"
+      inzet("beeindigd", "vast", "2026-09-30"), // beëindigd: telt nergens
+      inzet("actief", "onbepaald", null, "2026-10-05"), // gepland: telt niet als lopend (A2; vroeger wel)
     ]);
   });
 
@@ -58,6 +67,7 @@ describe("tellingen voor Dashboard en menu (B-098)", () => {
       tevredenheid: 2,
       mailsTeBeoordelen: 7,
       lopendeInzetten: 5,
+      eindeVerstreken: 1,
       looptAf90: 2,
     });
   });

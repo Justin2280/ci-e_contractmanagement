@@ -2,6 +2,7 @@ import { addDays, addMonths, differenceInCalendarDays, parseISO } from "date-fns
 import { correctieTekst, periodeVoorDatum } from "@/lib/periods";
 import { normaliseerMaandDag, type Settings } from "@/lib/settings-schema";
 import { toIsoDate } from "@/lib/format";
+import { heeftEindbesluit } from "@/lib/inzetten/fase";
 import { bedragNl, datumNl, isoDatumsNaarNl } from "./tekst";
 
 /**
@@ -89,8 +90,6 @@ export interface ActieVoorstel {
   heropenen?: { deelsVerwerkt: boolean; inzetIds: string[] };
 }
 
-const LOPEND = new Set(["actief", "verlengen", "in_contact", "contract_wachten"]);
-
 function daysBetween(a: string, b: string): number {
   return differenceInCalendarDays(parseISO(b), parseISO(a));
 }
@@ -154,7 +153,8 @@ export function volgendIndexatieMoment(today: string, moment: string | null): st
 export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
   const { today, settings } = input;
   const out: ActieVoorstel[] = [];
-  const lopend = input.inzetten.filter((i) => LOPEND.has(i.status));
+  // Alles zonder vastgelegd einde (A2: de oude statussen verlengen/in contact/contract afwachten tellen als actief).
+  const lopend = input.inzetten.filter((i) => !heeftEindbesluit(i.status));
   // Nog niet begonnen inzetten met een voorlopige startdatum: geen verlengings-/indexatievragen.
   const nogNietGestart = (i: RegelInzet) => Boolean(i.startdatumVoorlopig && i.startdatum && i.startdatum > today);
 
@@ -354,21 +354,17 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
     });
   });
 
-  // 4. Contract opvragen
+  // 4. Contract opvragen: gestart, de ingestelde termijn verstreken en geen contract gekoppeld of contractnummer bekend.
+  // (A2: vroeger kwam de actie voor een inzet op "contract afwachten" al op de startdatum; die status zegt niets meer.
+  // Een afgesproken inzet heeft tot dan zijn eigen actie "overeenkomst opvragen".)
   for (const i of lopend) perItem(`contract opvragen ${i.id}`, () => {
     const gestart = i.startdatum ? daysBetween(i.startdatum, today) >= settings.contractOpvragenDagenNaStart : false;
     const geenContract = !i.contractId && !i.contractnummerTekst;
-    if (!(i.status === "contract_wachten" || (gestart && geenContract))) return;
-    // Een afgesproken inzet die nog moet starten heeft al een eigen actie ("overeenkomst opvragen");
-    // pas als de startdatum is bereikt wordt het echt urgent.
-    if (i.status === "contract_wachten" && i.startdatum && i.startdatum > today) return;
+    if (!gestart || !geenContract) return;
     out.push({
       soort: "contract_opvragen",
       titel: `Contract opvragen: ${i.medewerkerNaam} bij ${i.klantNaam ?? "?"}`,
-      omschrijving:
-        i.status === "contract_wachten"
-          ? `Inzet staat op ‘contract afwachten’${i.startdatum ? ` en is per ${datumNl(i.startdatum)} gestart` : ""}; de overeenkomst is nog niet ontvangen.`
-          : `Inzet is gestart op ${datumNl(i.startdatum)} maar er is geen contract(nummer) bekend.`,
+      omschrijving: `Inzet is gestart op ${datumNl(i.startdatum)} maar er is geen contract(nummer) bekend.`,
       vervaldatum: today,
       dedupeKey: `contract_opvragen:${i.id}:${today.slice(0, 4)}`,
       inzetId: i.id,

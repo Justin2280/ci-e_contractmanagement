@@ -149,7 +149,7 @@ export async function applyInzetafspraakAction(payload: ApplyInzetafspraakPayloa
     revalidatePath(`/inbox/${payload.emailId}`);
     revalidatePath("/inbox");
     revalidatePath("/inzetten");
-    revalidatePath("/medewerkers");
+    revalidatePath("/medewerkers/[id]", "page");
     revalidatePath("/acties");
     revalidatePath("/");
     return {

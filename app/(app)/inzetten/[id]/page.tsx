@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
-import { ActieStatusBadge, InzetStatusBadge } from "@/components/app/status-badge";
+import { ActieStatusBadge, ContractOntbreektLabel, InzetFaseBadge } from "@/components/app/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getInzet } from "@/lib/queries/inzetten";
@@ -12,14 +12,17 @@ import { ACTIE_SOORT_LABELS, INDEXATIE_LABELS, TARIEF_REDEN_LABELS, label } from
 import { InzetForm } from "./inzet-form";
 import { EindeBesluitForm } from "@/components/app/einde-besluit-form";
 import { VerwijderKnop } from "./verwijder-knop";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { todayIso } from "@/lib/format";
+import { contractOntbreekt, faseUitleg, heeftEindbesluit, inzetFase } from "@/lib/inzetten/fase";
 
 export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[id]">) {
   const { id } = await params;
   const [inzet, users, klanten, projecten] = await Promise.all([getInzet(id), listUsers(), listKlanten(), listProjecten()]);
   const voorwaarden = inzet?.contract ? effectiveContract(inzet.contract) : null;
   if (!inzet) notFound();
+  const today = todayIso();
+  // A2: de status wordt uitgerekend uit de datums en een eventueel vastgelegd einde.
+  const fase = inzetFase(inzet, today);
 
   return (
     <div className="space-y-6">
@@ -27,13 +30,22 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
         title={`${inzet.medewerker.naam} · ${inzet.klant?.naam ?? "—"}`}
         description={[
           inzet.project?.naam,
-          !inzet.contract && !inzet.contractnummerTekst && inzet.status === "contract_wachten" ? "contract volgt nog" : null,
-          inzet.startdatumVoorlopig && inzet.startdatum ? `start ${fmtDateShort(inzet.startdatum)} (nog niet definitief)` : null,
+          // Bij Gepland staat de startdatum al in de uitleg onder de kop.
+          inzet.startdatumVoorlopig && inzet.startdatum && fase !== "gepland" ?`start ${fmtDateShort(inzet.startdatum)} (nog niet definitief)` : null,
         ]
           .filter(Boolean)
           .join(" · ")}
-        actions={<InzetStatusBadge status={inzet.status} />}
+        actions={
+          <div className="flex flex-wrap items-center gap-1">
+            <InzetFaseBadge fase={fase} />
+            {contractOntbreekt(inzet, today) ? <ContractOntbreektLabel /> : null}
+          </div>
+        }
       />
+
+      <p className={fase === "einde_verstreken" ? "-mt-4 text-sm text-red-800" : "-mt-4 text-sm text-muted-foreground"} data-testid="fase-uitleg">
+        {faseUitleg(inzet, today)}
+      </p>
 
       {/* D10: medewerker, klant en contract als één regel onder de kop in plaats van een aparte kaart "Koppelingen". */}
       <p className="-mt-4 flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -137,13 +149,13 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
             </CardContent>
           </Card>
 
-          {LOPENDE_STATUSSEN.includes(inzet.status) ? (
-            <Card className={inzet.einddatumType === "vast" && inzet.einddatum && inzet.einddatum < todayIso() ? "border-amber-300" : undefined}>
+          {!heeftEindbesluit(inzet.status) ? (
+            <Card className={fase === "einde_verstreken" ? "border-amber-300" : undefined}>
               <CardHeader>
                 <CardTitle>Einde of verlenging vastleggen</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
-                {inzet.einddatumType === "vast" && inzet.einddatum && inzet.einddatum < todayIso() ? (
+                {fase === "einde_verstreken" ? (
                   <p className="text-amber-800">De einddatum {fmtDateShort(inzet.einddatum)} is verstreken terwijl de inzet nog loopt.</p>
                 ) : null}
                 <EindeBesluitForm inzetId={inzet.id} einddatum={inzet.einddatumType === "vast" ? inzet.einddatum : null} />

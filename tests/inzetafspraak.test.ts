@@ -91,7 +91,8 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     expect(persoon.waarschuwing).toBeNull();
   });
 
-  it("creates an inzet without a contract number, on 'contract afwachten', with an actie to chase the overeenkomst", async () => {
+  // A2: de nieuwe inzet krijgt de opgeslagen status actief (niet meer contract_wachten); "geen contract gekoppeld" zegt hetzelfde.
+  it("creates an inzet without a contract number, status actief (contract ontbreekt), with an actie to chase the overeenkomst", async () => {
     const mail = (await db.query.emailsIn.findFirst({ where: (e, { eq }) => eq(e.id, mailId) }))!;
     const p = await buildInzetafspraakProposal(mail, await ctx(), db);
     const r = await applyInzetafspraak(payloadFrom(p), userId, db, { today: "2026-09-11" });
@@ -101,7 +102,7 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     const inzet = (await db.query.inzetten.findFirst({ where: (i, { eq }) => eq(i.id, r.inzetIds[0]), with: { tarieven: true, klant: true, project: true, contactpersoon: true } }))!;
     expect(inzet.contractId).toBeNull();
     expect(inzet.contractnummerTekst).toBeNull();
-    expect(inzet.status).toBe("contract_wachten");
+    expect(inzet.status).toBe("actief");
     expect(inzet.startdatum).toBe("2026-11-02");
     expect(inzet.startdatumVoorlopig).toBe(true);
     expect(inzet.tarief).toBe("95.10");
@@ -143,7 +144,8 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     await runDailyRules({ today: "2026-11-21" });
     const opvragen = await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "contract_opvragen") });
     expect(opvragen).toHaveLength(1);
-    expect(opvragen[0].omschrijving).toContain("per 02-11-2026 gestart");
+    // A2: geen aparte tekst meer voor de status "contract afwachten".
+    expect(opvragen[0].omschrijving).toContain("gestart op 02-11-2026");
   });
 
   it("does not merge the afspraak into a running inzet that ends before the new start or is on another project", async () => {
@@ -151,7 +153,7 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     const medewerker = (await db.query.medewerkers.findFirst())!;
     // De afspraak-inzet uit de vorige test even parkeren, zodat alleen een oude opdracht bij VHB lopend is
     // die al vóór 2 november afloopt (einde beoordelen staat nog open).
-    const afspraakInzet = (await db.query.inzetten.findFirst({ where: (i, { eq }) => eq(i.status, "contract_wachten") }))!;
+    const afspraakInzet = (await db.query.inzetten.findFirst({ where: (i, { eq }) => eq(i.startdatum, "2026-11-02") }))!;
     await db.update(inzetten).set({ status: "beeindigd" }).where(eq(inzetten.id, afspraakInzet.id));
     const [oud] = await db.insert(inzetten).values({ medewerkerId: medewerker.id, klantId, startdatum: "2025-03-01", einddatum: "2026-08-20", einddatumType: "vast", status: "actief", tarief: "88.00" }).returning();
     const p = await buildInzetafspraakProposal(mail, await ctx(), db);
@@ -161,7 +163,7 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     expect(persoon.waarschuwing).toContain("tot 20-08-2026");
 
     // Staat de echte afspraak-inzet er wél (zelfde project), dan wordt díe voorgeselecteerd en niet de oude.
-    await db.update(inzetten).set({ status: "contract_wachten" }).where(eq(inzetten.id, afspraakInzet.id));
+    await db.update(inzetten).set({ status: "actief" }).where(eq(inzetten.id, afspraakInzet.id));
     const p2 = await buildInzetafspraakProposal(mail, await ctx(), db);
     expect(p2.personen[0].bestaandeInzetId).toBe(afspraakInzet.id);
     await db.delete(inzetten).where(eq(inzetten.id, oud.id));
@@ -176,6 +178,8 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     const [kopie] = await db.insert(emailsIn).values({ graphMessageId: "afspraak-kopie", verwerkstatus: "te_beoordelen", extractieJson: mail.extractieJson }).returning();
     const r = await applyInzetafspraak({ ...payloadFrom(p), emailId: kopie.id }, userId, db, { today: "2026-09-11" });
     expect(await db.query.inzetten.findMany()).toHaveLength(1);
+    // A2: een bestaande inzet houdt zijn opgeslagen status (vroeger werd die contract_wachten).
+    expect((await db.query.inzetten.findMany())[0].status).toBe("actief");
     expect(r.actieIds).toHaveLength(0); // dedupeKey voorkomt een tweede actie
     expect(await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "overeenkomst_opvragen") })).toHaveLength(1);
   });

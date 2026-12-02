@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
-import { InzetStatusBadge } from "@/components/app/status-badge";
+import { InzetFaseCel } from "@/components/app/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getMedewerker } from "@/lib/queries/master";
 import { fmtDateShort, fmtGetal, fmtMoney } from "@/lib/format";
@@ -11,19 +11,22 @@ import { DienstForm } from "./dienst-form";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { enqueteReacties } from "@/lib/db/schema";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { heeftEindbesluit } from "@/lib/inzetten/fase";
+import { ArrowLeft } from "lucide-react";
 
 export default async function MedewerkerPage({ params }: PageProps<"/medewerkers/[id]">) {
   const { id } = await params;
   const m = await getMedewerker(id);
   if (!m) notFound();
+  const today = todayIso();
   const reacties = await db.query.enqueteReacties.findMany({
     where: eq(enqueteReacties.medewerkerId, m.id),
     with: { klant: true, inzet: { with: { project: true } } },
     orderBy: [desc(enqueteReacties.ingediendOp)],
   });
   const lopend = m.inzetten
-    .filter((i) => LOPENDE_STATUSSEN.includes(i.status))
+    // Uit dienst melden past de inzetten zonder vastgelegd einde aan (zetMedewerkerUitDienst).
+    .filter((i) => !heeftEindbesluit(i.status))
     .map((i) => ({
       id: i.id,
       label: `${i.klant?.naam ?? "?"}${i.project ? ` · ${i.project.naam}` : ""}`,
@@ -33,10 +36,14 @@ export default async function MedewerkerPage({ params }: PageProps<"/medewerkers
     }));
   return (
     <div>
+      {/* De lijst Medewerkers is Inzetten "Per medewerker" geworden (A3): daar gaat de terug-link heen. */}
+      <Link href="/inzetten?weergave=medewerker" className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground hover:underline">
+        <ArrowLeft className="size-4" aria-hidden /> Inzetten per medewerker
+      </Link>
       <PageHeader
         title={m.naam}
         description={[m.functie, m.email, m.actief ? null : `uit dienst${m.uitDienstOp ? ` per ${fmtDateShort(m.uitDienstOp)}` : ""}`].filter(Boolean).join(" · ") || undefined}
-        actions={<DienstForm id={m.id} naam={m.naam} actief={m.actief} uitDienstOp={m.uitDienstOp} today={todayIso()} inzetten={lopend} />}
+        actions={<DienstForm id={m.id} naam={m.naam} actief={m.actief} uitDienstOp={m.uitDienstOp} today={today} inzetten={lopend} />}
       />
       <div className="rounded-lg border">
         <Table>
@@ -66,7 +73,7 @@ export default async function MedewerkerPage({ params }: PageProps<"/medewerkers
                 <TableCell className="tabular-nums">{fmtDateShort(i.startdatum)}</TableCell>
                 <TableCell className="tabular-nums">{i.einddatumType === "vast" ? fmtDateShort(i.einddatum) : EINDDATUM_TYPE_LABELS[i.einddatumType]}</TableCell>
                 <TableCell>
-                  <InzetStatusBadge status={i.status} />
+                  <InzetFaseCel inzet={i} today={today} />
                 </TableCell>
                 <TableCell>{i.contactpersoon?.naam ?? "—"}</TableCell>
               </TableRow>

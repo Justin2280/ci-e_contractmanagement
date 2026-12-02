@@ -2,13 +2,13 @@ import Link from "next/link";
 import { Paperclip } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { listContracten } from "@/lib/queries/master";
 import { zoekContracten } from "@/lib/queries/contracten-zoeken";
 import { fmtDateShort } from "@/lib/format";
-import { aantal, CONTRACT_SOORT_LABELS, CONTRACT_STATUS_LABELS, eindeTekst, INDEXATIE_LABELS } from "@/lib/labels";
+import { aantal, CONTRACT_SOORT_LABELS, eindeTekst, INDEXATIE_LABELS } from "@/lib/labels";
+import { ContractStatus } from "@/components/app/contract-status";
 
 export const metadata = { title: "Contracten" };
 
@@ -31,11 +31,6 @@ function Nummer({ c }: { c: Contract }) {
         {c.nummer}
       </Link>
       <DocumentTeken c={c} />
-      {c.reviewStatus === "te_beoordelen" ? (
-        <Badge variant="outline" className="bg-amber-100 text-amber-900">
-          Te beoordelen
-        </Badge>
-      ) : null}
     </span>
   );
 }
@@ -84,7 +79,7 @@ export default async function ContractenPage({ searchParams }: PageProps<"/contr
               <li key={c.id} className="rounded-lg border p-3 text-sm">
                 <div className="flex items-start justify-between gap-2">
                   <Nummer c={c} />
-                  <span className="shrink-0 text-xs text-muted-foreground">{CONTRACT_STATUS_LABELS[c.status]}</span>
+                  <ContractStatus contract={c} className="shrink-0 text-right text-xs" />
                 </div>
                 {c.titel ? <div className="mt-1 break-words">{c.titel}</div> : null}
                 <div className="mt-1 text-xs text-muted-foreground">
@@ -138,7 +133,9 @@ export default async function ContractenPage({ searchParams }: PageProps<"/contr
                       {c.opzegtermijnDagen ? `${c.opzegtermijnDagen} dagen` : "—"}
                       <div className="text-xs text-muted-foreground">{INDEXATIE_LABELS[c.indexatie]}</div>
                     </TableCell>
-                    <TableCell className="whitespace-normal text-sm">{CONTRACT_STATUS_LABELS[c.status]}</TableCell>
+                    <TableCell className="whitespace-normal">
+                      <ContractStatus contract={c} />
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

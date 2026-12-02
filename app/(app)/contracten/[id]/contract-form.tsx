@@ -8,7 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { MaandDagVeld, MAANDNAMEN } from "@/components/app/maand-dag-veld";
 import { formulierWaarden, useFormulierActie } from "@/components/app/formulier-waarden";
-import { CONTRACT_SOORT_LABELS, CONTRACT_STATUS_LABELS, EINDDATUM_TYPE_LABELS, INDEXATIE_LABELS, INDEXATIE_WIJZE_LABELS, label } from "@/lib/labels";
+import { contractStatusKeuzes } from "@/lib/contracts/status";
+import { CONTRACT_SOORT_LABELS, EINDDATUM_TYPE_LABELS, INDEXATIE_LABELS, INDEXATIE_WIJZE_LABELS, label } from "@/lib/labels";
 
 interface Option {
   id: string;
@@ -89,8 +90,8 @@ function ContractVelden({ contract, klanten, projecten, contracten, state }: Pro
         <F label="Soort" htmlFor="c-soort">
           <SelectField id="c-soort" name="soort" defaultValue={v("soort")} options={Object.entries(CONTRACT_SOORT_LABELS)} />
         </F>
-        <F label="Status" htmlFor="c-status">
-          <SelectField id="c-status" name="status" defaultValue={v("status")} options={Object.entries(CONTRACT_STATUS_LABELS)} />
+        <F label="Status" htmlFor="c-status" uitleg="Of een contract verlopen is rekent de app zelf uit op basis van de einddatum; kies hier alleen Concept of Beëindigd als dat zo is.">
+          <SelectField id="c-status" name="status" defaultValue={v("status")} options={contractStatusKeuzes(opgeslagen("status"))} />
         </F>
         <F label="Klant" htmlFor="c-klant">
           <SelectField id="c-klant" name="klantId" defaultValue={v("klantId")} options={klanten.map((k) => [k.id, k.label])} allowEmpty />

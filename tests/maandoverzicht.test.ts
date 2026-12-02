@@ -97,7 +97,9 @@ describe("maandoverzicht voor de directie", () => {
     const basis = { id: "x", medewerkerNaam: "A", klantNaam: null, projectNaam: null, functie: null, startdatum: null, startdatumVoorlopig: false, einddatum: null, einddatumType: "ntb", tarief: null, status: "actief" };
     expect(contractStatus({ ...basis, contractNummer: "C1", contractGetekend: true })).toBe("getekend (C1)");
     expect(contractStatus({ ...basis, contractNummer: null, contractGetekend: false })).toBe("bevestigd, contract nog niet ontvangen");
-    expect(contractStatus({ ...basis, status: "contract_wachten", contractNummer: "C2", contractGetekend: false })).toBe("bevestigd, contract nog niet ontvangen");
+    // A2: de oude status "contract afwachten" telt niet meer; alleen of er een contract(nummer) is.
+    expect(contractStatus({ ...basis, status: "contract_wachten", contractNummer: null, contractGetekend: false })).toBe("bevestigd, contract nog niet ontvangen");
+    expect(contractStatus({ ...basis, status: "contract_wachten", contractNummer: "C2", contractGetekend: false })).toBe("contract C2 zonder getekend document");
     expect(contractStatus({ ...basis, contractNummer: "C3", contractGetekend: false })).toBe("contract C3 zonder getekend document");
   });
 

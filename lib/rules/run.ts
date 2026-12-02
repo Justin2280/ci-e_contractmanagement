@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { acties, inzetten, tarieven } from "@/lib/db/schema";
 import { getSettings } from "@/lib/settings";
 import { todayIso, toIsoDate } from "@/lib/format";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
+import { heeftEindbesluit } from "@/lib/inzetten/fase";
 import { ensurePeriodesEnRegels } from "@/lib/facturatie/periodes";
 import { evalueerRegels, indexatieMomentOngeldig, type ActieVoorstel, type RegelInzet } from "./engine";
 import { effectiveContract } from "@/lib/contracts/effective";
@@ -21,7 +22,7 @@ import { sendMail } from "@/lib/graph/mail";
 async function bepaalVoorstellen(today: string) {
   const settings = await getSettings();
   const rows = await db.query.inzetten.findMany({
-    where: inArray(inzetten.status, LOPENDE_STATUSSEN),
+    where: zonderEindbesluit(),
     with: { medewerker: true, klant: true, project: true, contract: { with: { parent: true } } },
   });
   const standen = await tariefStanden(
@@ -181,7 +182,7 @@ async function bewaarVoorstel(v: ActieVoorstel, today: string): Promise<{ aangem
         ? await db.query.inzetten.findMany({ where: inArray(inzetten.id, v.heropenen.inzetIds), columns: { createdAt: true } })
         : [];
       for (const b of bestaand) {
-        if (b.status === "genegeerd" && b.inzet?.status !== "beeindigd") continue;
+        if (b.status === "genegeerd" && !heeftEindbesluit(b.inzet?.status ?? "")) continue;
         if (b.status === "afgerond") {
           const nieuweInzet = Boolean(b.afgerondOp) && teIndexeren.some((i) => i.createdAt && i.createdAt > b.afgerondOp!);
           if (!v.heropenen.deelsVerwerkt && !nieuweInzet) continue;
@@ -274,7 +275,7 @@ export async function runDailyRules(opts: { today?: string } = {}) {
     if (isBesluitMailActie(a) && a.status !== "verstuurd") continue;
     // Indexatie-acties horen bij het contract, niet bij hun ankerinzet: die sluiten via verwerkIndexatie en de jaargrens.
     if (a.soort === "indexatie_aanvragen" || a.soort === "indexatie_verwerken") continue;
-    if (a.inzet.status === "beeindigd") {
+    if (heeftEindbesluit(a.inzet.status)) {
       await db.update(acties).set({ status: "genegeerd", afgerondOp: new Date() }).where(eq(acties.id, a.id));
       gesloten++;
       continue;
@@ -304,7 +305,8 @@ export async function runDailyRules(opts: { today?: string } = {}) {
       gesloten++;
       continue;
     }
-    if (a.soort === "contract_opvragen" && a.inzet.contractId && a.inzet.status !== "contract_wachten") {
+    // Een contract gekoppeld: de vraag is beantwoord (A2: de oude status "contract afwachten" houdt hem niet meer open).
+    if (a.soort === "contract_opvragen" && a.inzet.contractId) {
       await db.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, a.id));
       gesloten++;
     }

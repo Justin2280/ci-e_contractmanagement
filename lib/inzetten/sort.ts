@@ -1,4 +1,6 @@
 import { normalizePersonName } from "@/lib/normalize";
+import { todayIso } from "@/lib/format";
+import { inzetFase, type InzetFase } from "./fase";
 
 /** Kolommen van het inzettenoverzicht waarop gesorteerd kan worden. */
 export const SORT_KOLOMMEN = ["medewerker", "klant", "project", "contract", "tarief", "start", "einde", "status", "contactpersoon", "actiehouder"] as const;
@@ -8,10 +10,17 @@ export type SortRichting = "asc" | "desc";
 /** Zonder keuze: op startdatum, oudste eerst (zoals het overzicht altijd was). */
 export const STANDAARD_SORT: { kolom: SortKolom; dir: SortRichting } = { kolom: "start", dir: "asc" };
 
+/** Per medewerker (A3) is de standaard: op achternaam. */
+export const STANDAARD_SORT_PER_MEDEWERKER: { kolom: SortKolom; dir: SortRichting } = { kolom: "medewerker", dir: "asc" };
+
 /** Leest `?sort=…&dir=…` uit de URL; onbekende waarden vallen terug op de standaard. */
-export function parseSort(sp: { sort?: string | string[]; dir?: string | string[] }): { kolom: SortKolom; dir: SortRichting } {
-  const kolom = typeof sp.sort === "string" && (SORT_KOLOMMEN as readonly string[]).includes(sp.sort) ? (sp.sort as SortKolom) : STANDAARD_SORT.kolom;
-  const dir: SortRichting = sp.dir === "desc" ? "desc" : sp.dir === "asc" ? "asc" : STANDAARD_SORT.dir;
+export function parseSort(
+  sp: { sort?: string | string[]; dir?: string | string[] },
+  standaard: { kolom: SortKolom; dir: SortRichting } = STANDAARD_SORT,
+): { kolom: SortKolom; dir: SortRichting } {
+  const gekozen = typeof sp.sort === "string" && (SORT_KOLOMMEN as readonly string[]).includes(sp.sort);
+  const kolom = gekozen ? (sp.sort as SortKolom) : standaard.kolom;
+  const dir: SortRichting = sp.dir === "desc" ? "desc" : sp.dir === "asc" ? "asc" : gekozen ? "asc" : standaard.dir;
   return { kolom, dir };
 }
 
@@ -31,7 +40,8 @@ export interface SorteerbareInzet {
   actiehouder: { naam: string | null } | null;
 }
 
-const STATUS_VOLGORDE = ["actief", "verlengen", "in_contact", "contract_wachten", "beeindigd"];
+/** Sorteren op status = op de uitgerekende fase (A2); wat aandacht vraagt bovenaan. */
+const FASE_VOLGORDE: InzetFase[] = ["einde_verstreken", "loopt", "gepland", "beeindigd"];
 const collator = new Intl.Collator("nl", { numeric: true, sensitivity: "base" });
 
 /** Achternaam als sleutel ("Paul van Apeldoorn" en "Epker, A. (Andre)" sorteren op Apeldoorn en Epker). */
@@ -41,7 +51,7 @@ export function achternaamSleutel(naam: string): string {
 
 type Waarde = string | number | null;
 
-function waarde(i: SorteerbareInzet, kolom: SortKolom): Waarde {
+function waarde(i: SorteerbareInzet, kolom: SortKolom, today: string): Waarde {
   switch (kolom) {
     case "medewerker":
       return achternaamSleutel(i.medewerker.naam);
@@ -61,10 +71,8 @@ function waarde(i: SorteerbareInzet, kolom: SortKolom): Waarde {
     case "einde":
       // Een vaste einddatum sorteert op datum; "n.t.b.", "onbepaald" en "tot einde opdracht" liggen na elke datum.
       return i.einddatumType === "vast" ? i.einddatum : "9999-12-31";
-    case "status": {
-      const rang = STATUS_VOLGORDE.indexOf(i.status);
-      return rang === -1 ? STATUS_VOLGORDE.length : rang;
-    }
+    case "status":
+      return FASE_VOLGORDE.indexOf(inzetFase(i, today));
     case "contactpersoon":
       return i.contactpersoon?.naam ?? null;
     case "actiehouder":
@@ -81,11 +89,11 @@ function vergelijk(a: Waarde, b: Waarde): number {
  * Sorteert inzetten op een kolom. Lege waarden staan altijd onderaan, ook bij aflopend; bij gelijke waarden
  * bepalen achternaam en startdatum de volgorde, zodat de lijst stabiel blijft.
  */
-export function sorteerInzetten<T extends SorteerbareInzet>(rows: T[], kolom: SortKolom, dir: SortRichting): T[] {
+export function sorteerInzetten<T extends SorteerbareInzet>(rows: T[], kolom: SortKolom, dir: SortRichting, today: string = todayIso()): T[] {
   const factor = dir === "desc" ? -1 : 1;
   return [...rows].sort((x, y) => {
-    const a = waarde(x, kolom);
-    const b = waarde(y, kolom);
+    const a = waarde(x, kolom, today);
+    const b = waarde(y, kolom, today);
     if (a === null && b !== null) return 1;
     if (b === null && a !== null) return -1;
     if (a !== null && b !== null) {
@@ -98,4 +106,27 @@ export function sorteerInzetten<T extends SorteerbareInzet>(rows: T[], kolom: So
       x.id.localeCompare(y.id)
     );
   });
+}
+
+/** Een medewerker met zijn inzetten, zoals in Inzetten per medewerker. */
+export interface SorteerbareMedewerkerRegel<T extends SorteerbareInzet> {
+  medewerker: { naam: string };
+  inzetten: T[];
+}
+
+/**
+ * Sorteert Inzetten per medewerker (A3). Op "medewerker": op achternaam (ook wie geen inzet heeft). Op een andere
+ * kolom: de inzetten van elke medewerker op die kolom en de medewerkers in de volgorde van hun eerste inzet;
+ * medewerkers zonder inzet staan dan onderaan, op achternaam.
+ */
+export function sorteerPerMedewerker<T extends SorteerbareInzet, R extends SorteerbareMedewerkerRegel<T>>(regels: R[], kolom: SortKolom, dir: SortRichting, today: string = todayIso()): R[] {
+  const opNaam = (a: R, b: R) => collator.compare(achternaamSleutel(a.medewerker.naam), achternaamSleutel(b.medewerker.naam)) || collator.compare(a.medewerker.naam, b.medewerker.naam);
+  const binnen = regels.map((r) => ({ ...r, inzetten: sorteerInzetten(r.inzetten, kolom === "medewerker" ? STANDAARD_SORT.kolom : kolom, kolom === "medewerker" ? STANDAARD_SORT.dir : dir, today) }));
+  if (kolom === "medewerker") return binnen.sort((a, b) => opNaam(a, b) * (dir === "desc" ? -1 : 1));
+  const met = binnen.filter((r) => r.inzetten.length);
+  const zonder = binnen.filter((r) => !r.inzetten.length).sort(opNaam);
+  // Volgorde van de eerste inzet: sorteer alle eerste inzetten met dezelfde regel als de lijst per inzet.
+  const eerste = sorteerInzetten(met.map((r) => r.inzetten[0]), kolom, dir, today);
+  const plek = new Map(eerste.map((i, n) => [i.id, n]));
+  return [...met.sort((a, b) => plek.get(a.inzetten[0].id)! - plek.get(b.inzetten[0].id)!), ...zonder];
 }
