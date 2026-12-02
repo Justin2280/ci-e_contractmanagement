@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { auditLog, contracten, inzetten, inzetStatus, einddatumType, klanten, projecten, tarieven } from "@/lib/db/schema";
-import { and } from "drizzle-orm";
+import { auditLog, contracten, inzetten, einddatumType, klanten, projecten, tarieven } from "@/lib/db/schema";
+import { and, inArray } from "drizzle-orm";
+import { OUDE_STATUSSEN } from "@/lib/inzetten/fase";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/current-user";
 import { gebruikersFout } from "@/lib/foutmelding";
@@ -34,9 +35,12 @@ const optionalUuid = z
   .transform((v) => (v === "" ? null : v))
   .pipe(z.string().uuid().nullable());
 
+/**
+ * Geen status: die wordt uitgerekend uit de datums (A2). Een `status` uit een oud, nog openstaand formulier wordt
+ * genegeerd; beëindigen gaat via "Einde of verlenging vastleggen".
+ */
 const InzetUpdateSchema = z.object({
   id: z.string().uuid(),
-  status: z.enum(inzetStatus.enumValues),
   startdatum: optionalDate,
   einddatum: optionalDate,
   einddatumType: z.enum(einddatumType.enumValues),
@@ -73,7 +77,6 @@ export type ActionState = { ok: boolean; message?: string; waarden?: Record<stri
 
 /** Veldnamen zoals ze op het inzetformulier staan. */
 const INZET_LABELS: VeldLabels = {
-  status: "Status",
   startdatum: "Startdatum",
   einddatum: "Einddatum",
   einddatumType: "Soort einddatum",
@@ -131,7 +134,6 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
         projectId,
         contactpersoonId: klantId === current.klantId ? data.contactpersoonId : null,
         enqueteContactpersoonId: klantId === current.klantId ? (data.enqueteContactpersoonId === undefined ? current.enqueteContactpersoonId : data.enqueteContactpersoonId) : null,
-        status: data.status,
         startdatum: data.startdatum,
         startdatumVoorlopig: data.startdatumVoorlopig,
         tariefOpslag: data.tariefOpslag === null ? null : data.tariefOpslag.toFixed(2),
@@ -183,6 +185,33 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
     }
   }
   return { ok: true, message: "Opgeslagen" };
+}
+
+/**
+ * "Klopt zo" bij een inzet die nog op een oude status ("In contact", "Verlengen") stond: de opgeslagen status wordt
+ * actief, zodat de inzet uit de lijst "nalopen" verdwijnt. De fase blijft uit de datums volgen. Alleen als de inzet nog
+ * op zo'n oude status staat (een intussen beëindigde inzet blijft zoals hij is).
+ */
+export async function bevestigOudeStatus(input: { id: string }): Promise<{ ok: boolean; message: string }> {
+  const user = await requireUser();
+  if (!z.string().uuid().safeParse(input?.id).success) return { ok: false, message: "Onbekende inzet." };
+  const huidig = await db.query.inzetten.findFirst({ where: eq(inzetten.id, input.id), columns: { id: true, status: true } });
+  const [bijgewerkt] = await db
+    .update(inzetten)
+    .set({ status: "actief" })
+    .where(and(eq(inzetten.id, input.id), inArray(inzetten.status, [...OUDE_STATUSSEN])))
+    .returning({ id: inzetten.id });
+  if (!bijgewerkt) return { ok: false, message: "Deze inzet staat niet (meer) op een oude status; er is niets gewijzigd." };
+  await db.insert(auditLog).values({
+    userId: user.id,
+    actie: "inzet.oude_status_klopt",
+    entiteit: "inzet",
+    entiteitId: input.id,
+    details: { van: huidig?.status ?? null, naar: "actief" },
+  });
+  revalidatePath("/inzetten");
+  revalidatePath(`/inzetten/${input.id}`);
+  return { ok: true, message: "Vastgelegd: klopt zo." };
 }
 
 /** Besluit over het einde van een inzet (beëindigen/verlengen), optioneel gevolgd door een conceptmail. */

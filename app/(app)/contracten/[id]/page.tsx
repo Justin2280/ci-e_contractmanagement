@@ -1,18 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
-import { InzetStatusBadge } from "@/components/app/status-badge";
+import { InzetFaseBadge } from "@/components/app/status-badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ContractStatus } from "@/components/app/contract-status";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { buttonVariants } from "@/components/ui/button";
 import { getContract, listContracten, listKlanten } from "@/lib/queries/master";
 import { db } from "@/lib/db";
-import { fmtDateShort, fmtMoney } from "@/lib/format";
+import { fmtDateShort, fmtMoney, todayIso } from "@/lib/format";
 import { aantal, CONTRACT_SOORT_LABELS, eindeTekst, label } from "@/lib/labels";
 import { ContractForm } from "./contract-form";
 import { IndexatieForm } from "@/components/app/indexatie-form";
-import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
+import { heeftEindbesluit, inzetFase } from "@/lib/inzetten/fase";
 import { effectiveContract } from "@/lib/contracts/effective";
 import { indexatieKwartaalBron, indexatieKwartaalVan } from "@/lib/indexatie/kwartaal";
 import { geldigeMaandDag, indexatieMomentOngeldig } from "@/lib/rules/engine";
@@ -201,7 +201,8 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
                 <IndexatieForm
                   contractId={c.id}
                   inzetten={alleInzetten
-                    .filter((i) => LOPENDE_STATUSSEN.includes(i.status))
+                    // Zonder vastgelegd einde, net als bij het verwerken van de indexatie.
+                    .filter((i) => !heeftEindbesluit(i.status))
                     .map((i) => ({ id: i.id, label: `${i.medewerker.naam} · ${i.contractNummer}`, tarief: i.tarief !== null ? Number(i.tarief) : null }))}
                   wijze={effectiveContract(c).indexatieWijze ?? "vooraf"}
                   defaultIngangsdatum={`${new Date().getFullYear()}-${geldigeMaandDag(eff.indexatieMoment, "01-01")}`}
@@ -245,7 +246,7 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
                   <TableCell className="tabular-nums">{fmtDateShort(i.startdatum)}</TableCell>
                   <TableCell className="tabular-nums">{eindeTekst(i.einddatumType, i.einddatum, fmtDateShort)}</TableCell>
                   <TableCell>
-                    <InzetStatusBadge status={i.status} />
+                    <InzetFaseBadge fase={inzetFase(i, todayIso())} />
                   </TableCell>
                 </TableRow>
               ))}

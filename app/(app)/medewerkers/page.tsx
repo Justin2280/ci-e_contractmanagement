@@ -2,14 +2,17 @@ import Link from "next/link";
 import { PageHeader } from "@/components/app/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listMedewerkers } from "@/lib/queries/master";
-import { InzetStatusBadge } from "@/components/app/status-badge";
+import { InzetFaseBadge } from "@/components/app/status-badge";
+import { inzetFase } from "@/lib/inzetten/fase";
+import { todayIso } from "@/lib/format";
 
 export const metadata = { title: "Medewerkers" };
 
 export default async function MedewerkersPage({ searchParams }: PageProps<"/medewerkers">) {
   const params = await searchParams;
   const toonUitDienst = params.toon === "uit_dienst";
-  const rows = await listMedewerkers({ inclusiefUitDienst: toonUitDienst });
+  const today = todayIso();
+  const rows = await listMedewerkers({ inclusiefUitDienst: toonUitDienst, today });
   return (
     <div>
       <PageHeader
@@ -47,7 +50,7 @@ export default async function MedewerkersPage({ searchParams }: PageProps<"/mede
                       <Link key={i.id} href={`/inzetten/${i.id}`} className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs hover:bg-muted">
                         {i.klant?.naam ?? "?"}
                         {i.project ? <span className="text-muted-foreground">· {i.project.naam}</span> : null}
-                        <InzetStatusBadge status={i.status} />
+                        <InzetFaseBadge fase={inzetFase(i, today)} />
                       </Link>
                     ))}
                     {m.lopend.length === 0 ? <span className="text-xs text-muted-foreground">Geen</span> : null}

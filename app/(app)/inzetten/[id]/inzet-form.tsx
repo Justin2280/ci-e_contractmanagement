@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { INZET_STATUS_LABELS } from "@/components/app/status-badge";
 import { formulierWaarden, useFormulierActie } from "@/components/app/formulier-waarden";
 import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
 import { fmtBedragInvoer } from "@/lib/format";
@@ -21,7 +20,6 @@ const selectClass = "h-9 w-full rounded-md border bg-background px-2 text-sm";
 type Props = {
   inzet: {
     id: string;
-    status: string;
     startdatum: string | null;
     startdatumVoorlopig: boolean;
     tariefOpslag: string | null;
@@ -128,15 +126,6 @@ function InzetVelden({
         </Field>
         <Field label="Functie" htmlFor="functie">
           <Input id="functie" name="functie" defaultValue={v.tekst("functie", inzet.functie)} />
-        </Field>
-        <Field label="Status" htmlFor="status">
-          <select id="status" name="status" defaultValue={v.tekst("status", inzet.status)} className={selectClass}>
-            {Object.entries(INZET_STATUS_LABELS).map(([k, l]) => (
-              <option key={k} value={k}>
-                {l}
-              </option>
-            ))}
-          </select>
         </Field>
         <Field label="Uurtarief (€)" htmlFor="tarief">
           <div className="flex gap-2">

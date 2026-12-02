@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
-import { InzetStatusBadge } from "@/components/app/status-badge";
+import { InzetFaseCel } from "@/components/app/status-badge";
 import { ContractStatus } from "@/components/app/contract-status";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getKlant } from "@/lib/queries/master";
-import { fmtDateShort, fmtGetal, fmtMoney } from "@/lib/format";
+import { fmtDateShort, fmtGetal, fmtMoney, todayIso } from "@/lib/format";
 import { aantal, CONTRACT_SOORT_LABELS, eindeTekst, INDEXATIE_LABELS, label } from "@/lib/labels";
 import { ContactRij, ContactToevoegen, KlantForm } from "./klant-form";
 import { desc, eq } from "drizzle-orm";
@@ -17,6 +17,7 @@ export default async function KlantPage({ params }: PageProps<"/klanten/[id]">) 
   const { id } = await params;
   const k = await getKlant(id);
   if (!k) notFound();
+  const today = todayIso();
   const reacties = await db.query.enqueteReacties.findMany({
     where: eq(enqueteReacties.klantId, k.id),
     with: { medewerker: true },
@@ -88,7 +89,7 @@ export default async function KlantPage({ params }: PageProps<"/klanten/[id]">) 
                   <TableCell className="tabular-nums">{fmtDateShort(i.startdatum)}</TableCell>
                   <TableCell className="tabular-nums">{eindeTekst(i.einddatumType, i.einddatum, fmtDateShort)}</TableCell>
                   <TableCell>
-                    <InzetStatusBadge status={i.status} />
+                    <InzetFaseCel inzet={i} today={today} />
                   </TableCell>
                 </TableRow>
               ))}
