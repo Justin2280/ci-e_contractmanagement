@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Plus } from "lucide-react";
 import {
   aantalNaTeLopen,
+  listTariefAfwijkingen,
   INZET_FILTER_LABELS,
   inzettenDoorverwijzing,
   listInzetten,
@@ -22,6 +23,10 @@ import { aantal, eindeTekst } from "@/lib/labels";
 import { oudeStatusNalopen } from "@/lib/inzetten/fase";
 import { NieuweInzet } from "./nieuwe-inzet";
 import { KloptZoKnop } from "./klopt-zo-knop";
+import { TariefNalopenKnoppen } from "./tarief-nalopen-knoppen";
+import { tariefStanden } from "@/lib/inzetten/tarieven";
+import { fmtMoney } from "@/lib/format";
+import { TARIEF_REDEN_LABELS, label } from "@/lib/labels";
 import { parseSort, sorteerInzetten, sorteerPerMedewerker, STANDAARD_SORT, STANDAARD_SORT_PER_MEDEWERKER } from "@/lib/inzetten/sort";
 import { WeergaveSchakelaar } from "./weergave-schakelaar";
 import { LijstPerInzet } from "./lijst-per-inzet";
@@ -49,7 +54,7 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
   const sort = parseSort(sp, perMedewerker ? STANDAARD_SORT_PER_MEDEWERKER : STANDAARD_SORT);
   const nieuw = sp.nieuw === "1";
   const toonBank = perMedewerker && status === "actueel" && !filter.q && !filter.klantId;
-  const [gevonden, regelsPerMedewerker, klanten, medewerkers, projecten, naTeLopen, opDeBank] = await Promise.all([
+  const [gevonden, regelsPerMedewerker, klanten, medewerkers, projecten, naTeLopen, opDeBank, afwijkingen] = await Promise.all([
     perMedewerker ? [] : listInzetten(filter),
     perMedewerker ? listInzettenPerMedewerker(filter) : [],
     listKlanten({ today }),
@@ -57,7 +62,13 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
     nieuw ? listProjecten() : [],
     aantalNaTeLopen(),
     toonBank ? aantalZonderInzet(today) : 0,
+    listTariefAfwijkingen(today),
   ]);
+  // Een gepland tarief (ingangsdatum na vandaag) krijgt in de kolom Tarief een klein teken.
+  const zichtbaar = perMedewerker ? regelsPerMedewerker.flatMap((r) => r.inzetten.map((i) => i.id)) : gevonden.map((i) => i.id);
+  const gepland = Object.fromEntries(
+    [...(await tariefStanden(zichtbaar, today))].filter(([, st]) => st.gepland).map(([id, st]) => [id, st.gepland!]),
+  );
   const filtersActief = !!(filter.q || filter.klantId || status !== "actueel");
   const rows = sorteerInzetten(gevonden, sort.kolom, sort.dir, today);
   const regels = sorteerPerMedewerker(regelsPerMedewerker, sort.kolom, sort.dir, today);
@@ -106,6 +117,15 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
         />
       ) : null}
 
+      {afwijkingen.length > 0 && status !== "tarief" ? (
+        <p className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="melding-tarief-afwijkingen">
+          {afwijkingen.length === 1 ? "1 inzet heeft" : `${afwijkingen.length} inzetten hebben`} een tarief dat niet klopt met de historie: loop na welke klopt.{" "}
+          <Link href="/inzetten?status=tarief" className="font-medium underline underline-offset-4">
+            Tarieven nalopen
+          </Link>
+        </p>
+      ) : null}
+
       {naTeLopen > 0 && status !== "nalopen" ? (
         <p className="mb-4 rounded-md border bg-muted/40 px-3 py-2 text-sm">
           {naTeLopen === 1 ? "1 inzet stond" : `${naTeLopen} inzetten stonden`} op ‘In contact’ of ‘Verlengen’. Die statussen bestaan niet meer: loop na of het klopt.{" "}
@@ -141,6 +161,7 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
               </option>
             ))}
             {status === "nalopen" ? <option value="nalopen">Na te lopen (oude status)</option> : null}
+            {status === "tarief" ? <option value="tarief">Tarief nalopen</option> : null}
           </select>
         </div>
         {status !== "geen_inzet" ? (
@@ -182,7 +203,9 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
         </p>
       ) : null}
 
-      {status === "nalopen" ? (
+      {status === "tarief" ? (
+        <TariefAfwijkingenLijst lijst={afwijkingen} />
+      ) : status === "nalopen" ? (
         <NalopenLijst rows={rows} today={today} />
       ) : perMedewerker ? (
         <LijstPerMedewerker
@@ -191,10 +214,11 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
           sort={sort}
           params={urlFilter}
           geenInzetTekst={geenInzetTekst}
+          gepland={gepland}
           leeg={leeg(status === "geen_inzet" && !filter.q ? "Iedereen in dienst heeft een actuele inzet." : "Geen medewerkers gevonden.")}
         />
       ) : (
-        <LijstPerInzet rows={rows} today={today} sort={sort} params={urlFilter} leeg={leeg("Geen inzetten gevonden.")} />
+        <LijstPerInzet rows={rows} today={today} sort={sort} params={urlFilter} gepland={gepland} leeg={leeg("Geen inzetten gevonden.")} />
       )}
     </div>
   );
@@ -260,6 +284,72 @@ function NalopenLijst({ rows, today }: { rows: InzetMetRelaties[]; today: string
           </TableBody>
         </Table>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Inzetten waarvan het tarief op de inzet niet klopt met de tariefhistorie (B1). Niets wordt automatisch gelijkgetrokken:
+ * per inzet kiest de gebruiker "Tarief op de inzet klopt" of "Historie klopt".
+ */
+function TariefAfwijkingenLijst({ lijst }: { lijst: Awaited<ReturnType<typeof listTariefAfwijkingen>> }) {
+  return (
+    <div className="space-y-3" data-testid="lijst-tarief-afwijkingen">
+      <p className="text-sm text-muted-foreground">
+        Bij deze inzetten staat op de inzet een ander tarief dan de tariefhistorie zegt. Lijsten, het maandoverzicht en de facturatie gebruiken het tarief op de inzet. Er verandert niets tot je
+        per inzet kiest welke klopt.
+      </p>
+      {lijst.length === 0 ? (
+        <p className="rounded-lg border py-8 text-center text-sm text-muted-foreground">
+          Niets meer na te lopen.{" "}
+          <Link href="/inzetten" className="underline underline-offset-4">
+            Terug naar de inzetten
+          </Link>
+        </p>
+      ) : null}
+      <ul className="space-y-3">
+        {lijst.map((a) => (
+          <li key={a.inzetId} className="space-y-3 rounded-lg border p-3 text-sm" data-testid="tarief-afwijking-regel">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <Link href={`/inzetten/${a.inzetId}`} className="font-medium hover:underline">
+                {a.medewerker} · {a.klant ?? "—"}
+              </Link>
+              {a.beeindigd ? <span className="text-xs text-muted-foreground">beëindigd</span> : null}
+            </div>
+            <dl className="grid gap-2 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs text-muted-foreground">Tarief op de inzet</dt>
+                <dd className="tabular-nums">
+                  {a.kopie.bedrag === null ? "geen tarief" : fmtMoney(a.kopie.bedrag)}
+                  {a.kopie.geldigVanaf ? <span className="text-muted-foreground"> sinds {fmtDateShort(a.kopie.geldigVanaf)}</span> : null}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-muted-foreground">Volgens de historie</dt>
+                <dd className="tabular-nums">
+                  {a.verwacht ? (
+                    <>
+                      {fmtMoney(a.verwacht.bedrag)} <span className="text-muted-foreground">sinds {fmtDateShort(a.verwacht.geldigVanaf)}</span>
+                    </>
+                  ) : (
+                    "geen historie (geen startdatum of ingangsdatum bekend)"
+                  )}
+                </dd>
+                {a.regels.length ? (
+                  <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                    {a.regels.map((r) => (
+                      <li key={r.id} className="tabular-nums">
+                        {fmtDateShort(r.geldigVanaf)}: {fmtMoney(r.bedrag)} · {label(TARIEF_REDEN_LABELS, r.reden)}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            </dl>
+            <TariefNalopenKnoppen inzetId={a.inzetId} wie={`${a.medewerker} bij ${a.klant ?? "?"}`} kopie={a.kopie} verwacht={a.verwacht} kopieKloptPer={a.kopieKloptPer} />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

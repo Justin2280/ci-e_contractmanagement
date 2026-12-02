@@ -4,12 +4,12 @@ import { InzetFaseCel } from "@/components/app/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { SortHeader } from "@/components/app/sort-header";
-import { fmtDateShort, fmtMoney } from "@/lib/format";
+import { fmtDateShort } from "@/lib/format";
 import { inzetFase } from "@/lib/inzetten/fase";
 import type { SortKolom, SortRichting } from "@/lib/inzetten/sort";
 import type { MedewerkerRegel } from "@/lib/queries/master";
 import { cn } from "@/lib/utils";
-import { EindeCel, klantProject } from "./lijst-per-inzet";
+import { EindeCel, klantProject, TariefCel, type GeplandeTarieven } from "./lijst-per-inzet";
 import { SorteerKeuze } from "./sorteer-keuze";
 
 type Sort = { kolom: SortKolom; dir: SortRichting };
@@ -75,6 +75,7 @@ export function LijstPerMedewerker({
   params,
   geenInzetTekst,
   leeg,
+  gepland = {},
 }: {
   regels: MedewerkerRegel[];
   today: string;
@@ -83,6 +84,8 @@ export function LijstPerMedewerker({
   /** Tekst bij een medewerker zonder inzet in dit filter, bv. "Geen actuele inzet". */
   geenInzetTekst: string;
   leeg: ReactNode;
+  /** Inzetten met een gepland tarief: een klein teken in de kolom Tarief. */
+  gepland?: GeplandeTarieven;
 }) {
   return (
     <>
@@ -134,7 +137,7 @@ export function LijstPerMedewerker({
                       <TableCell className="tabular-nums">
                         <EindeCel inzet={i} today={today} />
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">{fmtMoney(i.tarief)}</TableCell>
+                      <TableCell className="text-right tabular-nums"><TariefCel tarief={i.tarief} gepland={gepland[i.id]} /></TableCell>
                     </TableRow>
                   ))}
                 </Fragment>
@@ -178,7 +181,7 @@ export function LijstPerMedewerker({
                         </span>
                         <span>
                           <span className="text-muted-foreground">Tarief </span>
-                          <span className="tabular-nums">{fmtMoney(i.tarief)}</span>
+                          <span className="tabular-nums"><TariefCel tarief={i.tarief} gepland={gepland[i.id]} /></span>
                         </span>
                       </div>
                     </li>

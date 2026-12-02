@@ -3,24 +3,27 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
 import { ActieStatusBadge, ContractOntbreektLabel, InzetFaseBadge } from "@/components/app/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { getInzet } from "@/lib/queries/inzetten";
+import { getInzet, tariefOverzicht } from "@/lib/queries/inzetten";
 import { effectiveContract } from "@/lib/contracts/effective";
 import { listKlanten, listProjecten, listUsers } from "@/lib/queries/master";
-import { fmtDateShort, fmtMoney } from "@/lib/format";
-import { ACTIE_SOORT_LABELS, INDEXATIE_LABELS, TARIEF_REDEN_LABELS, label } from "@/lib/labels";
+import { fmtDateShort } from "@/lib/format";
+import { ACTIE_SOORT_LABELS, INDEXATIE_LABELS, label } from "@/lib/labels";
 import { InzetForm } from "./inzet-form";
 import { EindeBesluitForm } from "@/components/app/einde-besluit-form";
 import { VerwijderKnop } from "./verwijder-knop";
+import { TariefBlok } from "./tarief-blok";
+import { TariefHistorie } from "./tarief-historie";
 import { todayIso } from "@/lib/format";
 import { contractOntbreekt, faseUitleg, heeftEindbesluit, inzetFase } from "@/lib/inzetten/fase";
 
 export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[id]">) {
   const { id } = await params;
+  const today = todayIso();
+  // Eerst het tarief: een inzet zonder historie krijgt daarbij zijn beginregel (verandert het tarief niet).
+  const tarief = await tariefOverzicht(id, today);
   const [inzet, users, klanten, projecten] = await Promise.all([getInzet(id), listUsers(), listKlanten(), listProjecten()]);
   const voorwaarden = inzet?.contract ? effectiveContract(inzet.contract) : null;
-  if (!inzet) notFound();
-  const today = todayIso();
+  if (!inzet || !tarief) notFound();
   // A2: de status wordt uitgerekend uit de datums en een eventueel vastgelegd einde.
   const fase = inzetFase(inzet, today);
 
@@ -101,7 +104,9 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
           <CardHeader>
             <CardTitle>Gegevens</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            <TariefBlok inzetId={inzet.id} wie={`${inzet.medewerker.naam} bij ${inzet.klant?.naam ?? "?"}`} today={today} overzicht={tarief} />
+            <div className="border-t" />
             <InzetForm
               inzet={inzet}
               users={users.map((u) => ({ id: u.id, label: u.naam ?? u.email }))}
@@ -121,31 +126,7 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
               <CardTitle>Tariefhistorie</CardTitle>
             </CardHeader>
             <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Vanaf</TableHead>
-                    <TableHead className="text-right">Tarief</TableHead>
-                    <TableHead>Reden</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {inzet.tarieven.map((t) => (
-                    <TableRow key={t.id}>
-                      <TableCell className="tabular-nums">{fmtDateShort(t.geldigVanaf)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{fmtMoney(t.bedrag)}</TableCell>
-                      <TableCell className="text-xs text-muted-foreground">{label(TARIEF_REDEN_LABELS, t.reden)}</TableCell>
-                    </TableRow>
-                  ))}
-                  {inzet.tarieven.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={3} className="text-center text-muted-foreground">
-                        Nog geen historie
-                      </TableCell>
-                    </TableRow>
-                  ) : null}
-                </TableBody>
-              </Table>
+              <TariefHistorie inzetId={inzet.id} regels={tarief.regels} />
             </CardContent>
           </Card>
 
