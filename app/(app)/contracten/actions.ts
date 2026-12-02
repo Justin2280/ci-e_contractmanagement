@@ -68,6 +68,10 @@ export async function updateContract(_prev: ActionState, formData: FormData): Pr
   if (!parsed.success) {
     return { ok: false, message: formulierMelding(parsed.error, CONTRACT_LABELS) };
   }
+  // Een einddatum vóór de startdatum is geen geldige looptijd (B-081).
+  if (parsed.data.einddatumType === "vast" && parsed.data.einddatum && parsed.data.startdatum && parsed.data.einddatum < parsed.data.startdatum) {
+    return { ok: false, message: "Einddatum: deze ligt vóór de startdatum." };
+  }
   const { verhuisInzetten, ...rest } = parsed.data;
   const d = { ...rest, indexatieMoment: moment.waarde, indexatieAanvraagMoment: aanvraag.waarde };
   const current = await db.query.contracten.findFirst({ where: eq(contracten.id, d.id) });

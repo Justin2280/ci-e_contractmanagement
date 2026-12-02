@@ -9,7 +9,7 @@ vi.mock("@/lib/auth/current-user", () => ({ requireUser: async () => ({ id: null
 
 const { db } = await import("@/lib/db");
 const { runMigrations } = await import("@/lib/db/migrate");
-const { inzetten, klanten, medewerkers } = await import("@/lib/db/schema");
+const { inzetten, klanten, medewerkers, tarieven } = await import("@/lib/db/schema");
 const { updateInzet } = await import("@/app/(app)/inzetten/actions");
 
 /** De velden zoals het inzetformulier ze verstuurt; een niet-aangevinkt vakje zit niet in de formulierdata. */
@@ -61,5 +61,27 @@ describe("inzet opslaan", () => {
     expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId) }))?.startdatumVoorlopig).toBe(true);
     expect(await updateInzet(null, formulier(inzetId))).toMatchObject({ ok: true });
     expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId) }))?.startdatumVoorlopig).toBe(false);
+  });
+
+  it("B-100: bij een handmatig gewijzigd tarief blijft het oorspronkelijke tarief in de historie staan, en twee keer opslaan stapelt niet", async () => {
+    const [m] = await db.insert(medewerkers).values({ naam: "Tara Rief", naamGenormaliseerd: "rief tara" }).returning();
+    const klantId = (await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId) }))!.klantId;
+    const [i] = await db.insert(inzetten).values({ medewerkerId: m.id, klantId, status: "actief", startdatum: "2025-03-01", einddatumType: "einde_opdracht", tarief: "88.00" }).returning();
+    const historie = async () =>
+      (await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, i.id) })).map((t) => [t.geldigVanaf, t.bedrag, t.reden]).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+
+    expect(await updateInzet(null, formulier(i.id, { startdatum: "2025-03-01", tarief: "92,50", tariefGeldigVanaf: "2026-01-01" }))).toMatchObject({ ok: true });
+    expect(await historie()).toEqual([
+      ["2025-03-01", "88.00", "initieel"],
+      ["2026-01-01", "92.50", "handmatig"],
+    ]);
+
+    // Typefout herstellen met dezelfde ingangsdatum: de regel wordt vervangen, er komt geen tweede bij.
+    expect(await updateInzet(null, formulier(i.id, { startdatum: "2025-03-01", tarief: "92,75", tariefGeldigVanaf: "2026-01-01" }))).toMatchObject({ ok: true });
+    expect(await historie()).toEqual([
+      ["2025-03-01", "88.00", "initieel"],
+      ["2026-01-01", "92.75", "handmatig"],
+    ]);
+    expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, i.id) }))!.tarief).toBe("92.75");
   });
 });

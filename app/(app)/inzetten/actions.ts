@@ -9,10 +9,11 @@ import { and } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/current-user";
 import { gebruikersFout } from "@/lib/foutmelding";
-import { parseBedrag } from "@/lib/format";
+import { parseBedrag, todayIso } from "@/lib/format";
 import { besluitEindeInzet, EindeBesluitSchema } from "@/lib/inzetten/einde";
 import { verwijderInzet } from "@/lib/inzetten/verwijder";
-import { vindOfMaakMedewerker } from "@/lib/inzetten/medewerker";
+import { matchMedewerker, vindOfMaakMedewerker } from "@/lib/review/medewerker";
+import { zorgVoorBeginregel } from "@/lib/inzetten/tarieven";
 import { bedragVeld, formulierMelding, waardenUit, type VeldLabels } from "@/lib/formulier-meldingen";
 
 const optionalDate = z
@@ -109,7 +110,10 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
   if (!current) return { ok: false, message: "Inzet niet gevonden" };
 
   const nieuwTarief = data.tarief === null ? null : data.tarief.toFixed(2);
+  const tariefGewijzigd = Boolean(nieuwTarief && nieuwTarief !== current.tarief);
   await db.transaction(async (tx) => {
+    // Het oorspronkelijke tarief hoort in de historie voordat het wordt overschreven (B-100).
+    if (tariefGewijzigd) await zorgVoorBeginregel(tx, data.id);
     const klantId = data.klantId === undefined ? current.klantId : data.klantId;
     let projectId = data.projectId === undefined ? current.projectId : data.projectId;
     if (data.nieuwProject && klantId) {
@@ -145,14 +149,13 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
       })
       .where(eq(inzetten.id, data.id));
 
-    if (nieuwTarief && nieuwTarief !== current.tarief) {
-      await tx.insert(tarieven).values({
-        inzetId: data.id,
-        bedrag: nieuwTarief,
-        geldigVanaf: data.tariefGeldigVanaf ?? new Date().toISOString().slice(0, 10),
-        reden: "handmatig",
-        bron: `Gewijzigd door ${user.naam ?? user.email}`,
-      });
+    if (tariefGewijzigd && nieuwTarief) {
+      const geldigVanaf = data.tariefGeldigVanaf ?? todayIso();
+      const bron = `Gewijzigd door ${user.naam ?? user.email}`;
+      // Zelfde ingangsdatum nog eens handmatig gewijzigd (typefout hersteld): de regel vervangen, niet stapelen (B-100).
+      const zelfde = await tx.query.tarieven.findFirst({ where: and(eq(tarieven.inzetId, data.id), eq(tarieven.geldigVanaf, geldigVanaf), eq(tarieven.reden, "handmatig")) });
+      if (zelfde) await tx.update(tarieven).set({ bedrag: nieuwTarief, bron }).where(eq(tarieven.id, zelfde.id));
+      else await tx.insert(tarieven).values({ inzetId: data.id, bedrag: nieuwTarief, geldigVanaf, reden: "handmatig", bron });
     }
     await tx.insert(auditLog).values({
       userId: user.id,
@@ -270,7 +273,10 @@ export async function createInzet(_prev: NieuweInzetState, formData: FormData): 
   let inzetId: string;
   try {
     inzetId = await db.transaction(async (tx) => {
-      const medewerker = await vindOfMaakMedewerker(tx, d.medewerker, d.functie ?? null);
+      // Zelfde regels als bij goedkeuren in de Inbox (B-065, B-070): alleen een sterke, eenduidige treffer
+      // ("W. Terpstra" = "Walter Terpstra") is dezelfde persoon; anders dezelfde volledige naam of een nieuwe medewerker.
+      const match = matchMedewerker(d.medewerker, await tx.query.medewerkers.findMany({ columns: { id: true, naam: true, actief: true } }));
+      const medewerker = match.medewerkerId ? { id: match.medewerkerId, nieuw: false } : await vindOfMaakMedewerker(tx, d.medewerker, { functie: d.functie ?? null });
       let projectId: string | null = null;
       if (d.nieuwProject) {
         const bestaand = (await tx.query.projecten.findMany({ where: eq(projecten.klantId, klant.id) })).find((p) => p.naam.toLowerCase() === d.nieuwProject!.toLowerCase());

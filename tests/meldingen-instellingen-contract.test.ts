@@ -61,4 +61,14 @@ describe("leesbare meldingen op Instellingen en Contract", () => {
     expect(r?.ok).toBe(false);
     expect(r?.message).toBe("Opzegtermijn (dagen): vul een heel aantal dagen in, bijvoorbeeld 30, of laat het leeg");
   });
+
+  it("Contract (B-081): een einddatum vóór de startdatum wordt geweigerd en er wordt niets opgeslagen", async () => {
+    const r = await updateContract(
+      null,
+      fd({ id: contractId, nummer: "TEST-1", titel: "", soort: "overig", status: "actief", klantId: "", projectId: "", parentContractId: "", startdatum: "2026-06-01", einddatum: "2026-01-31", einddatumType: "vast", opzegtermijnDagen: "", opzegtermijnToelichting: "", verlengingAfspraak: "", intermediair: "", eindklant: "", indexatie: "onbekend", indexatieToelichting: "", betalingstermijnDagen: "", facturatieFrequentie: "", factuurEisen: "", getekendOp: "", samenvatting: "", notities: "", indexatieKwartaal: "" }),
+    );
+    expect(r).toMatchObject({ ok: false, message: "Einddatum: deze ligt vóór de startdatum." });
+    const c = await db.query.contracten.findFirst({ where: (t, { eq }) => eq(t.id, contractId) });
+    expect(c?.startdatum ?? null).toBeNull();
+  });
 });

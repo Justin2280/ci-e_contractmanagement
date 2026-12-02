@@ -50,7 +50,7 @@ describe("nieuwe inzet zonder mail (R11)", () => {
     const id = (r as { redirect: string }).redirect.split("/").pop()!;
     const inzet = await db.query.inzetten.findFirst({ where: eq(inzetten.id, id), with: { medewerker: true, project: true } });
     expect(inzet).toMatchObject({ klantId, startdatum: "2026-12-07", tarief: "1000.50", tariefGeldigVanaf: "2026-12-07", einddatumType: "einde_opdracht", einddatum: null, functie: "Werkvoorbereider", status: "actief" });
-    expect(inzet?.medewerker).toMatchObject({ naam: "Anna Jansen", naamGenormaliseerd: "jansen a" });
+    expect(inzet?.medewerker).toMatchObject({ naam: "Anna Jansen", naamGenormaliseerd: "jansen anna" });
     expect(inzet?.project?.naam).toBe("Brug Zuid");
     const historie = await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, id) });
     expect(historie).toHaveLength(1);
