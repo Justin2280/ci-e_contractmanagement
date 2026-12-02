@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/app/page-header";
 import { InzetStatusBadge } from "@/components/app/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getMedewerker } from "@/lib/queries/master";
-import { fmtDateShort, fmtMoney } from "@/lib/format";
+import { fmtDateShort, fmtGetal, fmtMoney } from "@/lib/format";
 import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
 import { todayIso } from "@/lib/format";
 import { DienstForm } from "./dienst-form";
@@ -101,8 +101,8 @@ export default async function MedewerkerPage({ params }: PageProps<"/medewerkers
                       {r.inzet?.project ? ` · ${r.inzet.project.naam}` : r.projectTekst ? ` · ${r.projectTekst}` : ""}
                     </TableCell>
                     <TableCell>{[r.naam, r.functie].filter(Boolean).join(", ") || "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{r.gemiddelde ?? "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{r.nps ?? "—"}</TableCell>
+                    <TableCell className="text-right tabular-nums">{fmtGetal(r.gemiddelde, 1)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{r.nps === null || r.nps === undefined ? "—" : `${r.nps}/10`}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

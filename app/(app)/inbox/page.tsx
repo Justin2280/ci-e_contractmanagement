@@ -19,6 +19,7 @@ const CLASS_LABEL: Record<string, string> = {
   planning_update: "Planning-update",
   indexatie_akkoord: "Indexatie-akkoord",
   inzetafspraak: "Inzetafspraak (contract volgt)",
+  klanttevredenheid: "Klanttevredenheid",
   overig: "Overig",
 };
 
@@ -50,7 +51,7 @@ export default async function InboxPage() {
                     <MailStatusBadge status={m.verwerkstatus} />
                   </div>
                   <div className="text-xs text-muted-foreground">
-                    {[afzender(m), fmtDate(m.ontvangenOp, "d MMM yyyy HH:mm"), m.classificatie ? CLASS_LABEL[m.classificatie] : null, bijlagenTekst(m.bijlagen.length)].filter(Boolean).join(" · ")}
+                    {[afzender(m), fmtDate(m.ontvangenOp, "d MMM yyyy HH:mm"), m.classificatie ? (CLASS_LABEL[m.classificatie] ?? m.classificatie) : null, bijlagenTekst(m.bijlagen.length)].filter(Boolean).join(" · ")}
                   </div>
                 </Link>
               </li>
@@ -85,7 +86,7 @@ export default async function InboxPage() {
                         </div>
                       ) : null}
                     </TableCell>
-                    <TableCell className="align-top text-sm whitespace-normal">{m.classificatie ? CLASS_LABEL[m.classificatie] : "—"}</TableCell>
+                    <TableCell className="align-top text-sm whitespace-normal">{m.classificatie ? (CLASS_LABEL[m.classificatie] ?? m.classificatie) : "—"}</TableCell>
                     <TableCell className="align-top">
                       <MailStatusBadge status={m.verwerkstatus} />
                     </TableCell>

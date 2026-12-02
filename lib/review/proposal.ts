@@ -8,7 +8,8 @@ import { matchMedewerker } from "./medewerker";
 import { vindProject } from "./koppelen";
 import { BESCHERMDE_CONTRACTVELDEN } from "@/lib/contracts/behoud-indexatie";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
-import { todayIso } from "@/lib/format";
+import { fmtDateShort, todayIso } from "@/lib/format";
+import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
 
 export interface Kandidaat {
   id: string;
@@ -286,7 +287,7 @@ export async function buildReviewProposal(email: EmailIn, ctx: Context): Promise
     with: { medewerker: true, klant: true, project: true, contract: true },
   });
   const inzetLabel = (i: (typeof inzetRows)[number]) =>
-    `${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? i.contractnummerTekst ?? (i.status === "contract_wachten" ? "contract volgt" : "-")} · ${i.startdatum ?? "?"}–${i.einddatum ?? i.einddatumType}`;
+    `${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? i.contractnummerTekst ?? (i.status === "contract_wachten" ? "contract volgt" : "-")} · ${i.startdatum ? fmtDateShort(i.startdatum) : "?"} – ${i.einddatum ? fmtDateShort(i.einddatum) : (EINDDATUM_TYPE_LABELS[i.einddatumType] ?? i.einddatumType).toLowerCase()}`;
   const projectNaam = normalizeCompanyName(extractie.project?.naam ?? "");
 
   const vandaag = todayIso();

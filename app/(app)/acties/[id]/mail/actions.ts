@@ -267,15 +267,16 @@ export async function saveConcept(_prev: ActionState, formData: FormData): Promi
 }
 
 /**
- * Na "Als concept in mijn Outlook": de gebruiker heeft de mail vanuit Outlook verstuurd. Legt dat vast zoals bij direct
- * versturen (concept en actie op verstuurd, opvolgdatum; bij een tevredenheidsactie ook de uitnodiging).
+ * De gebruiker heeft de mail zelf vanuit Outlook verstuurd: na "Als concept in mijn Outlook", of (zonder mailkoppeling)
+ * na opslaan en de tekst kopiëren. Legt dat vast zoals bij direct versturen (concept en actie op verstuurd,
+ * opvolgdatum; bij een tevredenheidsactie ook de uitnodiging). Zonder deze stap zou de app de mail nooit opvolgen.
  */
 export async function markeerVerstuurdVanuitOutlook(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireUser();
   const mailId = String(formData.get("id") ?? "");
   const mail = mailId ? await db.query.emailsUit.findFirst({ where: eq(emailsUit.id, mailId) }) : null;
   if (!mail || !mail.actieId) return { ok: false, message: "Concept niet gevonden" };
-  if (mail.status !== "in_outlook") return { ok: false, message: "Dit concept staat niet (meer) in Outlook" };
+  if (mail.status !== "in_outlook" && mail.status !== "concept") return { ok: false, message: "Deze mail is al als verstuurd vastgelegd" };
   const to = splitAddresses(mail.aan);
   if (to.length === 0) return { ok: false, message: "Het concept heeft geen ontvanger" };
   const settings = await getSettings();

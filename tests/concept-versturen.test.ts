@@ -19,7 +19,7 @@ vi.mock("@/lib/auth/current-user", () => ({ requireUser: async () => ik }));
 const { db } = await import("@/lib/db");
 const { runMigrations } = await import("@/lib/db/migrate");
 const { acties, emailsUit, users } = await import("@/lib/db/schema");
-const { saveConcept } = await import("@/app/(app)/acties/[id]/mail/actions");
+const { markeerVerstuurdVanuitOutlook, saveConcept } = await import("@/app/(app)/acties/[id]/mail/actions");
 
 function formulier(mailId: string, actieId: string) {
   const fd = new FormData();
@@ -58,5 +58,20 @@ describe("concept versturen", () => {
     expect(r?.ok).toBe(false);
     expect((await db.query.emailsUit.findFirst({ where: eq(emailsUit.id, m.id) }))!.status).toBe("concept");
     expect((await saveConcept(null, formulier(m.id, a.id)))?.ok).toBe(true);
+  });
+  it("eindcontrole: een opgeslagen concept dat je zelf vanuit Outlook verstuurt (zonder mailkoppeling) is als verstuurd vast te leggen, één keer", async () => {
+    const [a] = await db.insert(acties).values({ soort: "verlenging_uitvragen", titel: "Verlenging 3", status: "conceptmail_klaar" }).returning();
+    const [m] = await db.insert(emailsUit).values({ actieId: a.id, aan: "klant@example.com", onderwerp: "Verlenging", body: "Beste klant,", status: "concept" }).returning();
+    const fd = new FormData();
+    fd.set("id", m.id);
+    const r = await markeerVerstuurdVanuitOutlook(null, fd);
+    expect(r).toMatchObject({ ok: true });
+    expect((await db.query.emailsUit.findFirst({ where: eq(emailsUit.id, m.id) }))!.status).toBe("verstuurd");
+    const actie = (await db.query.acties.findFirst({ where: eq(acties.id, a.id) }))!;
+    expect(actie.status).toBe("verstuurd");
+    expect(actie.opvolgenOp).not.toBeNull();
+    // Nog een keer klikken legt niets dubbel vast.
+    expect(await markeerVerstuurdVanuitOutlook(null, fd)).toMatchObject({ ok: false });
+    expect((await db.query.acties.findFirst({ where: eq(acties.id, a.id) }))!.herinneringen).toBe(0);
   });
 });

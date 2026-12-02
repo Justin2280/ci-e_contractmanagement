@@ -62,7 +62,7 @@ export function ConceptForm({
         <CardTitle>
           Conceptmail{" "}
           <span className="text-sm font-normal text-muted-foreground">
-            {mail.status === "in_outlook" ? `— staat in Outlook (${mail.outlookMailbox})` : sent ? `— verstuurd vanuit ${mail.outlookMailbox}` : ""}
+            {mail.status === "in_outlook" ? `— staat in Outlook (${mail.outlookMailbox})` : sent ? (mail.outlookMailbox ? `— verstuurd vanuit ${mail.outlookMailbox}` : "— verstuurd") : ""}
           </span>
         </CardTitle>
       </CardHeader>
@@ -132,13 +132,15 @@ export function ConceptForm({
             </>
           ) : null}
         </form>
-        {mail.status === "in_outlook" ? (
+        {!sent ? (
           <form action={outlookAction} className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
             <input type="hidden" name="id" value={mail.id} />
             <Button type="submit" variant="outline" disabled={outlookPending}>
               Verstuurd vanuit Outlook
             </Button>
-            <span className="text-xs text-muted-foreground">Klik hierop als je de mail vanuit Outlook hebt verstuurd; dan volgt de app hem op.</span>
+            <span className="text-xs text-muted-foreground">
+              Klik hierop nadat je de mail zelf vanuit Outlook hebt verstuurd; dan volgt de app hem op. Sla wijzigingen in de tekst eerst op.
+            </span>
             {outlookState ? <span className={outlookState.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>{outlookState.message}</span> : null}
           </form>
         ) : null}

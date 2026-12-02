@@ -35,6 +35,7 @@ const CLASS_LABEL: Record<string, string> = {
   planning_update: "Planning-update",
   indexatie_akkoord: "Indexatie-akkoord",
   inzetafspraak: "Inzetafspraak (contract volgt)",
+  klanttevredenheid: "Klanttevredenheid",
   overig: "Overig",
 };
 
