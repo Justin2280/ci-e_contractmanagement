@@ -42,7 +42,8 @@ const InzetUpdateSchema = z.object({
     .string()
     .trim()
     .transform((v) => (v === "" ? null : Number(v.replace(",", "."))))
-    .refine((v) => v === null || (Number.isFinite(v) && v >= 0 && v < 10000), "Ongeldig tarief"),
+    // Een tarief van 0 of minder is geen tarief (B-100).
+    .refine((v) => v === null || (Number.isFinite(v) && v > 0 && v < 10000), "Vul een tarief groter dan 0 in (of laat het leeg)"),
   tariefGeldigVanaf: optionalDate,
   actiehouderUserId: optionalUuid,
   contactpersoonId: optionalUuid,
@@ -73,6 +74,10 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
     return { ok: false, message: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") };
   }
   const data = parsed.data;
+  // Einddatum vóór startdatum is geen geldige looptijd (B-081).
+  if (data.einddatumType === "vast" && data.einddatum && data.startdatum && data.einddatum < data.startdatum) {
+    return { ok: false, message: "De einddatum ligt vóór de startdatum." };
+  }
   const current = await db.query.inzetten.findFirst({ where: eq(inzetten.id, data.id) });
   if (!current) return { ok: false, message: "Inzet niet gevonden" };
 

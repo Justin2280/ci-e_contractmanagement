@@ -158,7 +158,8 @@ describe("tarievenbrief on a raamcontract", () => {
     for (const v of toegepast) {
       const inzet = (await db.query.inzetten.findFirst({ where: (i, { eq }) => eq(i.id, v.inzetId) }))!;
       expect(inzet.tarief).toBe(v.nieuwTarief!.toFixed(2));
-      expect(inzet.tariefGeldigVanaf).toBe("2026-01-01");
+      // B-113: een inzet die later start (bv. 2026-10-12) krijgt het tarief per zijn startdatum, niet ervóór.
+      expect(inzet.tariefGeldigVanaf).toBe(inzet.startdatum && inzet.startdatum > "2026-01-01" ? inzet.startdatum : "2026-01-01");
       expect(inzet.tarief).not.toBe(before.get(v.inzetId));
       const hist = await db.query.tarieven.findMany({ where: (t, { eq }) => eq(t.inzetId, v.inzetId) });
       expect(hist.some((h) => h.reden === "indexatie" && h.bedrag === v.nieuwTarief!.toFixed(2))).toBe(true);

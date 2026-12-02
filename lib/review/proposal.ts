@@ -39,7 +39,7 @@ export interface PersoonVoorstel {
   bestaandeInzetId: string | null;
   bestaandeInzetLabel: string | null;
   /** Alle lopende inzetten van de gematchte medewerker, ter keuze. */
-  bestaandeInzetten: Array<{ id: string; label: string }>;
+  bestaandeInzetten: Array<{ id: string; label: string; huidigTarief: number | null }>;
   /** Meerdere lopende inzetten bij dezelfde klant: de keuze verdient een blik. */
   ambigu: boolean;
 }
@@ -84,6 +84,8 @@ export interface InzetTariefVoorstel {
   label: string;
   functie: string | null;
   huidigTarief: number | null;
+  /** Startdatum van de inzet: een ingangsdatum daarvóór wordt begrensd (B-113). */
+  startdatum: string | null;
   /** Index in `extractie.tarieven`, of null als er geen passend tarief is. */
   tariefIndex: number | null;
   nieuwTarief: number | null;
@@ -332,7 +334,7 @@ export async function buildReviewProposal(email: EmailIn, ctx: Context): Promise
       medewerkerWaarschuwing: match.waarschuwing,
       bestaandeInzetId: bestaandeInzet?.id ?? null,
       bestaandeInzetLabel: bestaandeInzet ? inzetLabel(bestaandeInzet) : null,
-      bestaandeInzetten: mine.map((i) => ({ id: i.id, label: inzetLabel(i) })),
+      bestaandeInzetten: mine.map((i) => ({ id: i.id, label: inzetLabel(i), huidigTarief: i.tarief !== null ? Number(i.tarief) : null })),
       ambigu: Boolean(medewerkerId) && bijKlantCount > 1 && !eenduidigWachtend,
     };
   });
@@ -354,6 +356,7 @@ export async function buildReviewProposal(email: EmailIn, ctx: Context): Promise
           label: `${i.medewerker.naam} · ${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? "-"}`,
           functie: i.functie,
           huidigTarief: huidig,
+          startdatum: i.startdatum,
           tariefIndex: idx,
           nieuwTarief: idx !== null ? extractie.tarieven[idx].bedrag : null,
         };

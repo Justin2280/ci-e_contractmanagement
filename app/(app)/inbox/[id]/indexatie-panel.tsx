@@ -40,7 +40,12 @@ export function IndexatiePanel({
   const [akkoordOp, setAkkoordOp] = useState(proposal.extractie.documentDatum ?? "");
   const [cbs, setCbs] = useState<{ ok: boolean; message: string; url: string } | null>(null);
   const [regels, setRegels] = useState<Regel[]>(
-    proposal.regels.map((r) => ({ naam: r.naam, medewerkerId: r.medewerkerId, inzetId: r.inzetId, nieuwTarief: r.nieuwTarief, toepassen: Boolean(r.inzetId && r.nieuwTarief !== null) })),
+    proposal.regels.map((r) => {
+      // Een lager tarief dan het huidige wordt niet vanzelf aangevinkt (B-112/B-113).
+      const huidigT = r.inzetten.find((i) => i.id === r.inzetId)?.huidigTarief ?? null;
+      const lager = huidigT !== null && r.nieuwTarief !== null && r.nieuwTarief < huidigT;
+      return { naam: r.naam, medewerkerId: r.medewerkerId, inzetId: r.inzetId, nieuwTarief: r.nieuwTarief, toepassen: Boolean(r.inzetId && r.nieuwTarief !== null) && !lager };
+    }),
   );
   const str = (v: string) => (v.trim() === "" ? null : v);
   const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
@@ -225,6 +230,9 @@ export function IndexatiePanel({
                     <TableCell className="tabular-nums text-sm">{money(gekozen?.huidigTarief)}</TableCell>
                     <TableCell>
                       <Input className="h-8 w-24 text-xs" value={r.nieuwTarief ?? ""} onChange={(ev) => set({ nieuwTarief: num(ev.target.value) })} />
+                      {gekozen?.huidigTarief != null && r.nieuwTarief !== null && r.nieuwTarief < gekozen.huidigTarief ? (
+                        <div className="text-xs font-medium text-amber-800">Lager dan nu; niet vanzelf aangevinkt.</div>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 );

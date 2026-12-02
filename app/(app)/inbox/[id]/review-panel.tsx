@@ -30,7 +30,7 @@ type PersoonState = ApprovePayload["personen"][number];
 const NIEUW = "__nieuw__";
 const normalizeNummer = (n: string | null | undefined) => String(n ?? "").toUpperCase().replace(/\s+/g, "").replace(/[–—]/g, "-");
 type TariefState = ApprovePayload["contractTarieven"][number];
-type InzetTariefState = NonNullable<ApprovePayload["inzetTarieven"]>[number] & { label: string; huidigTarief: number | null; tariefIndex: number | null };
+type InzetTariefState = NonNullable<ApprovePayload["inzetTarieven"]>[number] & { label: string; huidigTarief: number | null; tariefIndex: number | null; startdatum: string | null };
 
 export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { emailId: string; proposal: ReviewProposal; options: Options; alreadyApproved: boolean }) {
   const e = proposal.extractie;
@@ -79,7 +79,9 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       bedrag: v.nieuwTarief ?? v.huidigTarief ?? 0,
       geldigVanaf: (v.tariefIndex !== null ? e.tarieven[v.tariefIndex]?.geldigVanaf : null) ?? tariefGeldigVanafDefault,
       functie: v.tariefIndex !== null ? (e.tarieven[v.tariefIndex]?.functie ?? v.functie) : v.functie,
-      toepassen: v.tariefIndex !== null,
+      // Een lager tarief wordt niet vanzelf toegepast (B-113): eerst zelf aanvinken.
+      toepassen: v.tariefIndex !== null && !(v.nieuwTarief !== null && v.huidigTarief !== null && v.nieuwTarief < v.huidigTarief),
+      startdatum: v.startdatum,
     })),
   );
   const [klant, setKlant] = useState<ApprovePayload["klant"]>({
@@ -123,6 +125,15 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
   // Medewerkerkeuze per persoon: id, NIEUW of "" (nog niet gekozen; alleen de achternaam kwam overeen) (B-065).
   const [medewerkerKeuze, setMedewerkerKeuze] = useState<string[]>(proposal.personen.map((p) => p.medewerkerId ?? (p.medewerkerKeuzeNodig ? "" : NIEUW)));
   const keuzeOpen = personen.some((p, i) => !p.overslaan && medewerkerKeuze[i] === "");
+  // Een tarief dat lager wordt dan het huidige vraagt een expliciet vinkje (B-113).
+  const [verlagingAkkoord, setVerlagingAkkoord] = useState<boolean[]>(proposal.personen.map(() => false));
+  const huidigTariefVan = (idx: number) => proposal.personen[idx].bestaandeInzetten.find((i) => i.id === personen[idx].bestaandeInzetId)?.huidigTarief ?? null;
+  const isVerlaging = (idx: number) => {
+    const huidigT = huidigTariefVan(idx);
+    const p = personen[idx];
+    return !p.overslaan && huidigT !== null && p.tarief !== null && p.tarief < huidigT;
+  };
+  const verlagingOpen = personen.some((_, i) => isVerlaging(i) && !verlagingAkkoord[i]);
 
   const upd = <T,>(setter: React.Dispatch<React.SetStateAction<T>>) => (patch: Partial<T>) => setter((s) => ({ ...s, ...patch }));
   // Bestaand contract: velden die de beoordelaar zelf aanpast, worden overschreven; de rest alleen aangevuld als ze leeg zijn (B-068).
@@ -574,6 +585,16 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   <span className="text-muted-foreground">€</span>
                   <Input className="h-8 w-24" value={it.bedrag || ""} onChange={(ev) => set({ bedrag: num(ev.target.value) ?? 0, tariefIndex: null })} />
                   <Input type="date" className="h-8 w-40" value={it.geldigVanaf ?? ""} onChange={(ev) => set({ geldigVanaf: str(ev.target.value) })} />
+                  {it.huidigTarief !== null && it.bedrag < it.huidigTarief ? (
+                    <div className="w-full text-xs font-medium text-amber-800">
+                      Let op: lager dan het huidige tarief (€ {it.huidigTarief.toFixed(2)} → € {it.bedrag.toFixed(2)}); niet vanzelf aangevinkt. Vink alleen aan als dat klopt.
+                    </div>
+                  ) : null}
+                  {it.startdatum && it.geldigVanaf && it.geldigVanaf < it.startdatum ? (
+                    <div className="w-full text-xs text-amber-800">De inzet start pas op {it.startdatum}: de ingangsdatum wordt begrensd op die startdatum.</div>
+                  ) : it.geldigVanaf && it.geldigVanaf > today ? (
+                    <div className="w-full text-xs text-muted-foreground">Gaat in op {it.geldigVanaf}: tot dan blijft het huidige tarief gelden (gepland).</div>
+                  ) : null}
                 </div>
               );
             })}
@@ -680,6 +701,12 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                       <Input className="w-24" value={p.tarief ?? ""} onChange={(ev) => set({ tarief: num(ev.target.value) })} />
                       <Input type="date" value={p.tariefGeldigVanaf ?? ""} onChange={(ev) => set({ tariefGeldigVanaf: str(ev.target.value) })} />
                     </div>
+                    {isVerlaging(idx) ? (
+                      <label className="mt-1 flex items-start gap-1 text-xs font-medium text-amber-800">
+                        <input type="checkbox" checked={verlagingAkkoord[idx]} onChange={(ev) => setVerlagingAkkoord((l) => l.map((x, i) => (i === idx ? ev.target.checked : x)))} />
+                        Let op: het tarief gaat omlaag van € {huidigTariefVan(idx)!.toFixed(2)} naar € {p.tarief!.toFixed(2)}. Vink aan als dat klopt.
+                      </label>
+                    ) : null}
                     {voorstel.tariefHistorie.length > 1 ? (
                       <details className="mt-1 text-xs text-muted-foreground">
                         <summary className="cursor-pointer">
@@ -749,7 +776,8 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
 
       <div className="flex items-center gap-3">
         {keuzeOpen ? <span className="text-sm text-amber-800">Kies eerst bij elke medewerker wie het is (bestaand of nieuw).</span> : null}
-        <Button onClick={submit} disabled={pending || alreadyApproved || !contract.nummer || keuzeOpen}>
+        {verlagingOpen ? <span className="text-sm text-amber-800">Bevestig eerst de tariefverlaging(en) hierboven.</span> : null}
+        <Button onClick={submit} disabled={pending || alreadyApproved || !contract.nummer || keuzeOpen || verlagingOpen}>
           {pending ? "Verwerken…" : alreadyApproved ? "Al goedgekeurd" : "Goedkeuren en verwerken"}
         </Button>
         {result ? (

@@ -96,7 +96,7 @@ export async function approveExtractionAction(payload: ApprovePayload): Promise<
     revalidatePath("/contracten");
     revalidatePath("/acties");
     revalidatePath("/");
-    return { ok: true, message: "Goedgekeurd en verwerkt", contractId: result.contractId };
+    return { ok: true, message: `Goedgekeurd en verwerkt${result.tariefMeldingen.length ? `. ${result.tariefMeldingen.join("; ")}.` : ""}`, contractId: result.contractId };
   } catch (err) {
     return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
   }

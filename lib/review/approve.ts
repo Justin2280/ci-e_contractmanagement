@@ -3,6 +3,7 @@ import { verhuisContractNaarKlant } from "@/lib/contracts/verhuis";
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { claimMailVoorVerwerken } from "./mail-status";
+import { herberekenHuidigTarief, legTariefVast, zorgVoorBeginregel, type TariefVastgelegd } from "@/lib/inzetten/tarieven";
 import { db } from "@/lib/db";
 import {
   acties,
@@ -117,9 +118,11 @@ export const ApprovePayloadSchema = z.object({
 });
 export type ApprovePayload = z.infer<typeof ApprovePayloadSchema>;
 
-export async function approveExtraction(payload: ApprovePayload, userId: string) {
+export async function approveExtraction(payload: ApprovePayload, userId: string, opts: { today?: string } = {}) {
   const p = ApprovePayloadSchema.parse(payload);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = opts.today ?? new Date().toISOString().slice(0, 10);
+  /** Meldingen over tarieven voor de beoordelaar (gepland, begrensd op de startdatum, alleen historie). */
+  const tariefMeldingen: string[] = [];
 
   return db.transaction(async (tx) => {
     // Eenmalig: een al verwerkte of genegeerde mail wordt geweigerd (B-066, B-114).
@@ -359,24 +362,33 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
         if (values.einddatumType !== "vast") patch.einddatum = null;
         // Het contract maakt een voorlopige startdatum definitief.
         const wasVoorlopig = current?.status === "contract_wachten";
+        // Het tarief loopt via de historie (B-069): een toekomstig tarief is gepland, een oud tarief alleen historie.
+        delete patch.tarief;
+        delete patch.tariefGeldigVanaf;
+        if (tariefStr || (persoon.tariefHistorie ?? []).length) await zorgVoorBeginregel(tx, bestaandeInzetId);
         await tx
           .update(inzetten)
           .set({ ...patch, ...(values.startdatum ? { startdatumVoorlopig: false } : {}) })
           .where(eq(inzetten.id, bestaandeInzetId));
         const uitHistorie = await schrijfTariefHistorie(bestaandeInzetId, persoon.tariefHistorie ?? [], persoon.functie);
-        if (!uitHistorie && tariefStr && current?.tarief !== tariefStr) {
-          await tx.insert(tarieven).values({
+        if (uitHistorie) await herberekenHuidigTarief(tx, bestaandeInzetId, today);
+        else if (tariefStr && current?.tarief !== tariefStr) {
+          const r = await legTariefVast(tx, {
             inzetId: bestaandeInzetId,
-            bedrag: tariefStr,
+            bedrag: persoon.tarief!,
             geldigVanaf: values.tariefGeldigVanaf ?? today,
             reden: wasVoorlopig ? "initieel" : p.contract.soort === "tarievenbrief" || p.contract.soort === "verlenging" ? "indexatie" : "verlenging",
             bron: `E-mail ${p.emailId}`,
+            functie: persoon.functie,
+            today,
           });
+          tariefMeldingen.push(...tariefMelding(persoon.naam, tariefStr, r));
         }
         inzetIds.push(bestaandeInzetId);
       } else {
         const [i] = await tx.insert(inzetten).values(values).returning();
         const uitHistorie = await schrijfTariefHistorie(i.id, persoon.tariefHistorie ?? [], persoon.functie);
+        if (uitHistorie) await herberekenHuidigTarief(tx, i.id, today);
         if (!uitHistorie && tariefStr) {
           await tx.insert(tarieven).values({ inzetId: i.id, bedrag: tariefStr, geldigVanaf: values.tariefGeldigVanaf ?? today, reden: "initieel", bron: `E-mail ${p.emailId}` });
         }
@@ -395,15 +407,12 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
       if (!t.toepassen) continue;
       const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, t.inzetId) });
       if (!inzet) continue;
-      const bedrag = t.bedrag.toFixed(2);
       const geldigVanaf = t.geldigVanaf ?? p.contract.startdatum ?? today;
-      await tx
-        .update(inzetten)
-        .set({ tarief: bedrag, tariefGeldigVanaf: geldigVanaf, functie: inzet.functie ?? t.functie })
-        .where(eq(inzetten.id, inzet.id));
-      if (inzet.tarief !== bedrag) {
-        await tx.insert(tarieven).values({ inzetId: inzet.id, functie: t.functie, bedrag, geldigVanaf, reden: "indexatie", bron: `E-mail ${p.emailId}` });
-      }
+      if (!inzet.functie && t.functie) await tx.update(inzetten).set({ functie: t.functie }).where(eq(inzetten.id, inzet.id));
+      // Via de historie (B-069/B-113): toekomst = gepland, vóór een latere regel = alleen historie, vóór de start = begrensd.
+      const r = await legTariefVast(tx, { inzetId: inzet.id, bedrag: t.bedrag, geldigVanaf, reden: "indexatie", bron: `E-mail ${p.emailId}`, functie: t.functie, today });
+      const med = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.id, inzet.medewerkerId), columns: { naam: true } });
+      tariefMeldingen.push(...tariefMelding(med?.naam ?? "inzet", t.bedrag.toFixed(2), r));
       geindexeerd.push(inzet.id);
     }
     // Indexatie-acties van dit contract en zijn kinderen zijn afgehandeld zodra een tarievenbrief is verwerkt
@@ -438,11 +447,19 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
     }
 
     await tx.insert(auditLog).values({ userId, actie: "extractie.goedgekeurd", entiteit: "contract", entiteitId: contractId, details: { emailId: p.emailId, inzetIds, geindexeerd } });
-    return { contractId, inzetIds, geindexeerd };
+    return { contractId, inzetIds, geindexeerd, tariefMeldingen };
   });
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function tariefMelding(naam: string, bedrag: string, r: TariefVastgelegd): string[] {
+  const m: string[] = [];
+  if (r.begrensdOpStart) m.push(`${naam}: ingangsdatum van € ${bedrag} begrensd op de startdatum ${r.geldigVanaf}`);
+  if (r.resultaat === "gepland") m.push(`${naam}: € ${bedrag} gaat in op ${r.geldigVanaf} (gepland)`);
+  if (r.resultaat === "historie") m.push(`${naam}: € ${bedrag} per ${r.geldigVanaf} alleen in de historie gezet; er geldt al een nieuwer tarief`);
+  return m;
+}
 
 /** Weigert als de gekozen inzet bij een andere medewerker hoort dan de gekozen/nieuwe medewerker. */
 export async function controleerInzetVanMedewerker(tx: Tx, inzetId: string, medewerkerId: string, naam: string): Promise<void> {
