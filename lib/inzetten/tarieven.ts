@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { inzetten, tarieven } from "@/lib/db/schema";
-import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
+import { nietBeeindigdOp } from "@/lib/inzetten/fase-sql";
 import { fmtDateShort, fmtMoney, todayIso } from "@/lib/format";
 import { beginregelDatum, centen, controleerKopie, kopieKloptDatum, standUitHistorie, tariefOpDatum, verwachtUitHistorie, type TariefControle } from "./tarief-stand";
 
@@ -56,10 +56,13 @@ export async function tariefStanden(inzetIds: string[], today = todayIso(), data
  *
  * Alleen een echt gepland tarief (`gaat_in`): klopte de kopie niet al met de historie, dan is het een afwijking en
  * blijft de inzet zoals hij is (die staat op de lijst om na te lopen).
+ *
+ * Geldt voor elke inzet die vandaag niet beëindigd is, dus ook voor een inzet waarvan het einde al is besloten maar
+ * die nog tot zijn einddatum doorloopt: die wordt tot dan gefactureerd tegen het tarief dat geldt.
  */
 export async function activeerGeplandeTarieven(opts: { today?: string } = {}, database: Db = defaultDb): Promise<{ bijgewerkt: string[]; afwijkingen: string[] }> {
   const today = opts.today ?? todayIso();
-  const rows = await database.query.inzetten.findMany({ where: zonderEindbesluit(), columns: { id: true, tarief: true, tariefGeldigVanaf: true, startdatum: true } });
+  const rows = await database.query.inzetten.findMany({ where: nietBeeindigdOp(today), columns: { id: true, tarief: true, tariefGeldigVanaf: true, startdatum: true } });
   const historie = await historiePerInzet(
     database,
     rows.map((r) => r.id),
@@ -393,7 +396,10 @@ export async function loopTariefNa(
     nagelopen: true,
   });
   const na = await controleVan(tx, input.inzetId, input.today);
-  if (na.soort === "afwijking") throw new Error("Het tarief kon niet in de historie worden vastgelegd zodat ze gelijk zijn. Er is niets gewijzigd.");
   const inzetNa = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, input.inzetId), columns: { tarief: true, tariefGeldigVanaf: true } });
-  return { van, naar: { bedrag: inzetNa!.tarief!, geldigVanaf: inzetNa!.tariefGeldigVanaf! }, vastgelegdPer: per };
+  // "Tarief op de inzet klopt" mag het bedrag op de inzet nooit veranderen: lukt gelijktrekken niet zonder dat te doen, dan niets.
+  if (na.soort === "afwijking" || !inzetNa?.tarief || centen(inzetNa.tarief) !== centen(inzet.tarief)) {
+    throw new Error("Het tarief kon niet in de historie worden vastgelegd zodat ze gelijk zijn. Er is niets gewijzigd.");
+  }
+  return { van, naar: { bedrag: inzetNa.tarief, geldigVanaf: inzetNa.tariefGeldigVanaf! }, vastgelegdPer: per };
 }

@@ -178,6 +178,24 @@ describe("Tarief wijzigen (de enige weg)", () => {
   });
 });
 
+describe("gepland tarief en het einde van de inzet", () => {
+  it("einde besloten maar de inzet loopt nog tot zijn einddatum: het geplande tarief gaat op zijn datum in", async () => {
+    const id = await maakInzet({ tarief: "101.00", vanaf: "2025-01-01", historie: [["101.00", "2025-01-01", "initieel"]] });
+    await wijzig(id, { bedrag: "104", geldigVanaf: "2027-01-01" });
+    await db.update(inzetten).set({ status: "beeindigd", einddatumType: "vast", einddatum: "2027-03-31" }).where(eq(inzetten.id, id));
+    await T.activeerGeplandeTarieven({ today: "2027-01-01" }, db);
+    expect(await kopie(id)).toEqual(["104.00", "2027-01-01"]);
+  });
+
+  it("al beëindigd vóór de ingangsdatum: het tarief op de inzet blijft zoals het was", async () => {
+    const id = await maakInzet({ tarief: "101.00", vanaf: "2025-01-01", historie: [["101.00", "2025-01-01", "initieel"]] });
+    await wijzig(id, { bedrag: "104", geldigVanaf: "2027-01-01" });
+    await db.update(inzetten).set({ status: "beeindigd", einddatumType: "vast", einddatum: "2026-12-15" }).where(eq(inzetten.id, id));
+    await T.activeerGeplandeTarieven({ today: "2027-01-01" }, db);
+    expect(await kopie(id)).toEqual(["101.00", "2025-01-01"]);
+  });
+});
+
 describe("historie verbeteren en intrekken", () => {
   it("verbeteren: een typefout in de regel die nu geldt herstelt ook het tarief op de inzet; met audit-log", async () => {
     const id = await maakInzet({ tarief: "1010.00", vanaf: "2026-01-01", historie: [["100.00", "2024-01-01", "initieel"], ["1010.00", "2026-01-01", "indexatie"]] });
@@ -524,6 +542,19 @@ describe("lijst afwijkingen: de twee knoppen", () => {
     expect(await historie(id)).toEqual([[VANDAAG, "97.00", "initieel"]]);
     expect((await kopie(id))[0]).toBe("97.00");
     expect((await T.controleVan(db as never, id, VANDAAG)).soort).toBe("klopt");
+  });
+
+  it("Tarief op de inzet klopt verandert nooit het bedrag op de inzet: lukt gelijktrekken niet, dan gebeurt er niets", async () => {
+    // Inzet zonder startdatum: de beginregel telt als "vanaf het begin", welke datum er ook op staat. Het bedrag op de
+    // inzet vastleggen op die datum laat de latere regel (85) gelden; dan mag de inzet niet stil op 85 komen.
+    const id = await maakInzet({ tarief: "90.00", vanaf: "2026-05-01", start: null, historie: [["80.00", "2026-05-01", "initieel"], ["85.00", "2026-03-01", "handmatig"]] });
+    const r = await A.loopTariefNaActie({ inzetId: id, keuze: "kopie", tarief: "90.00" });
+    expect(r.ok).toBe(false);
+    expect(await kopie(id)).toEqual(["90.00", "2026-05-01"]);
+    expect(await historie(id)).toEqual([
+      ["2026-03-01", "85.00", "handmatig"],
+      ["2026-05-01", "80.00", "initieel"],
+    ]);
   });
 
   it("Historie klopt: zet het tarief op de inzet gelijk aan de historie; met audit-log", async () => {

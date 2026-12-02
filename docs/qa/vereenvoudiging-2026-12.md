@@ -28,8 +28,8 @@ Gevolg: PR A heeft **geen migratie** nodig. De twijfelgevallen uit het document 
 | A2 | Inzetstatus uit de datums (Gepland / Loopt / Einde verstreken / Beëindigd, label "Contract ontbreekt"); statusveld uit het formulier; filters en tellingen; lijst "na te lopen" voor oude statussen; branch `vv/inzetstatus` (3 commits) | Opus | klaar: overgenomen (2 dec). `lib/inzetten/fase.ts` en `fase-sql.ts`; 478 tests groen; geen migratie. Door de orchestrator erbij: uit dienst vóór de start laat geen einddatum in de toekomst staan (facturatie) |
 | A3 | Medewerkers en Inzetten samen: één menu-item, schakelaar Per inzet / Per medewerker, filter "Geen inzet", `/medewerkers` verwijst door, kaartjes op smal scherm; branch `vv/medewerkers-inzetten` (3 commits) | Opus | klaar: overgenomen (2 dec); 498 tests groen |
 | A4 | Overnemen, volledige controle, hertest (verschiltest oud tegen nieuw: `rapporten/hertest-vereenvoudiging-A.md`), eindcontrole in de draaiende app (`rapporten/eindcontrole-vereenvoudiging-A.log`), PR #26 klaar voor merge | orchestrator + Sonnet | klaar (2 dec) |
-| B1 | Tarief via de historie: knop "Tarief wijzigen", gepland tarief in beeld, alle routes via de historie, server weigert verlaging zonder akkoord, controlelijst afwijkingen (na merge van PR A) | Opus | open |
-| B2 | Overnemen, controle, hertest, eindcontrole, PR B klaar voor merge | orchestrator + Sonnet | open |
+| B1 | Tarief via de historie: knop "Tarief wijzigen", gepland tarief in beeld, historie verbeteren en intrekken, alle routes via de historie (`legTariefVast` in `lib/inzetten/tarieven.ts`), server weigert verlaging zonder akkoord, lijst "Tarieven nalopen" voor afwijkingen; branch `vv/tarieven` (10 commits) | Opus | klaar: overgenomen op de PR-branch (2 dec, na merge van PR #26); 537 tests groen; geen migratie |
+| B2 | Overnemen, controle, hertest, eindcontrole, PR #27 klaar voor merge | orchestrator + Sonnet | bezig: concept-PR #27 staat open; zelf nagelezen (2 fixes, zie "Stand PR B"); hertest en eindcontrole lopen |
 
 ## Omgeving
 
@@ -48,3 +48,11 @@ Zelfde gereedschap als de testronde: `docs/qa/harness/setup.sh <db> <poort>`, `n
 - Geen migratie, geen schemawijziging (`git diff origin/main --stat -- lib/db` leeg).
 - Nog open na deze PR: B1/B2 (tarief via de historie), na de merge van PR #26. Later, als losse opruimstap: `contracten.review_status` en de oude inzetstatussen uit de database halen.
 - Klein, niet gedaan: een waarschuwing in de ontwikkelconsole na "Vastleggen" in het einde-blok (alleen in ontwikkelmodus; de app werkt).
+
+## Stand PR B (2 december 2026, avond)
+
+- Branch opnieuw gestart vanaf `main` (`1afeecb`, na merge PR #26), `vv/tarieven` overgenomen, concept-PR #27.
+- Bij het nalezen door de orchestrator erbij, elk met een test die zonder de fix faalt (`tests/tarief-via-historie.test.ts`):
+  - een gepland tarief gaat ook in bij een inzet waarvan het einde al is besloten maar die nog tot zijn einddatum doorloopt (was: alleen inzetten zonder eindbesluit);
+  - "Tarief op de inzet klopt" kan het bedrag op de inzet nooit veranderen: lukt gelijktrekken niet zonder dat te doen, dan gebeurt er niets.
+- Nog te doen: uitkomst hertest verwerken, eindcontrole in de draaiende app (`rapporten/eindcontrole-vereenvoudiging-B.log`), PR-beschrijving, PR uit concept.
