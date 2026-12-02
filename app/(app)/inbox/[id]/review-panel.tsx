@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { bedragNl, isoDatumsNaarNl } from "@/lib/rules/tekst";
+import { fmtDateShort } from "@/lib/format";
 import { useRouter } from "next/navigation";
 import type { ReviewProposal } from "@/lib/review/proposal";
 import type { ApprovePayload } from "@/lib/review/approve";
@@ -154,7 +156,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
     const patch = Object.fromEntries(Object.entries(waarden).filter(([, v]) => v !== null && v !== undefined));
     return beschermBestaandContract(patch, huidig, { isTariefdocument, overschrijven, indexatieToelichting: contract.indexatieToelichting, indexatieKwartaal: contract.indexatieKwartaal });
   })();
-  const toon = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : /^[0-9a-f-]{36}$/.test(String(v)) ? "(gekoppeld)" : String(v));
+  const toon = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : /^[0-9a-f-]{36}$/.test(String(v)) ? "(gekoppeld)" : isoDatumsNaarNl(String(v)));
   const setK = upd(setKlant);
   const setP = upd(setProject);
   const str = (v: string) => (v.trim() === "" ? null : v);
@@ -190,7 +192,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
     <div className="space-y-6">
       {proposal.parseFout ? (
         <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          De extractie week af van het verwachte formaat ({proposal.parseFout}). Controleer de velden extra goed.
+          De mail kon niet helemaal worden gelezen ({proposal.parseFout}). Controleer de velden extra goed.
         </div>
       ) : null}
 
@@ -563,7 +565,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   <div className="min-w-56 flex-1">
                     <div className="font-medium">{it.label}</div>
                     <div className="text-xs text-muted-foreground">
-                      {it.functie ? `${it.functie} · ` : ""}huidig tarief: {it.huidigTarief !== null ? `€ ${it.huidigTarief.toFixed(2)}` : "onbekend"}
+                      {it.functie ? `${it.functie} · ` : ""}huidig tarief: {it.huidigTarief !== null ? bedragNl(it.huidigTarief) : "onbekend"}
                     </div>
                   </div>
                   <select
@@ -578,7 +580,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     <option value="">Handmatig bedrag</option>
                     {tarieven.map((t, idx) => (
                       <option key={idx} value={idx}>
-                        {t.functie ?? "Tarief"} · € {t.bedrag.toFixed(2)}
+                        {t.functie ?? "Tarief"} · {bedragNl(t.bedrag)}
                       </option>
                     ))}
                   </select>
@@ -587,13 +589,13 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   <Input type="date" className="h-8 w-40" value={it.geldigVanaf ?? ""} onChange={(ev) => set({ geldigVanaf: str(ev.target.value) })} />
                   {it.huidigTarief !== null && it.bedrag < it.huidigTarief ? (
                     <div className="w-full text-xs font-medium text-amber-800">
-                      Let op: lager dan het huidige tarief (€ {it.huidigTarief.toFixed(2)} → € {it.bedrag.toFixed(2)}); niet vanzelf aangevinkt. Vink alleen aan als dat klopt.
+                      Let op: lager dan het huidige tarief ({bedragNl(it.huidigTarief)} → {bedragNl(it.bedrag)}); niet vanzelf aangevinkt. Vink alleen aan als dat klopt.
                     </div>
                   ) : null}
                   {it.startdatum && it.geldigVanaf && it.geldigVanaf < it.startdatum ? (
-                    <div className="w-full text-xs text-amber-800">De inzet start pas op {it.startdatum}: de ingangsdatum wordt begrensd op die startdatum.</div>
+                    <div className="w-full text-xs text-amber-800">De inzet start pas op {fmtDateShort(it.startdatum)}: de ingangsdatum wordt begrensd op die startdatum.</div>
                   ) : it.geldigVanaf && it.geldigVanaf > today ? (
-                    <div className="w-full text-xs text-muted-foreground">Gaat in op {it.geldigVanaf}: tot dan blijft het huidige tarief gelden (gepland).</div>
+                    <div className="w-full text-xs text-muted-foreground">Gaat in op {fmtDateShort(it.geldigVanaf)}: tot dan blijft het huidige tarief gelden (gepland).</div>
                   ) : null}
                 </div>
               );
@@ -704,7 +706,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     {isVerlaging(idx) ? (
                       <label className="mt-1 flex items-start gap-1 text-xs font-medium text-amber-800">
                         <input type="checkbox" checked={verlagingAkkoord[idx]} onChange={(ev) => setVerlagingAkkoord((l) => l.map((x, i) => (i === idx ? ev.target.checked : x)))} />
-                        Let op: het tarief gaat omlaag van € {huidigTariefVan(idx)!.toFixed(2)} naar € {p.tarief!.toFixed(2)}. Vink aan als dat klopt.
+                        Let op: het tarief gaat omlaag van {bedragNl(huidigTariefVan(idx)!)} naar {bedragNl(p.tarief!)}. Vink aan als dat klopt.
                       </label>
                     ) : null}
                     {voorstel.tariefHistorie.length > 1 ? (
@@ -723,7 +725,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                         <ul className="mt-1 space-y-0.5">
                           {voorstel.tariefHistorie.map((h, i) => (
                             <li key={i} className={h.geldigVanaf > today ? "text-amber-800" : ""}>
-                              vanaf {h.geldigVanaf}: € {h.bedrag.toFixed(2)}
+                              vanaf {fmtDateShort(h.geldigVanaf)}: {bedragNl(h.bedrag)}
                               {h.toelichting ? ` · ${h.toelichting}` : ""}
                               {h.geldigVanaf > today ? " (gaat later in)" : ""}
                             </li>
@@ -778,7 +780,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
         {keuzeOpen ? <span className="text-sm text-amber-800">Kies eerst bij elke medewerker wie het is (bestaand of nieuw).</span> : null}
         {verlagingOpen ? <span className="text-sm text-amber-800">Bevestig eerst de tariefverlaging(en) hierboven.</span> : null}
         <Button onClick={submit} disabled={pending || alreadyApproved || !contract.nummer || keuzeOpen || verlagingOpen}>
-          {pending ? "Verwerken…" : alreadyApproved ? "Al goedgekeurd" : "Goedkeuren en verwerken"}
+          {pending ? "Bezig…" : alreadyApproved ? "Al afgehandeld" : "Goedkeuren: contract en inzetten opslaan"}
         </Button>
         {result ? (
           <span className={result.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { and, eq, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { emailsIn } from "@/lib/db/schema";
+import { auditLog, emailsIn } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth/current-user";
 import { gebruikersFout } from "@/lib/foutmelding";
 import { syncInbox } from "@/lib/intake/sync";
@@ -16,6 +16,9 @@ import { applyPlanning, type ApplyPlanningPayload } from "@/lib/review/apply-pla
 import { applyIndexatie, type ApplyIndexatiePayload } from "@/lib/review/apply-indexatie";
 import { applyInzetafspraak, type ApplyInzetafspraakPayload } from "@/lib/review/apply-inzetafspraak";
 import { terughalenMail } from "@/lib/review/mail-status";
+import { isoDatumsNaarNl } from "@/lib/rules/tekst";
+
+const aantal = (n: number, een: string, meer: string) => `${n} ${n === 1 ? een : meer}`;
 
 export async function syncNow(): Promise<ActionState> {
   await requireUser();
@@ -24,7 +27,7 @@ export async function syncNow(): Promise<ActionState> {
     revalidatePath("/inbox");
     return {
       ok: true,
-      message: `${r.nieuw} nieuwe mail(s) opgehaald${r.dubbel ? `, ${r.dubbel} dubbele gemarkeerd` : ""}${r.dubbelVerwerkt ? `; let op: ${r.dubbelVerwerkt} mail(s) zijn twee keer goedgekeurd (zie de melding bij de mail)` : ""}`,
+      message: `${aantal(r.nieuw, "nieuwe mail", "nieuwe mails")} opgehaald${r.dubbel ? `, ${r.dubbel} dubbele gemarkeerd` : ""}${r.dubbelVerwerkt ? `; let op: ${aantal(r.dubbelVerwerkt, "mail is", "mails zijn")} twee keer goedgekeurd (zie de melding bij de mail)` : ""}`,
     };
   } catch (err) {
     return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
@@ -38,7 +41,7 @@ export async function reprocessEmail(_prev: ActionState, formData: FormData): Pr
   if (!vorige) return { ok: false, message: "Deze mail bestaat niet (meer)." };
   // Een verwerkte mail niet terugzetten: opnieuw goedkeuren zou alles dubbel aanmaken (B-066).
   if (vorige.verwerkstatus === "verwerkt") {
-    return { ok: false, message: "Deze mail is al verwerkt; opnieuw verwerken zou alles dubbel aanmaken. Pas de gegevens aan op het contract of de inzet." };
+    return { ok: false, message: "Deze mail is al verwerkt; opnieuw laten lezen zou alles dubbel aanmaken. Pas de gegevens aan op het contract of de inzet." };
   }
   try {
     await db.update(emailsIn).set({ verwerkstatus: "nieuw", fout: null }).where(eq(emailsIn.id, id));
@@ -51,37 +54,40 @@ export async function reprocessEmail(_prev: ActionState, formData: FormData): Pr
     await processEmail(id);
     revalidatePath(`/inbox/${id}`);
     revalidatePath("/inbox");
-    return { ok: true, message: "Opnieuw verwerkt" };
+    return { ok: true, message: "Het voorstel is opnieuw gemaakt." };
   } catch (err) {
     // Mislukt (bv. geen taalmodel): de vorige status en het vorige voorstel blijven staan.
-    const message = gebruikersFout(err, "Opnieuw verwerken mislukt");
+    const message = gebruikersFout(err, "Opnieuw laten lezen mislukt");
     const hadVoorstel = Boolean(vorige.extractieJson) && vorige.verwerkstatus !== "nieuw";
     await db
       .update(emailsIn)
       .set(hadVoorstel ? { verwerkstatus: vorige.verwerkstatus, fout: vorige.fout } : { verwerkstatus: "fout", fout: message })
       .where(eq(emailsIn.id, id));
     revalidatePath(`/inbox/${id}`);
-    return { ok: false, message: hadVoorstel ? `Opnieuw verwerken mislukt (${message}); het vorige voorstel is bewaard.` : message };
+    return { ok: false, message: hadVoorstel ? `Opnieuw laten lezen mislukt (${message}); het vorige voorstel is bewaard.` : message };
   }
 }
 
 export async function ignoreEmail(formData: FormData) {
-  await requireUser();
+  const user = await requireUser();
   const id = String(formData.get("id"));
   // Een verwerkte mail blijft verwerkt.
-  await db
+  const rows = await db
     .update(emailsIn)
     .set({ verwerkstatus: "genegeerd" })
-    .where(and(eq(emailsIn.id, id), ne(emailsIn.verwerkstatus, "verwerkt")));
+    .where(and(eq(emailsIn.id, id), ne(emailsIn.verwerkstatus, "verwerkt"), ne(emailsIn.verwerkstatus, "genegeerd")))
+    .returning({ id: emailsIn.id });
+  // Vastleggen wie negeerde, zodat de mail "Genegeerd op … door …" kan tonen (W7).
+  if (rows.length) await db.insert(auditLog).values({ userId: user.id, actie: "email.genegeerd", entiteit: "email", entiteitId: id });
   revalidatePath(`/inbox/${id}`);
   revalidatePath("/inbox");
 }
 
 /** Haalt een genegeerde mail terug naar "te beoordelen" (B-114). */
 export async function restoreEmail(formData: FormData) {
-  await requireUser();
+  const user = await requireUser();
   const id = String(formData.get("id"));
-  await terughalenMail(id);
+  if (await terughalenMail(id)) await db.insert(auditLog).values({ userId: user.id, actie: "email.teruggehaald", entiteit: "email", entiteitId: id });
   revalidatePath(`/inbox/${id}`);
   revalidatePath("/inbox");
 }
@@ -96,7 +102,7 @@ export async function approveExtractionAction(payload: ApprovePayload): Promise<
     revalidatePath("/contracten");
     revalidatePath("/acties");
     revalidatePath("/");
-    return { ok: true, message: `Goedgekeurd en verwerkt${result.tariefMeldingen.length ? `. ${result.tariefMeldingen.join("; ")}.` : ""}`, contractId: result.contractId };
+    return { ok: true, message: `Goedgekeurd: contract en ${aantal(result.inzetIds.length, "inzet", "inzetten")} opgeslagen${result.tariefMeldingen.length ? `. ${result.tariefMeldingen.join("; ")}.` : ""}`, contractId: result.contractId };
   } catch (err) {
     return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
   }
@@ -111,8 +117,8 @@ export async function applyPlanningAction(payload: ApplyPlanningPayload): Promis
     revalidatePath("/inzetten");
     revalidatePath("/acties");
     revalidatePath("/");
-    const extra = r.contractActies.length ? `; ${r.contractActies.length} actie(s) om een contractverlenging op te vragen` : "";
-    return { ok: true, message: `${r.bijgewerkt.length} inzet(ten) bijgewerkt, ${r.overgeslagen.length} overgeslagen${extra}` };
+    const extra = r.contractActies.length ? `; ${aantal(r.contractActies.length, "actie", "acties")} om een contractverlenging op te vragen` : "";
+    return { ok: true, message: `Goedgekeurd: ${aantal(r.bijgewerkt.length, "inzet", "inzetten")} bijgewerkt${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen (${isoDatumsNaarNl(r.overgeslagen.join(", "))})` : ""}${extra}` };
   } catch (err) {
     return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
   }
@@ -129,7 +135,7 @@ export async function applyIndexatieAction(payload: ApplyIndexatiePayload): Prom
     revalidatePath("/");
     return {
       ok: true,
-      message: `${r.bijgewerkt.length} tarief(ven) bijgewerkt${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen` : ""}${r.correctieActies.length ? `; correctie-actie voor de facturatie aangemaakt` : ""}`,
+      message: `Goedgekeurd: ${aantal(r.bijgewerkt.length, "tarief", "tarieven")} bijgewerkt${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen (${isoDatumsNaarNl(r.overgeslagen.join("; "))})` : ""}${r.correctieActies.length ? `; correctie-actie voor de facturatie aangemaakt` : ""}`,
     };
   } catch (err) {
     return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
@@ -148,7 +154,7 @@ export async function applyInzetafspraakAction(payload: ApplyInzetafspraakPayloa
     revalidatePath("/");
     return {
       ok: true,
-      message: `${r.inzetIds.length} inzet(ten) vastgelegd met status "contract afwachten"${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen` : ""}; ${r.actieIds.length} actie(s) om de overeenkomst op te vragen`,
+      message: `Goedgekeurd: ${aantal(r.inzetIds.length, "inzet", "inzetten")} opgeslagen met status "contract afwachten"${r.overgeslagen.length ? `, ${r.overgeslagen.length} overgeslagen` : ""}; ${aantal(r.actieIds.length, "actie", "acties")} om het contract op te vragen`,
     };
   } catch (err) {
     return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };

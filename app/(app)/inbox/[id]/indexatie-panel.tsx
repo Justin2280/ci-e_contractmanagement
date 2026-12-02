@@ -122,7 +122,7 @@ export function IndexatiePanel({
                   ))}
               </select>
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid gap-2 sm:grid-cols-3">
               <label className="space-y-1 text-xs text-muted-foreground">
                 Percentage
                 <Input value={percentage} onChange={(ev) => setPercentage(ev.target.value)} className="h-8 text-xs" placeholder="3,0" />
@@ -249,7 +249,7 @@ export function IndexatiePanel({
 
       <div className="flex items-center gap-3">
         <Button onClick={submit} disabled={pending || alreadyApplied || !regels.some((r) => r.toepassen)}>
-          {pending ? "Verwerken…" : alreadyApplied ? "Al verwerkt" : "Indexatie verwerken"}
+          {pending ? "Bezig…" : alreadyApplied ? "Al afgehandeld" : "Goedkeuren: nieuwe tarieven toepassen"}
         </Button>
         {result ? <span className={result.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>{result.message}</span> : null}
       </div>

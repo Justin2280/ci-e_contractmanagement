@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { bedragNl } from "@/lib/rules/tekst";
 import { useRouter } from "next/navigation";
 import type { InzetafspraakProposal } from "@/lib/review/inzetafspraak-proposal";
 import type { ApplyInzetafspraakPayload } from "@/lib/review/apply-inzetafspraak";
@@ -94,7 +95,7 @@ export function InzetafspraakPanel({
   return (
     <div className="space-y-6">
       {proposal.parseFout ? (
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">De extractie week af van het verwachte formaat ({proposal.parseFout}).</div>
+        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">De mail kon niet helemaal worden gelezen ({proposal.parseFout}); controleer het voorstel extra goed.</div>
       ) : null}
 
       <div className="rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
@@ -275,7 +276,7 @@ export function InzetafspraakPanel({
                     <Input className="h-8 text-xs" value={p.tarief ?? ""} onChange={(ev) => set({ tarief: num(ev.target.value) })} />
                     {v.basisTarief !== null && v.opslag ? (
                       <p className="text-xs text-muted-foreground">
-                        € {v.basisTarief.toFixed(2)} + € {v.opslag.toFixed(2)} {v.opslagToelichting ?? "opslag"}
+                        {bedragNl(v.basisTarief)} + {bedragNl(v.opslag)} {v.opslagToelichting ?? "opslag"}
                       </p>
                     ) : null}
                   </F>
@@ -298,7 +299,7 @@ export function InzetafspraakPanel({
       <div className="flex items-center gap-3">
         {keuzeOpen ? <span className="text-sm text-amber-800">Kies eerst bij elke medewerker wie het is (bestaand of nieuw).</span> : null}
         <Button onClick={submit} disabled={pending || alreadyApplied || keuzeOpen || !personen.some((p) => !p.overslaan)}>
-          {pending ? "Verwerken…" : alreadyApplied ? "Al verwerkt" : "Inzet vastleggen, contract afwachten"}
+          {pending ? "Bezig…" : alreadyApplied ? "Al afgehandeld" : "Goedkeuren: inzet aanmaken, contract afwachten"}
         </Button>
         {result ? <span className={result.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>{result.message}</span> : null}
       </div>

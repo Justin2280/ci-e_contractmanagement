@@ -20,6 +20,20 @@ export function bedragNl(n: number): string {
   return `€ ${BEDRAG.format(n)}`;
 }
 
+/**
+ * Afzendernaam zoals Outlook hem soms geeft ("Weert, Justin de") als "Justin de Weert", zodat de Inbox namen op één
+ * manier toont (3C-F26). Alleen bij precies één komma en een gewone persoonsnaam erachter; anders ongewijzigd.
+ */
+export function naamVoorAchter(naam: string | null | undefined): string | null {
+  if (!naam) return null;
+  const m = naam.trim().match(/^([^,]+),\s*([^,]+)$/u);
+  if (!m) return naam;
+  const [, achter, voor] = m;
+  if (!/^[\p{L}][\p{L}.'\- ]*$/u.test(voor) || !/^[\p{L}][\p{L}'\- ]*$/u.test(achter)) return naam;
+  if (/\b(b\.?v\.?|n\.?v\.?|v\.?o\.?f\.?)$/iu.test(voor.trim())) return naam;
+  return `${voor.trim()} ${achter.trim()}`;
+}
+
 /** Zet ISO-datums (jjjj-mm-dd) in een kant-en-klare zin om naar dd-mm-jjjj, voor tekst uit gedeelde hulpfuncties. */
 export function isoDatumsNaarNl(tekst: string): string {
   return tekst.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, "$3-$2-$1");
