@@ -65,11 +65,16 @@ describe("handmatige actie toevoegen (B-111)", () => {
 describe("toewijzen en afronden met terugkoppeling (B-116)", () => {
   it("wijst direct toe, ook aan niemand, en weigert een onbekende collega", async () => {
     const a = await db.query.acties.findFirst({ where: eq(acties.titel, "Bel Nancy") });
-    expect(await wijsActieToe({ id: a!.id, userId: "00000000-0000-4000-8000-000000000001" })).toEqual({ ok: true, message: "Toegewezen aan Test" });
+    expect(await wijsActieToe({ ids: [a!.id], userId: "00000000-0000-4000-8000-000000000001" })).toEqual({ ok: true, message: "Toegewezen aan Test" });
     expect((await db.query.acties.findFirst({ where: eq(acties.id, a!.id) }))?.toegewezenUserId).toBe("00000000-0000-4000-8000-000000000001");
-    expect(await wijsActieToe({ id: a!.id, userId: "" })).toEqual({ ok: true, message: "Toegewezen aan niemand" });
+    expect(await wijsActieToe({ ids: [a!.id], userId: "" })).toEqual({ ok: true, message: "Toegewezen aan niemand" });
     expect((await db.query.acties.findFirst({ where: eq(acties.id, a!.id) }))?.toegewezenUserId).toBeNull();
-    expect((await wijsActieToe({ id: a!.id, userId: "00000000-0000-4000-8000-0000000000ff" }))?.ok).toBe(false);
+    expect((await wijsActieToe({ ids: [a!.id], userId: "00000000-0000-4000-8000-0000000000ff" }))?.ok).toBe(false);
+    // Een hele kaart tegelijk: alle acties van de inzet krijgen dezelfde actiehouder.
+    const b = await db.query.acties.findFirst({ where: eq(acties.titel, "Alleen een titel") });
+    expect((await wijsActieToe({ ids: [a!.id, b!.id], userId: "00000000-0000-4000-8000-000000000001" }))?.ok).toBe(true);
+    for (const id of [a!.id, b!.id]) expect((await db.query.acties.findFirst({ where: eq(acties.id, id) }))?.toegewezenUserId).toBe("00000000-0000-4000-8000-000000000001");
+    await wijsActieToe({ ids: [a!.id, b!.id], userId: "" });
   });
 
   it("rondt af, negeert en heropent met een melding die de actie noemt", async () => {

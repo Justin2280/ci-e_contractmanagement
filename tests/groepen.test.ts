@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { groepVan, groepeerActies, HANDMATIGE_SOORTEN, isTevredenheid, splitsActies } from "@/lib/acties/groepen";
+import { groepVan, groepeerActies, HANDMATIGE_SOORTEN, isTevredenheid, kaartenPerOnderwerp, splitsActies } from "@/lib/acties/groepen";
 import { indexatieReferentie } from "@/lib/indexatie/kwartaal";
+import { bewakingSamenvatting } from "@/lib/acties/weergave";
 
 const a = (id: string, status: string, vervaldatum: string | null, opvolgenOp: string | null = null) => ({ id, status, vervaldatum, opvolgenOp });
 
@@ -57,6 +58,91 @@ describe("klanttevredenheid apart van de gewone acties", () => {
     for (const weg of ["urenbon_opvragen", "review_extractie", "opzegtermijn_let_op", "overeenkomst_opvragen", "tevredenheid_medewerker"]) {
       expect(HANDMATIGE_SOORTEN as readonly string[]).not.toContain(weg);
     }
+  });
+});
+
+describe("één kaart per inzet (3D-M3)", () => {
+  const today = "2026-12-02";
+  const r = (id: string, soort: string, status: string, vervaldatum: string | null, k: { inzetId?: string; contractId?: string; klantId?: string } = {}, opvolgenOp: string | null = null) => ({
+    id,
+    soort,
+    status,
+    vervaldatum,
+    opvolgenOp,
+    inzetId: k.inzetId ?? null,
+    contractId: k.contractId ?? null,
+    klantId: k.klantId ?? null,
+  });
+
+  it("bundelt de acties van één inzet in één kaart, in de groep van de dringendste actie", () => {
+    const { kaarten } = kaartenPerOnderwerp(
+      [
+        r("epker-verlenging", "verlenging_uitvragen", "verstuurd", "2026-11-12", { inzetId: "epker" }, "2026-11-29"),
+        r("epker-tarief", "indexatie_voorstellen", "open", "2026-12-02", { inzetId: "epker", contractId: "job" }),
+        r("epker-einde", "einde_beoordelen", "open", "2026-12-06", { inzetId: "epker" }),
+        r("boris", "verlenging_uitvragen", "open", "2026-12-17", { inzetId: "boris" }),
+        r("index", "indexatie_aanvragen", "open", "2026-12-18", { contractId: "vhb" }),
+        r("klaar", "einde_beoordelen", "afgerond", "2026-12-01", { inzetId: "jelle" }),
+      ],
+      today,
+    );
+    expect(kaarten.nu.map((k) => k.sleutel)).toEqual(["inzet:epker"]);
+    // Binnen de kaart: eerst wat nu moet, op datum; wat wacht op reactie onderaan.
+    expect(kaarten.nu[0].acties.map((a) => a.id)).toEqual(["epker-tarief", "epker-einde", "epker-verlenging"]);
+    expect(kaarten.binnenkort.map((k) => k.sleutel)).toEqual(["inzet:boris", "contract:vhb"]);
+    expect(kaarten.wacht).toEqual([]);
+  });
+
+  it("zet acties zonder inzet bij hun contract of klant, en losse acties apart", () => {
+    const { kaarten } = kaartenPerOnderwerp(
+      [
+        r("a", "indexatie_aanvragen", "open", "2026-12-03", { contractId: "c1" }),
+        r("b", "indexatie_verwerken", "open", "2026-12-04", { contractId: "c1" }),
+        r("c", "handmatig", "open", "2026-12-04", { klantId: "k1" }),
+        r("d", "handmatig", "open", "2026-12-05"),
+        r("e", "handmatig", "open", "2026-12-05"),
+        r("f", "verlenging_uitvragen", "verstuurd", "2026-11-01", { inzetId: "i9" }, "2026-12-20"),
+      ],
+      today,
+    );
+    expect(kaarten.nu.map((k) => [k.sleutel, k.acties.length])).toEqual([
+      ["contract:c1", 2],
+      ["klant:k1", 1],
+      ["actie:d", 1],
+      ["actie:e", 1],
+    ]);
+    expect(kaarten.wacht.map((k) => k.sleutel)).toEqual(["inzet:i9"]);
+  });
+
+  it("haalt de kwartaalcontroles eruit als één afvinklijst, in de groep van de dringendste", () => {
+    const res = kaartenPerOnderwerp(
+      [
+        r("k1", "einddatum_controleren", "open", "2026-10-15", { inzetId: "paul" }),
+        r("k2", "einddatum_controleren", "open", "2026-12-20", { inzetId: "sander" }),
+        r("t", "contract_opvragen", "open", "2026-12-02", { inzetId: "paul" }),
+        r("k3", "einddatum_controleren", "genegeerd", "2026-10-15", { inzetId: "jens" }),
+      ],
+      today,
+    );
+    expect(res.kwartaalcontrole.map((a) => a.id)).toEqual(["k1", "k2"]);
+    expect(res.kwartaalGroep).toBe("nu");
+    expect(res.kaarten.nu.map((k) => k.sleutel)).toEqual(["inzet:paul"]);
+    expect(res.kaarten.nu[0].acties.map((a) => a.id)).toEqual(["t"]);
+    expect(kaartenPerOnderwerp([], today)).toEqual({ kaarten: { nu: [], binnenkort: [], wacht: [] }, kwartaalcontrole: [], kwartaalGroep: null });
+  });
+});
+
+describe("bewaking indexatie en CBS in één zin (3C-F13)", () => {
+  const rij = (cijfer: number | null, status: string) => ({ cijfer, status });
+  it("noemt hoeveel cijfers bekend zijn en wat kan worden aangevraagd", () => {
+    expect(bewakingSamenvatting([rij(4.6, "kan_worden_uitgevraagd"), rij(null, "wacht_op_cbs")])).toBe(
+      "CBS-cijfer bekend voor 1 van 2 contracten; 1 indexatie kan worden aangevraagd.",
+    );
+    expect(bewakingSamenvatting([rij(4.6, "kan_worden_uitgevraagd"), rij(5, "kan_worden_uitgevraagd"), rij(5, "verwerkt")])).toBe(
+      "CBS-cijfer bekend voor 3 van 3 contracten; 2 indexaties kunnen worden aangevraagd.",
+    );
+    expect(bewakingSamenvatting([rij(null, "wacht_op_cbs")])).toBe("CBS-cijfer bekend voor 0 van 1 contract; er hoeft nu niets te worden aangevraagd.");
+    expect(bewakingSamenvatting([])).toBe("Geen contracten met indexatie volgens CBS.");
   });
 });
 

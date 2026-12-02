@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { acties, auditLog, contracten, indexatieWijze, users } from "@/lib/db/schema";
@@ -46,8 +46,10 @@ export async function zetActieStatus(input: { id: string; status: string }): Pro
   return { ok: true, message: `${STATUS_MELDING[status]}: ${bijgewerkt.titel}` };
 }
 
-/** Wijst een actie toe (of aan niemand) zodra de keuzelijst verandert; geen aparte knop (B-116, 3D-M3). */
-export async function wijsActieToe(input: { id: string; userId: string }): Promise<ActionState> {
+/**
+ * Wijst de acties van één kaart toe (of aan niemand) zodra de keuzelijst verandert; geen aparte knop (B-116, 3D-M3).
+ */
+export async function wijsActieToe(input: { ids: string[]; userId: string }): Promise<ActionState> {
   await requireUser();
   const userId = input.userId.trim() || null;
   let naam = "niemand";
@@ -56,7 +58,9 @@ export async function wijsActieToe(input: { id: string; userId: string }): Promi
     if (!u) return { ok: false, message: "Kies een collega uit de lijst." };
     naam = u.naam ?? u.email;
   }
-  const [bijgewerkt] = await db.update(acties).set({ toegewezenUserId: userId }).where(eq(acties.id, input.id)).returning({ id: acties.id });
+  const ids = input.ids.filter((id) => z.guid().safeParse(id).success);
+  if (ids.length === 0) return { ok: false, message: "Geen actie gekozen." };
+  const [bijgewerkt] = await db.update(acties).set({ toegewezenUserId: userId }).where(inArray(acties.id, ids)).returning({ id: acties.id });
   if (!bijgewerkt) return { ok: false, message: "Deze actie bestaat niet meer. Herlaad de pagina." };
   revalidate();
   return { ok: true, message: `Toegewezen aan ${naam}` };

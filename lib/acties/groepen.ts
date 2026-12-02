@@ -72,3 +72,68 @@ export function groepeerActies<T extends GroepActie>(rows: T[], today: string): 
   out.wacht.sort((a, b) => Number(opvolgen(b)) - Number(opvolgen(a)) || (a.opvolgenOp ?? "9999-12-31").localeCompare(b.opvolgenOp ?? "9999-12-31"));
   return out;
 }
+
+const RANG: Record<ActieGroep, number> = { nu: 0, binnenkort: 1, wacht: 2 };
+
+interface KaartActie extends GroepActie {
+  id: string;
+  soort: string;
+  inzetId: string | null;
+  contractId: string | null;
+  klantId: string | null;
+}
+
+/** Eén kaart op de Acties-pagina: alle open acties over dezelfde inzet (of hetzelfde contract / dezelfde klant). */
+export interface ActieKaart<T> {
+  sleutel: string;
+  groep: ActieGroep;
+  acties: T[];
+}
+
+/** Waar een actie over gaat: de inzet, anders het contract, anders de klant; anders staat hij alleen. */
+export function onderwerpSleutel(a: KaartActie): string {
+  if (a.inzetId) return `inzet:${a.inzetId}`;
+  if (a.contractId) return `contract:${a.contractId}`;
+  if (a.klantId) return `klant:${a.klantId}`;
+  return `actie:${a.id}`;
+}
+
+/**
+ * Groepeert open acties per inzet (3D-M3). Een kaart staat in de urgentiegroep van zijn dringendste actie;
+ * binnen de kaart staan de acties op urgentie en datum. De kwartaalcontroles ("Einddatum controleren") komen
+ * niet in de kaarten maar in één afvinklijst, die in de groep van zijn dringendste regel hoort.
+ */
+export function kaartenPerOnderwerp<T extends KaartActie>(
+  rows: T[],
+  today: string,
+): { kaarten: Record<ActieGroep, ActieKaart<T>[]>; kwartaalcontrole: T[]; kwartaalGroep: ActieGroep | null } {
+  const op = (a: GroepActie) => a.vervaldatum ?? "9999-12-31";
+  const perSleutel = new Map<string, Array<{ a: T; g: ActieGroep }>>();
+  const kwartaal: Array<{ a: T; g: ActieGroep }> = [];
+  for (const a of rows) {
+    const g = groepVan(a, today);
+    if (!g) continue;
+    if (a.soort === "einddatum_controleren") {
+      kwartaal.push({ a, g });
+      continue;
+    }
+    const k = onderwerpSleutel(a);
+    const lijst = perSleutel.get(k) ?? [];
+    lijst.push({ a, g });
+    perSleutel.set(k, lijst);
+  }
+  const kaarten: Record<ActieGroep, Array<{ kaart: ActieKaart<T>; op: string }>> = { nu: [], binnenkort: [], wacht: [] };
+  for (const [sleutel, lijst] of perSleutel) {
+    lijst.sort((x, y) => RANG[x.g] - RANG[y.g] || op(x.a).localeCompare(op(y.a)));
+    const groep = lijst[0].g;
+    kaarten[groep].push({ kaart: { sleutel, groep, acties: lijst.map((x) => x.a) }, op: op(lijst[0].a) });
+  }
+  const sorteer = (l: Array<{ kaart: ActieKaart<T>; op: string }>) => l.sort((x, y) => x.op.localeCompare(y.op)).map((x) => x.kaart);
+  kwartaal.sort((x, y) => op(x.a).localeCompare(op(y.a)));
+  const kwartaalGroep = kwartaal.length ? kwartaal.reduce<ActieGroep>((best, x) => (RANG[x.g] < RANG[best] ? x.g : best), "wacht") : null;
+  return {
+    kaarten: { nu: sorteer(kaarten.nu), binnenkort: sorteer(kaarten.binnenkort), wacht: sorteer(kaarten.wacht) },
+    kwartaalcontrole: kwartaal.map((x) => x.a),
+    kwartaalGroep,
+  };
+}

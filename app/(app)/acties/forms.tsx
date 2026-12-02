@@ -23,8 +23,11 @@ export function RunRulesButton() {
   );
 }
 
-/** Keuzelijst die direct opslaat (B-116): geen aparte knop, met een korte bevestiging ernaast. */
-export function Toewijzen({ id, userId, users }: { id: string; userId: string | null; users: Array<{ id: string; label: string }> }) {
+/**
+ * Keuzelijst die direct opslaat (B-116): geen aparte knop, met een korte bevestiging ernaast. Geldt voor alle
+ * acties van één kaart; hebben die verschillende actiehouders, dan staat er "Verschillend".
+ */
+export function Toewijzen({ ids, userId, users }: { ids: string[]; userId: string | null | "verschillend"; users: Array<{ id: string; label: string }> }) {
   const [waarde, setWaarde] = useOptimistic(userId ?? "");
   const [pending, start] = useTransition();
   const [melding, setMelding] = useState<{ ok: boolean; tekst: string } | null>(null);
@@ -39,12 +42,17 @@ export function Toewijzen({ id, userId, users }: { id: string; userId: string | 
           setMelding(null);
           start(async () => {
             setWaarde(nieuw);
-            const r = await wijsActieToe({ id, userId: nieuw });
+            const r = await wijsActieToe({ ids, userId: nieuw });
             setMelding({ ok: Boolean(r?.ok), tekst: r?.ok ? "Opgeslagen" : (r?.message ?? "Opslaan mislukt") });
           });
         }}
         className="h-8 max-w-40 rounded-md border bg-background px-2 text-xs"
       >
+        {waarde === "verschillend" ? (
+          <option value="verschillend" disabled>
+            Verschillend
+          </option>
+        ) : null}
         <option value="">Niemand</option>
         {users.map((u) => (
           <option key={u.id} value={u.id}>

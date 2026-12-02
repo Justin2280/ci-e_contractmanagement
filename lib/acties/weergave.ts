@@ -23,3 +23,18 @@ export function tevredenheidOntvanger(a: TevredenheidActie): string | null {
   const e = a.enquetes?.find((x) => x.ontvangerNaam || x.ontvangerEmail);
   return e ? (e.ontvangerNaam ?? e.ontvangerEmail) : null;
 }
+
+/** Eén regel in gewone taal boven de (ingeklapte) bewakingstabel op Acties (3C-F13). */
+export function bewakingSamenvatting(rijen: Array<{ cijfer: number | null; status: string }>): string {
+  if (rijen.length === 0) return "Geen contracten met indexatie volgens CBS.";
+  const bekend = rijen.filter((r) => r.cijfer !== null).length;
+  const aanvragen = rijen.filter((r) => r.status === "kan_worden_uitgevraagd").length;
+  const contracten = `${rijen.length} ${rijen.length === 1 ? "contract" : "contracten"}`;
+  const wat =
+    aanvragen === 0
+      ? "er hoeft nu niets te worden aangevraagd"
+      : aanvragen === 1
+        ? "1 indexatie kan worden aangevraagd"
+        : `${aanvragen} indexaties kunnen worden aangevraagd`;
+  return `CBS-cijfer bekend voor ${bekend} van ${contracten}; ${wat}.`;
+}
