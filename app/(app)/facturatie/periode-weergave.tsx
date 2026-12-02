@@ -9,6 +9,10 @@ import { fmtDateShort } from "@/lib/format";
 import { buren, openInEerderePeriodes } from "@/lib/facturatie/scherm";
 import { togglePeriode } from "./actions";
 import { IedereenGefactureerdKnop, Opmerking, Vinkje } from "./forms";
+import { cn } from "@/lib/utils";
+
+/** Op smal scherm is een regel een raster: medewerker | urenbon | gefactureerd, en daaronder de opmerking over de hele breedte. */
+const SMAL_RIJ = "max-md:grid max-md:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem]";
 
 type PeriodeKort = { id: string; jaar: number; nummer: number; startdatum: string; einddatum: string; weken: string | null; status: string; regels: Array<{ gefactureerd: boolean }> };
 
@@ -110,9 +114,10 @@ export async function PeriodeWeergave({ id, periodes }: { id: string; periodes: 
       ) : null}
 
       <div className="overflow-x-auto rounded-lg border">
-        <Table>
-          <TableHeader>
-            <TableRow>
+        {/* Smal scherm: elke regel als raster met de opmerking op een eigen regel onder de vinkjes, zodat alles in beeld is. */}
+        <Table className="max-md:block">
+          <TableHeader className="max-md:block">
+            <TableRow className={SMAL_RIJ}>
               <TableHead>Medewerker</TableHead>
               <TableHead className="hidden md:table-cell">Klant / project</TableHead>
               <TableHead className="text-center">
@@ -123,10 +128,10 @@ export async function PeriodeWeergave({ id, periodes }: { id: string; periodes: 
                 <span className="md:hidden">Gefact.</span>
                 <span className="hidden md:inline">Gefactureerd</span>
               </TableHead>
-              <TableHead>Opmerking</TableHead>
+              <TableHead className="hidden md:table-cell">Opmerking</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody className="max-md:block">
             {regels.map((r) => {
               const klant = r.inzet.klant;
               const eisen = [klant?.portal ? (/^portal/i.test(klant.portal) ? klant.portal : `Portal: ${klant.portal}`) : null, klant?.factuurEisen?.trim() || null].filter(Boolean).join(" · ");
@@ -142,7 +147,7 @@ export async function PeriodeWeergave({ id, periodes }: { id: string; periodes: 
                 </>
               );
               return (
-                <TableRow key={r.id} className={r.gefactureerd ? "bg-emerald-50/50" : !r.urenbonOntvangen ? "bg-amber-50/40" : ""}>
+                <TableRow key={r.id} className={cn(SMAL_RIJ, r.gefactureerd ? "bg-emerald-50/50" : !r.urenbonOntvangen ? "bg-amber-50/40" : "")}>
                   <TableCell className="whitespace-normal align-top font-medium md:whitespace-nowrap">
                     <Link href={`/inzetten/${r.inzetId}`} className="hover:underline">
                       {r.inzet.medewerker.naam}
@@ -156,14 +161,14 @@ export async function PeriodeWeergave({ id, periodes }: { id: string; periodes: 
                   <TableCell className="text-center align-top">
                     <Vinkje id={r.id} veld="gefactureerd" waarde={r.gefactureerd} label={`${r.inzet.medewerker.naam} gefactureerd`} />
                   </TableCell>
-                  <TableCell className="align-top">
+                  <TableCell className="align-top max-md:col-span-3 max-md:pt-0">
                     <Opmerking id={r.id} waarde={r.opmerking ?? ""} />
                   </TableCell>
                 </TableRow>
               );
             })}
             {regels.length === 0 ? (
-              <TableRow>
+              <TableRow className="max-md:block">
                 <TableCell colSpan={5} className="py-6 text-center text-muted-foreground">
                   Nog niemand aan het werk in deze periode.
                 </TableCell>
