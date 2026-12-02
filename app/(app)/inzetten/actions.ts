@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { auditLog, inzetten, inzetStatus, einddatumType, klanten, projecten, tarieven } from "@/lib/db/schema";
+import { auditLog, contracten, inzetten, inzetStatus, einddatumType, klanten, projecten, tarieven } from "@/lib/db/schema";
 import { and } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/current-user";
@@ -170,6 +170,14 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
   revalidatePath(`/inzetten/${data.id}`);
   revalidatePath("/medewerkers");
   revalidatePath("/");
+  // Andere klant gekozen terwijl het gekoppelde contract bij de vorige klant hoort: niet stil laten staan (B-101).
+  const nieuweKlantId = data.klantId === undefined ? current.klantId : data.klantId;
+  if (nieuweKlantId !== current.klantId && current.contractId) {
+    const contract = await db.query.contracten.findFirst({ where: eq(contracten.id, current.contractId), with: { klant: true } });
+    if (contract?.klantId && contract.klantId !== nieuweKlantId) {
+      return { ok: true, message: `Opgeslagen. Let op: het gekoppelde contract ${contract.nummer ?? ""} hoort bij ${contract.klant?.naam ?? "een andere klant"}. Controleer of dat nog klopt; contactpersoon en projectleider zijn leeggemaakt.`.replace("  ", " ") };
+    }
+  }
   return { ok: true, message: "Opgeslagen" };
 }
 

@@ -9,7 +9,7 @@ vi.mock("@/lib/auth/current-user", () => ({ requireUser: async () => ({ id: null
 
 const { db } = await import("@/lib/db");
 const { runMigrations } = await import("@/lib/db/migrate");
-const { inzetten, klanten, medewerkers, tarieven } = await import("@/lib/db/schema");
+const { contactpersonen, contracten, inzetten, klanten, medewerkers, tarieven } = await import("@/lib/db/schema");
 const { updateInzet } = await import("@/app/(app)/inzetten/actions");
 
 /** De velden zoals het inzetformulier ze verstuurt; een niet-aangevinkt vakje zit niet in de formulierdata. */
@@ -61,6 +61,22 @@ describe("inzet opslaan", () => {
     expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId) }))?.startdatumVoorlopig).toBe(true);
     expect(await updateInzet(null, formulier(inzetId))).toMatchObject({ ok: true });
     expect((await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId) }))?.startdatumVoorlopig).toBe(false);
+  });
+
+  it("B-101: bij een andere klant worden de contacten losgekoppeld en waarschuwt de melding voor het contract van de vorige klant", async () => {
+    const [oud] = await db.insert(klanten).values({ naam: "Oude Klant", naamGenormaliseerd: "oude klant" }).returning();
+    const [nieuw] = await db.insert(klanten).values({ naam: "Nieuwe Klant", naamGenormaliseerd: "nieuwe klant" }).returning();
+    const [m] = await db.insert(medewerkers).values({ naam: "Wissel Klant", naamGenormaliseerd: "klant wissel" }).returning();
+    const [cp] = await db.insert(contactpersonen).values({ klantId: oud.id, naam: "Piet Oud" }).returning();
+    const [c] = await db.insert(contracten).values({ nummer: "OUD-1", klantId: oud.id }).returning();
+    const [i] = await db
+      .insert(inzetten)
+      .values({ medewerkerId: m.id, klantId: oud.id, contractId: c.id, contactpersoonId: cp.id, enqueteContactpersoonId: cp.id, status: "actief", startdatum: "2026-10-12", einddatumType: "einde_opdracht" })
+      .returning();
+    const r = await updateInzet(null, formulier(i.id, { klantId: nieuw.id, contactpersoonId: cp.id, enqueteContactpersoonId: cp.id }));
+    expect(r).toMatchObject({ ok: true });
+    expect(r?.message).toContain("OUD-1 hoort bij Oude Klant");
+    expect(await db.query.inzetten.findFirst({ where: eq(inzetten.id, i.id) })).toMatchObject({ klantId: nieuw.id, contactpersoonId: null, enqueteContactpersoonId: null, contractId: c.id });
   });
 
   it("B-100: bij een handmatig gewijzigd tarief blijft het oorspronkelijke tarief in de historie staan, en twee keer opslaan stapelt niet", async () => {

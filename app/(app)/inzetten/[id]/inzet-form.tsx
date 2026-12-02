@@ -87,6 +87,10 @@ function InzetVelden({
   const v = formulierWaarden(state);
   const [klantId, setKlantId] = useState(v.tekst("klantId", inzet.klantId));
   const projectenVanKlant = projecten.filter((p) => p.klantId === klantId);
+  // Andere klant gekozen: de contacten in de lijst horen bij de oude klant en worden bij opslaan losgekoppeld (B-101).
+  const klantGewijzigd = klantId !== (inzet.klantId ?? "");
+  const contactKeuzes = klantGewijzigd ? [] : contactpersonen;
+  const geenContactTekst = klantGewijzigd ? "— kies na het opslaan (andere klant)" : null;
   // Gevulde velden onder "Meer velden" staan als korte samenvatting in de kop van het blok.
   const contactNaam = contactpersonen.find((c) => c.id === inzet.contactpersoonId)?.label.replace(/\s*\(.*\)$/, "");
   const samenvatting = [
@@ -177,8 +181,8 @@ function InzetVelden({
         </Field>
         <Field label="Projectleider" htmlFor="enqueteContactpersoonId">
           <select id="enqueteContactpersoonId" name="enqueteContactpersoonId" defaultValue={v.tekst("enqueteContactpersoonId", inzet.enqueteContactpersoonId)} className={selectClass}>
-            <option value="">— automatisch (leidinggevende / contactpersoon)</option>
-            {contactpersonen.map((c) => (
+            <option value="">{geenContactTekst ?? "— automatisch (leidinggevende / contactpersoon)"}</option>
+            {contactKeuzes.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.label}
               </option>
@@ -196,8 +200,8 @@ function InzetVelden({
         <div className="grid gap-4 border-t p-3 md:grid-cols-2">
           <Field label="Contactpersoon klant" htmlFor="contactpersoonId">
             <select id="contactpersoonId" name="contactpersoonId" defaultValue={v.tekst("contactpersoonId", inzet.contactpersoonId)} className={selectClass}>
-              <option value="">—</option>
-              {contactpersonen.map((c) => (
+              <option value="">{geenContactTekst ?? "—"}</option>
+              {contactKeuzes.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.label}
                 </option>
