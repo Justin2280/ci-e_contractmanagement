@@ -1,7 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { claimMailVoorVerwerken } from "./mail-status";
 import { db as defaultDb, type Db } from "@/lib/db";
-import { acties, auditLog, contactpersonen, emailsIn, inzetten, klanten, projecten, tarieven } from "@/lib/db/schema";
+import { acties, auditLog, contactpersonen, inzetten, klanten, projecten, tarieven } from "@/lib/db/schema";
 import { normalizeCompanyName } from "@/lib/normalize";
 import { vindOfMaakMedewerker } from "./medewerker";
 import { vindContact, vindProject } from "./koppelen";
@@ -68,6 +69,8 @@ export async function applyInzetafspraak(
   const p = ApplyInzetafspraakSchema.parse(payload);
   const today = opts.today ?? todayIso();
   return database.transaction(async (tx) => {
+    // Eenmalig: een al verwerkte of genegeerde mail wordt geweigerd (B-066, B-114).
+    await claimMailVoorVerwerken(tx, p.emailId);
     let klantId = p.klantId;
     if (!klantId && p.nieuweKlantNaam) {
       const norm = normalizeCompanyName(p.nieuweKlantNaam);
@@ -185,7 +188,6 @@ export async function applyInzetafspraak(
         .where(and(inArray(acties.inzetId, inzetIds), eq(acties.soort, "contract_opvragen"), inArray(acties.status, ["open", "conceptmail_klaar"])));
     }
 
-    await tx.update(emailsIn).set({ verwerkstatus: "verwerkt" }).where(eq(emailsIn.id, p.emailId));
     await tx.insert(auditLog).values({
       userId,
       actie: "inzetafspraak.toegepast",

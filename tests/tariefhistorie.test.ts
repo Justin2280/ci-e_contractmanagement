@@ -114,9 +114,11 @@ describe("tariefhistorie uit een werkopdracht", () => {
     ]);
     expect(rows[3].bron).toContain("verlenging en tariefaanpassing");
 
-    // Opnieuw goedkeuren maakt geen dubbele rijen.
+    // Dezelfde mail nogmaals goedkeuren wordt geweigerd (B-066); hetzelfde document in een tweede mail maakt geen dubbele rijen.
     const p2 = await buildReviewProposal(mail, await ctx());
-    await approveExtraction(payloadFrom(mailId, p2), userId);
+    await expect(approveExtraction(payloadFrom(mailId, p2), userId)).rejects.toThrow(/al verwerkt/);
+    const [kopie] = await db.insert(emailsIn).values({ graphMessageId: "tariefhistorie-kopie", verwerkstatus: "te_beoordelen", extractieJson: mail.extractieJson }).returning();
+    await approveExtraction(payloadFrom(kopie.id, p2), userId);
     expect(await db.query.tarieven.findMany({ where: (t, { eq }) => eq(t.inzetId, inzetId) })).toHaveLength(4);
   });
 

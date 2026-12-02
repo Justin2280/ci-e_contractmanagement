@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { db } from "@/lib/db";
 import { emailsIn } from "@/lib/db/schema";
 import { fmtDate } from "@/lib/format";
-import { ignoreEmail } from "../actions";
+import { ignoreEmail, restoreEmail } from "../actions";
 import { ReprocessButton } from "./reprocess-button";
 import { ReviewPanel } from "./review-panel";
 import { listKlanten, listMedewerkers, listContracten, listUsers } from "@/lib/queries/master";
@@ -45,6 +45,8 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
   const indexatie = isIndexatie ? await buildIndexatieProposal(email, { klanten, medewerkers }) : null;
   const afspraak = isAfspraak ? await buildInzetafspraakProposal(email, { klanten, medewerkers }) : null;
   const staleProcessing = isStaleProcessing(email);
+  // Verwerkt of genegeerd: het voorstel is niet (meer) goed te keuren (B-066, B-114).
+  const afgehandeld = email.verwerkstatus === "verwerkt" || email.verwerkstatus === "genegeerd";
 
   return (
     <div className="space-y-6">
@@ -55,7 +57,14 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
           <div className="flex items-center gap-2">
             <MailStatusBadge status={email.verwerkstatus} />
             <ReprocessButton id={email.id} />
-            {email.verwerkstatus !== "verwerkt" ? (
+            {email.verwerkstatus === "genegeerd" ? (
+              <form action={restoreEmail}>
+                <input type="hidden" name="id" value={email.id} />
+                <Button type="submit" variant="outline">
+                  Terughalen
+                </Button>
+              </form>
+            ) : email.verwerkstatus !== "verwerkt" ? (
               <form action={ignoreEmail}>
                 <input type="hidden" name="id" value={email.id} />
                 <Button type="submit" variant="ghost">
@@ -70,6 +79,11 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
       {email.fout ? (
         <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">
           <strong>Fout bij verwerken:</strong> {email.fout}
+        </div>
+      ) : null}
+      {email.verwerkstatus === "genegeerd" ? (
+        <div className="rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
+          Deze mail is genegeerd en kan zo niet worden goedgekeurd. Klik op ‘Terughalen’ om hem weer te beoordelen.
         </div>
       ) : null}
       {staleProcessing ? (
@@ -123,7 +137,7 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
             <InzetafspraakPanel
               emailId={email.id}
               proposal={afspraak}
-              alreadyApplied={email.verwerkstatus === "verwerkt"}
+              alreadyApplied={afgehandeld}
               options={{
                 klanten: klanten.map((k) => ({ id: k.id, label: k.naam })),
                 medewerkers: medewerkers.map((m) => ({ id: m.id, label: m.actief ? m.naam : `${m.naam} (uit dienst)` })),
@@ -134,7 +148,7 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
             <IndexatiePanel
               emailId={email.id}
               proposal={indexatie}
-              alreadyApplied={email.verwerkstatus === "verwerkt"}
+              alreadyApplied={afgehandeld}
               options={{
                 klanten: klanten.map((k) => ({ id: k.id, label: k.naam })),
                 medewerkers: medewerkers.map((m) => ({ id: m.id, label: m.actief ? m.naam : `${m.naam} (uit dienst)` })),
@@ -144,7 +158,7 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
             <PlanningPanel
               emailId={email.id}
               proposal={planning}
-              alreadyApplied={email.verwerkstatus === "verwerkt"}
+              alreadyApplied={afgehandeld}
               options={{
                 klanten: klanten.map((k) => ({ id: k.id, label: k.naam })),
                 medewerkers: medewerkers.map((m) => ({ id: m.id, label: m.actief ? m.naam : `${m.naam} (uit dienst)` })),
@@ -154,7 +168,7 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
             <ReviewPanel
               emailId={email.id}
               proposal={proposal}
-              alreadyApproved={email.verwerkstatus === "verwerkt"}
+              alreadyApproved={afgehandeld}
               options={{
                 klanten: klanten.map((k) => ({ id: k.id, label: k.naam })),
                 medewerkers: medewerkers.map((m) => ({ id: m.id, label: m.actief ? m.naam : `${m.naam} (uit dienst)` })),

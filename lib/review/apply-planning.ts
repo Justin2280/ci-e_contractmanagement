@@ -1,7 +1,8 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { claimMailVoorVerwerken } from "./mail-status";
 import { db as defaultDb, type Db } from "@/lib/db";
-import { acties, auditLog, contactpersonen, emailsIn, inzetten } from "@/lib/db/schema";
+import { acties, auditLog, contactpersonen, inzetten } from "@/lib/db/schema";
 import { effectiveContract } from "@/lib/contracts/effective";
 import { vindContact } from "./koppelen";
 
@@ -51,6 +52,8 @@ export async function applyPlanning(payload: ApplyPlanningPayload, userId: strin
   const p = ApplyPlanningSchema.parse(payload);
   const today = new Date().toISOString().slice(0, 10);
   return database.transaction(async (tx) => {
+    // Eenmalig: een al verwerkte of genegeerde mail wordt geweigerd (B-066, B-114).
+    await claimMailVoorVerwerken(tx, p.emailId);
     const bijgewerkt: string[] = [];
     const overgeslagen: string[] = [];
     const contractActies: string[] = [];
@@ -123,7 +126,6 @@ export async function applyPlanning(payload: ApplyPlanningPayload, userId: strin
       else if (!dup.email && p.contactpersoon.email) await tx.update(contactpersonen).set({ email: p.contactpersoon.email }).where(eq(contactpersonen.id, dup.id));
     }
 
-    await tx.update(emailsIn).set({ verwerkstatus: "verwerkt" }).where(eq(emailsIn.id, p.emailId));
     await tx.insert(auditLog).values({ userId, actie: "planning.toegepast", entiteit: "email", entiteitId: p.emailId, details: { bijgewerkt, overgeslagen, contractActies } });
     return { bijgewerkt, overgeslagen, contractActies };
   });

@@ -44,6 +44,8 @@ export async function verhuisContractNaarKlant(tx: Tx, contract: { id: string; k
     // Klanttevredenheid: de projectleider hoort bij de oude klant; open uitnodigingen en hun acties gaan mee naar de
     // nieuwe klant, en een nog niet verstuurde uitnodiging krijgt bij het concept een nieuwe ontvanger.
     await tx.update(inzetten).set({ enqueteContactpersoonId: null }).where(inArray(inzetten.id, verhuisdIds));
+    // Ook de contactpersoon van de inzet hoort bij de oude klant (B-080).
+    await tx.update(inzetten).set({ contactpersoonId: null }).where(inArray(inzetten.id, verhuisdIds));
     const open = await tx.query.enquetes.findMany({ where: and(inArray(enquetes.inzetId, verhuisdIds), inArray(enquetes.status, ["klaar", "verstuurd", "andere_persoon"])) });
     for (const e of open) {
       await tx

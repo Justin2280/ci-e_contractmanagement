@@ -6,6 +6,7 @@ import { verwerkIndexatie } from "@/lib/indexatie/verwerk";
 import { afzenderUitThread } from "@/lib/acties/correspondentie";
 import { todayIso } from "@/lib/format";
 import { vindContact } from "./koppelen";
+import { claimMailVoorVerwerken } from "./mail-status";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -42,6 +43,15 @@ export interface ApplyIndexatieResult {
  */
 export async function applyIndexatie(payload: ApplyIndexatiePayload, userId: string | null, database: Db = defaultDb, opts: { today?: string } = {}): Promise<ApplyIndexatieResult> {
   const p = ApplyIndexatieSchema.parse(payload);
+  // Alles in één transactie (B-078): faalt één contract, dan is er niets half toegepast en blijft de mail te beoordelen.
+  // `verwerkIndexatie` opent per contract een geneste transactie (savepoint) op deze transactie.
+  return database.transaction(async (tx) => {
+    await claimMailVoorVerwerken(tx, p.emailId);
+    return pasIndexatieToe(p, userId, tx as unknown as Db, opts);
+  });
+}
+
+async function pasIndexatieToe(p: ApplyIndexatiePayload, userId: string | null, database: Db, opts: { today?: string }): Promise<ApplyIndexatieResult> {
   const bijgewerkt: string[] = [];
   const overgeslagen: string[] = [];
   const correctieActies: string[] = [];
@@ -103,7 +113,6 @@ export async function applyIndexatie(payload: ApplyIndexatiePayload, userId: str
     if (r.correctieActieId) correctieActies.push(r.correctieActieId);
   }
 
-  await database.update(emailsIn).set({ verwerkstatus: "verwerkt" }).where(eq(emailsIn.id, p.emailId));
   await database.insert(auditLog).values({
     userId,
     actie: "indexatie.toegepast",

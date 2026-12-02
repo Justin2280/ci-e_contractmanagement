@@ -163,7 +163,10 @@ describe("inzetafspraak terwijl het contract nog volgt", () => {
     const mail = (await db.query.emailsIn.findFirst({ where: (e, { eq }) => eq(e.id, mailId) }))!;
     const p = await buildInzetafspraakProposal(mail, await ctx(), db);
     expect(p.personen[0].bestaandeInzetId).toBeTruthy(); // nu wél een lopende inzet bij deze klant
-    const r = await applyInzetafspraak(payloadFrom(p), userId, db, { today: "2026-09-11" });
+    // Dezelfde mail nogmaals toepassen wordt geweigerd (B-066); dezelfde afspraak in een tweede mail maakt geen tweede inzet.
+    await expect(applyInzetafspraak(payloadFrom(p), userId, db, { today: "2026-09-11" })).rejects.toThrow(/al verwerkt/);
+    const [kopie] = await db.insert(emailsIn).values({ graphMessageId: "afspraak-kopie", verwerkstatus: "te_beoordelen", extractieJson: mail.extractieJson }).returning();
+    const r = await applyInzetafspraak({ ...payloadFrom(p), emailId: kopie.id }, userId, db, { today: "2026-09-11" });
     expect(await db.query.inzetten.findMany()).toHaveLength(1);
     expect(r.actieIds).toHaveLength(0); // dedupeKey voorkomt een tweede actie
     expect(await db.query.acties.findMany({ where: (a, { eq }) => eq(a.soort, "overeenkomst_opvragen") })).toHaveLength(1);

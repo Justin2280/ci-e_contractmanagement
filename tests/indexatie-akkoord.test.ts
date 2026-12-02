@@ -133,8 +133,10 @@ describe("indexatie-akkoord (indexatiebon Mobilis)", () => {
     const ctx = { klanten: await db.query.klanten.findMany(), medewerkers: await db.query.medewerkers.findMany() };
     const p = await buildIndexatieProposal(mail, ctx, db);
     const regels = p.regels.map((r) => ({ naam: r.naam, inzetId: r.inzetId, nieuwTarief: r.nieuwTarief, toepassen: Boolean(r.inzetId && r.nieuwTarief !== null) }));
+    // De bon is al verwerkt (B-066): dezelfde bon komt in een latere mail nogmaals binnen.
+    const [kopie] = await db.insert(emailsIn).values({ graphMessageId: "indexatie-kopie", verwerkstatus: "te_beoordelen", bodyText: mail.bodyText, extractieJson: mail.extractieJson }).returning();
     await applyIndexatie(
-      { emailId: mailId, klantId: p.klantId, percentage: 3, ingangsdatum: "2025-01-01", akkoordOp: "2025-12-02", periodeTmWeek: "2025-W44", correcties: p.correcties, regels },
+      { emailId: kopie.id, klantId: p.klantId, percentage: 3, ingangsdatum: "2025-01-01", akkoordOp: "2025-12-02", periodeTmWeek: "2025-W44", correcties: p.correcties, regels },
       null,
       db,
       { today: "2026-09-16" },

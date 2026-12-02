@@ -1,11 +1,12 @@
 import { eq, inArray } from "drizzle-orm";
-import { inzetten, projecten, type Contract, type EmailIn, type Klant, type Medewerker } from "@/lib/db/schema";
+import { contracten, inzetten, projecten, type Contract, type EmailIn, type Klant, type Medewerker } from "@/lib/db/schema";
 import { db } from "@/lib/db";
 import { ContractExtractionSchema, type ContractExtraction } from "@/lib/llm/schemas";
 import { findByNumber, findByNumberOrAlias, findChildrenByPrefix, findParentByPrefix } from "@/lib/contracts/numbers";
 import { companyTokens, levenshtein, normalizeCompanyName, tokenOverlap } from "@/lib/normalize";
 import { matchMedewerker } from "./medewerker";
 import { vindProject } from "./koppelen";
+import { BESCHERMDE_CONTRACTVELDEN } from "@/lib/contracts/behoud-indexatie";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { todayIso } from "@/lib/format";
 
@@ -54,6 +55,8 @@ export interface ReviewProposal {
   klantWaarschuwing: string | null;
   /** Bestaand project van de klant met een (bijna) gelijke naam; wordt bij goedkeuren hergebruikt. */
   projectVoorstel: { id: string; naam: string } | null;
+  /** Huidige waarden van het voorgestelde bestaande contract (voor "nu → wordt"). */
+  bestaandContract: BestaandContract | null;
   bestaandContractId: string | null;
   /** Voorgesteld bovenliggend contract (exact op nummer of via nummer-prefix). */
   parentContractId: string | null;
@@ -69,6 +72,12 @@ export interface ReviewProposal {
   /** Lopende inzetten op het contract en zijn kinderen, met een voorgesteld nieuw tarief uit de tarieventabel. */
   inzetTariefVoorstellen: InzetTariefVoorstel[];
 }
+
+export type BestaandContract = Record<(typeof BESCHERMDE_CONTRACTVELDEN)[number], string | number | null> & {
+  nummer: string;
+  status: string;
+  nummerAlternatieven: string[];
+};
 
 export interface InzetTariefVoorstel {
   inzetId: string;
@@ -250,6 +259,16 @@ export async function buildReviewProposal(email: EmailIn, ctx: Context): Promise
     const k = ctx.klanten.find((x) => x.id === klantId);
     if (k) klantKandidaten.unshift({ id: k.id, label: k.naam, score: 1, sterk: false });
   }
+  // Huidige waarden van het bestaande contract: het scherm toont per veld "nu → wordt" (B-068).
+  const bestaandRij = bestaand ? await db.query.contracten.findFirst({ where: eq(contracten.id, bestaand.id) }) : undefined;
+  const bestaandContract: BestaandContract | null = bestaandRij
+    ? {
+        ...(Object.fromEntries(BESCHERMDE_CONTRACTVELDEN.map((v) => [v, bestaandRij[v] ?? null])) as Record<(typeof BESCHERMDE_CONTRACTVELDEN)[number], string | number | null>),
+        nummer: bestaandRij.nummer,
+        status: bestaandRij.status,
+        nummerAlternatieven: bestaandRij.nummerAlternatieven,
+      }
+    : null;
   // Project: een bestaand project van de klant met een bijna-gelijke naam wordt hergebruikt (B-077).
   const projectBijKlant = klantId && extractie.project?.naam ? vindProject(await db.query.projecten.findMany({ where: eq(projecten.klantId, klantId) }), extractie.project.naam) : null;
   const projectVoorstel = projectBijKlant ? { id: projectBijKlant.id, naam: projectBijKlant.naam } : null;
@@ -349,6 +368,7 @@ export async function buildReviewProposal(email: EmailIn, ctx: Context): Promise
     klantMatch,
     klantWaarschuwing,
     projectVoorstel,
+    bestaandContract,
     bestaandContractId: bestaand?.id ?? null,
     parentContractId: parent?.id ?? null,
     parentKandidaten,

@@ -1,6 +1,8 @@
-import { behoudIndexatieInstellingen } from "@/lib/contracts/behoud-indexatie";
+import { beschermBestaandContract } from "@/lib/contracts/behoud-indexatie";
+import { verhuisContractNaarKlant } from "@/lib/contracts/verhuis";
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
+import { claimMailVoorVerwerken } from "./mail-status";
 import { db } from "@/lib/db";
 import {
   acties,
@@ -9,7 +11,6 @@ import {
   contracten,
   contractSoort,
   einddatumType,
-  emailsIn,
   indexatieSoort,
   indexatieWijze,
   inzetten,
@@ -65,6 +66,8 @@ export const ApprovePayloadSchema = z.object({
     getekendOp: optDate,
     samenvatting: z.string().nullable(),
     pdfBijlageId: z.string().uuid().nullable(),
+    /** Bestaand contract: velden die de beoordelaar expliciet wil overschrijven (anders alleen lege velden aanvullen, B-068). */
+    overschrijven: z.array(z.string()).optional(),
   }),
   klant: z.object({
     id: z.string().uuid().nullable(),
@@ -119,6 +122,8 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
   const today = new Date().toISOString().slice(0, 10);
 
   return db.transaction(async (tx) => {
+    // Eenmalig: een al verwerkte of genegeerde mail wordt geweigerd (B-066, B-114).
+    await claimMailVoorVerwerken(tx, p.emailId);
     // Klant
     let klantId = p.klant.id;
     if (!klantId && p.klant.nieuweNaam) {
@@ -207,21 +212,37 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
       pdfBijlageId: p.contract.pdfBijlageId,
     };
     let contractId: string;
+    let contractNummer = p.contract.nummer;
     if (p.contract.bestaandContractId) {
       contractId = p.contract.bestaandContractId;
       const current = await tx.query.contracten.findFirst({ where: eq(contracten.id, contractId) });
+      if (!current) throw new Error("Het gekozen bestaande contract bestaat niet meer; kies het contract opnieuw.");
+      contractNummer = current.nummer;
       // Only overwrite with non-null values so a tarievenbrief does not wipe known data.
       const patch: Record<string, unknown> = Object.fromEntries(Object.entries(contractValues).filter(([, v]) => v !== null && v !== undefined));
-      // Een gekozen indexatiewijze/-kwartaal en een bekende clausule blijven staan als het model of het formulier alleen de standaard meegeeft.
-      behoudIndexatieInstellingen(patch, current, { indexatieToelichting: p.contract.indexatieToelichting, indexatieKwartaal: p.contract.indexatieKwartaal });
-      // Alternatieve kenmerken samenvoegen met wat al bekend is.
-      const bekend = current?.nummerAlternatieven ?? [];
-      patch.nummerAlternatieven = [...bekend, ...alternatieven.filter((a) => !bekend.some((b) => normalizeContractNumber(b) === normalizeContractNumber(a)))];
-      let notities = current?.notities?.replace("document nog niet gekoppeld.", "document gekoppeld.") ?? current?.notities ?? null;
+      // Niets stilletjes overschrijven (B-068): alleen lege velden aanvullen (bij een tarievenbrief/verlenging alleen de
+      // einddatum), plus wat de beoordelaar expliciet aanpaste; nummer en status blijven; indexatie-afspraken blijven.
+      beschermBestaandContract(patch, current, {
+        isTariefdocument,
+        overschrijven: [...(p.contract.overschrijven ?? []), ...(projectExpliciet ? ["projectId"] : [])],
+        indexatieToelichting: p.contract.indexatieToelichting,
+        indexatieKwartaal: p.contract.indexatieKwartaal,
+      });
+      // Het nummer van het bestaande contract blijft; een ander nummer uit het document wordt een alternatief kenmerk.
+      const bekend = current.nummerAlternatieven ?? [];
+      const nieuweAlternatieven = [...alternatieven, p.contract.nummer].filter(
+        (a, i, l) =>
+          normalizeContractNumber(a) !== normalizeContractNumber(current.nummer) &&
+          !bekend.some((b) => normalizeContractNumber(b) === normalizeContractNumber(a)) &&
+          l.findIndex((x) => normalizeContractNumber(x) === normalizeContractNumber(a)) === i,
+      );
+      patch.nummerAlternatieven = [...bekend, ...nieuweAlternatieven];
+      // Naar een andere klant: de inzetten (en hun project) gaan mee; contactpersonen van de oude klant gaan eraf (B-080).
+      if (klantId && current.klantId && current.klantId !== klantId) await verhuisContractNaarKlant(tx, current, klantId);
+      let notities = current.notities?.replace("document nog niet gekoppeld.", "document gekoppeld.") ?? current.notities ?? null;
       if (isTariefdocument) {
         // Een tarievenbrief/verlenging verandert het contract zelf niet van soort en vervangt het contractdocument niet.
         delete patch.soort;
-        if (current?.pdfBijlageId) delete patch.pdfBijlageId;
         const regel = `${p.contract.soort === "verlenging" ? "Verlenging" : "Tarievenbrief"} verwerkt op ${today}${p.contract.einddatum ? `, looptijd tot ${p.contract.einddatum}` : ""}.`;
         notities = notities ? `${notities}\n${regel}` : regel;
       }
@@ -315,7 +336,7 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
       const values = {
         medewerkerId,
         contractId,
-        contractnummerTekst: p.contract.nummer,
+        contractnummerTekst: contractNummer,
         klantId,
         projectId,
         functie: persoon.functie,
@@ -416,7 +437,6 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
         );
     }
 
-    await tx.update(emailsIn).set({ verwerkstatus: "verwerkt" }).where(eq(emailsIn.id, p.emailId));
     await tx.insert(auditLog).values({ userId, actie: "extractie.goedgekeurd", entiteit: "contract", entiteitId: contractId, details: { emailId: p.emailId, inzetIds, geindexeerd } });
     return { contractId, inzetIds, geindexeerd };
   });

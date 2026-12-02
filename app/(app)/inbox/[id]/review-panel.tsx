@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { BESCHERMDE_CONTRACTVELDEN, beschermBestaandContract, CONTRACTVELD_LABELS } from "@/lib/contracts/behoud-indexatie";
 import { CONTRACT_SOORT_LABELS, EINDDATUM_TYPE_LABELS, INDEXATIE_LABELS, INDEXATIE_WIJZE_LABELS } from "@/lib/labels";
 
 interface Option {
@@ -27,6 +28,7 @@ interface Options {
 
 type PersoonState = ApprovePayload["personen"][number];
 const NIEUW = "__nieuw__";
+const normalizeNummer = (n: string | null | undefined) => String(n ?? "").toUpperCase().replace(/\s+/g, "").replace(/[–—]/g, "-");
 type TariefState = ApprovePayload["contractTarieven"][number];
 type InzetTariefState = NonNullable<ApprovePayload["inzetTarieven"]>[number] & { label: string; huidigTarief: number | null; tariefIndex: number | null };
 
@@ -123,7 +125,25 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
   const keuzeOpen = personen.some((p, i) => !p.overslaan && medewerkerKeuze[i] === "");
 
   const upd = <T,>(setter: React.Dispatch<React.SetStateAction<T>>) => (patch: Partial<T>) => setter((s) => ({ ...s, ...patch }));
-  const setC = upd(setContract);
+  // Bestaand contract: velden die de beoordelaar zelf aanpast, worden overschreven; de rest alleen aangevuld als ze leeg zijn (B-068).
+  const [overschrijven, setOverschrijven] = useState<string[]>([]);
+  const setC = (patch: Partial<ApprovePayload["contract"]>) => {
+    setContract((c) => ({ ...c, ...patch }));
+    setOverschrijven((o) => [...new Set([...o, ...Object.keys(patch)])]);
+  };
+  const huidig = proposal.bestaandContract && contract.bestaandContractId === proposal.bestaandContractId ? proposal.bestaandContract : null;
+  const isTariefdocument = contract.soort === "tarievenbrief" || contract.soort === "verlenging";
+  const contractPreview = (() => {
+    if (!huidig) return null;
+    const waarden: Record<string, unknown> = {
+      ...Object.fromEntries(BESCHERMDE_CONTRACTVELDEN.filter((v) => v in contract).map((v) => [v, (contract as Record<string, unknown>)[v]])),
+      einddatum: contract.einddatumType === "vast" ? contract.einddatum : null,
+      indexatieWijze: contract.indexatieWijze ?? "vooraf",
+    };
+    const patch = Object.fromEntries(Object.entries(waarden).filter(([, v]) => v !== null && v !== undefined));
+    return beschermBestaandContract(patch, huidig, { isTariefdocument, overschrijven, indexatieToelichting: contract.indexatieToelichting, indexatieKwartaal: contract.indexatieKwartaal });
+  })();
+  const toon = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : /^[0-9a-f-]{36}$/.test(String(v)) ? "(gekoppeld)" : String(v));
   const setK = upd(setKlant);
   const setP = upd(setProject);
   const str = (v: string) => (v.trim() === "" ? null : v);
@@ -135,6 +155,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       emailId,
       contract: {
         ...contract,
+        overschrijven,
         contractnummerAlternatieven: alternatievenTekst
           .split(/[,;\n]/)
           .map((n) => n.trim())
@@ -183,8 +204,8 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </>
           ) : (
             <>
-              Dit is een tarievenbrief/verlenging voor een bestaand contract: soort en PDF van dat contract blijven staan, einddatum en indexatie worden bijgewerkt. De nieuwe
-              tarieven kun je hieronder op de lopende inzetten toepassen.
+              Dit is een tarievenbrief/verlenging voor een bestaand contract: alleen de einddatum wordt bijgewerkt; nummer, status, titel, startdatum, indexatie en
+              termijnen blijven staan tenzij je een veld zelf aanpast. De nieuwe tarieven kun je hieronder op de lopende inzetten toepassen.
             </>
           )}
         </div>
@@ -291,6 +312,40 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
           <CardTitle>Contract</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-2">
+          {huidig && contractPreview ? (
+            <div className="rounded-md border bg-muted/30 p-2 text-xs md:col-span-2">
+              <div className="mb-1 font-medium">Bestaand contract {huidig.nummer}: wat er verandert</div>
+              {normalizeNummer(contract.nummer) !== normalizeNummer(huidig.nummer) && contract.nummer ? (
+                <div>
+                  Nummer blijft <span className="font-mono">{huidig.nummer}</span>; <span className="font-mono">{contract.nummer}</span> wordt als alternatief nummer toegevoegd.
+                </div>
+              ) : null}
+              {huidig.status === "beeindigd" || huidig.status === "verlopen" ? <div>Status blijft “{huidig.status === "beeindigd" ? "beëindigd" : "verlopen"}”.</div> : null}
+              {contractPreview.wijzigingen.length === 0 ? <div className="text-muted-foreground">Geen wijzigingen aan de contractgegevens.</div> : null}
+              <ul>
+                {contractPreview.wijzigingen.map((w) => (
+                  <li key={w.veld}>
+                    {CONTRACTVELD_LABELS[w.veld] ?? w.veld}: nu {toon(w.nu)} → wordt <span className="font-medium">{toon(w.wordt)}</span>
+                  </li>
+                ))}
+              </ul>
+              {contractPreview.nietOvergenomen.length ? (
+                <div className="mt-1 text-muted-foreground">
+                  Blijft staan (staat al ingevuld{isTariefdocument ? "; een tarievenbrief/verlenging wijzigt alleen de einddatum" : ""}); vink aan om toch over te nemen:
+                  <ul>
+                    {contractPreview.nietOvergenomen.map((w) => (
+                      <li key={w.veld}>
+                        <label className="inline-flex items-center gap-1">
+                          <input type="checkbox" checked={false} onChange={() => setOverschrijven((o) => [...new Set([...o, w.veld])])} />
+                          {CONTRACTVELD_LABELS[w.veld] ?? w.veld}: nu {toon(w.nu)}, document {toon(w.wordt)}
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
           <F label="Bestaand contract bijwerken of nieuw">
             <select value={contract.bestaandContractId ?? ""} onChange={(ev) => setC({ bestaandContractId: str(ev.target.value) })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
               <option value="">Nieuw contract</option>

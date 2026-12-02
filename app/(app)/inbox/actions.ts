@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { emailsIn } from "@/lib/db/schema";
 import { requireUser } from "@/lib/auth/current-user";
@@ -15,6 +15,7 @@ import { approveExtraction, type ApprovePayload } from "@/lib/review/approve";
 import { applyPlanning, type ApplyPlanningPayload } from "@/lib/review/apply-planning";
 import { applyIndexatie, type ApplyIndexatiePayload } from "@/lib/review/apply-indexatie";
 import { applyInzetafspraak, type ApplyInzetafspraakPayload } from "@/lib/review/apply-inzetafspraak";
+import { terughalenMail } from "@/lib/review/mail-status";
 
 export async function syncNow(): Promise<ActionState> {
   await requireUser();
@@ -30,6 +31,12 @@ export async function syncNow(): Promise<ActionState> {
 export async function reprocessEmail(_prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireUser();
   const id = String(formData.get("id"));
+  const vorige = await db.query.emailsIn.findFirst({ where: eq(emailsIn.id, id) });
+  if (!vorige) return { ok: false, message: "Deze mail bestaat niet (meer)." };
+  // Een verwerkte mail niet terugzetten: opnieuw goedkeuren zou alles dubbel aanmaken (B-066).
+  if (vorige.verwerkstatus === "verwerkt") {
+    return { ok: false, message: "Deze mail is al verwerkt; opnieuw verwerken zou alles dubbel aanmaken. Pas de gegevens aan op het contract of de inzet." };
+  }
   try {
     await db.update(emailsIn).set({ verwerkstatus: "nieuw", fout: null }).where(eq(emailsIn.id, id));
     // Bijlagen opnieuw ophalen (bv. ingesloten berichten die een eerdere versie nog niet uitpakte).
@@ -46,17 +53,35 @@ export async function reprocessEmail(_prev: ActionState, formData: FormData): Pr
     revalidatePath("/inbox");
     return { ok: true, message: "Opnieuw verwerkt" };
   } catch (err) {
+    // Mislukt (bv. geen taalmodel): de vorige status en het vorige voorstel blijven staan.
     const message = gebruikersFout(err, "Opnieuw verwerken mislukt");
-    await db.update(emailsIn).set({ verwerkstatus: "fout", fout: message }).where(eq(emailsIn.id, id));
+    const hadVoorstel = Boolean(vorige.extractieJson) && vorige.verwerkstatus !== "nieuw";
+    await db
+      .update(emailsIn)
+      .set(hadVoorstel ? { verwerkstatus: vorige.verwerkstatus, fout: vorige.fout } : { verwerkstatus: "fout", fout: message })
+      .where(eq(emailsIn.id, id));
     revalidatePath(`/inbox/${id}`);
-    return { ok: false, message };
+    return { ok: false, message: hadVoorstel ? `Opnieuw verwerken mislukt (${message}); het vorige voorstel is bewaard.` : message };
   }
 }
 
 export async function ignoreEmail(formData: FormData) {
   await requireUser();
   const id = String(formData.get("id"));
-  await db.update(emailsIn).set({ verwerkstatus: "genegeerd" }).where(eq(emailsIn.id, id));
+  // Een verwerkte mail blijft verwerkt.
+  await db
+    .update(emailsIn)
+    .set({ verwerkstatus: "genegeerd" })
+    .where(and(eq(emailsIn.id, id), ne(emailsIn.verwerkstatus, "verwerkt")));
+  revalidatePath(`/inbox/${id}`);
+  revalidatePath("/inbox");
+}
+
+/** Haalt een genegeerde mail terug naar "te beoordelen" (B-114). */
+export async function restoreEmail(formData: FormData) {
+  await requireUser();
+  const id = String(formData.get("id"));
+  await terughalenMail(id);
   revalidatePath(`/inbox/${id}`);
   revalidatePath("/inbox");
 }
