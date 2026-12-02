@@ -26,7 +26,7 @@ const { start, regels } = require("./lib.cjs");
   console.log("[2] gewone groepen bevatten tevredenheid?", /tevredenheid/i.test(act.slice(0, j)) ? "JA (fout)" : "nee");
   // 3. concept
   await go("/tevredenheid");
-  const href = await p.locator("tr", { hasText: NAAM }).filter({ hasText: "Klaar om te versturen" }).locator("a", { hasText: "Mail" }).getAttribute("href");
+  const href = await p.locator("tr", { hasText: NAAM }).filter({ hasText: "Klaar om te versturen" }).locator("a[href$='/mail']").getAttribute("href");
   await go(href);
   await p.getByRole("button", { name: "Concept genereren" }).click();
   await p.waitForTimeout(3000); await stil();
