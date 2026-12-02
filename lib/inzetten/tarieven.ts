@@ -3,9 +3,9 @@ import { db as defaultDb, type Db } from "@/lib/db";
 import { inzetten, tarieven } from "@/lib/db/schema";
 import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { fmtDateShort, fmtMoney, todayIso } from "@/lib/format";
-import { centen, controleerKopie, kopieKloptDatum, standUitHistorie, tariefOpDatum, verwachtUitHistorie, type TariefControle } from "./tarief-stand";
+import { beginregelDatum, centen, controleerKopie, kopieKloptDatum, standUitHistorie, tariefOpDatum, verwachtUitHistorie, type TariefControle } from "./tarief-stand";
 
-export { controleerKopie, kopieKloptDatum, standUitHistorie, tariefOpDatum, verwachtUitHistorie, type TariefControle, type TariefKopie } from "./tarief-stand";
+export { beginregelDatum, controleerKopie, kopieKloptDatum, standUitHistorie, tariefOpDatum, verwachtUitHistorie, type TariefControle, type TariefKopie } from "./tarief-stand";
 
 /**
  * Tarief via de historie (B1). De tabel `tarieven` is de bron; `inzetten.tarief` en `inzetten.tarief_geldig_vanaf` zijn
@@ -82,24 +82,26 @@ export async function activeerGeplandeTarieven(opts: { today?: string } = {}, da
 }
 
 /**
- * Dagelijkse run: elke inzet met een tarief maar zonder één historieregel krijgt een beginregel (B-100). Verandert geen
- * tarief. Idempotent, en per inzet afgeschermd: één fout houdt de rest niet tegen. Een inzet zonder datum om de regel
+ * Dagelijkse run: elke inzet met een tarief maar zonder historieregel (of met alleen regels die later ingaan dan het
+ * tarief op de inzet) krijgt een beginregel (B-100, zie `beginregelDatum`). Verandert geen tarief. Idempotent, en per inzet afgeschermd: één fout houdt de rest niet tegen. Een inzet zonder datum om de regel
  * aan te hangen (geen "tarief geldig vanaf" en geen startdatum) blijft zonder (die staat op de lijst afwijkingen).
  */
 export async function maakOntbrekendeBeginregels(database: Db = defaultDb): Promise<{ aangemaakt: string[]; zonderDatum: string[]; fouten: string[] }> {
-  const metTarief = await database.query.inzetten.findMany({ where: isNotNull(inzetten.tarief), columns: { id: true, tariefGeldigVanaf: true, startdatum: true } });
-  const metHistorie = new Set(
-    (await database.selectDistinct({ id: tarieven.inzetId }).from(tarieven).where(isNotNull(tarieven.inzetId))).map((r) => r.id),
+  const metTarief = await database.query.inzetten.findMany({ where: isNotNull(inzetten.tarief), columns: { id: true, tarief: true, tariefGeldigVanaf: true, startdatum: true } });
+  const perInzet = await historiePerInzet(
+    database,
+    metTarief.map((i) => i.id),
   );
   const aangemaakt: string[] = [];
   const zonderDatum: string[] = [];
   const fouten: string[] = [];
   for (const i of metTarief) {
-    if (metHistorie.has(i.id)) continue;
-    if (!i.tariefGeldigVanaf && !i.startdatum) {
+    const rows = perInzet.get(i.id) ?? [];
+    if (!rows.length && !i.tariefGeldigVanaf && !i.startdatum) {
       zonderDatum.push(i.id);
       continue;
     }
+    if (!beginregelDatum(i, rows)) continue;
     try {
       if (await database.transaction((tx) => zorgVoorBeginregel(tx, i.id))) aangemaakt.push(i.id);
     } catch (err) {
@@ -128,16 +130,15 @@ async function historiePerInzet(database: Lezer, inzetIds: string[]) {
 }
 
 /**
- * Het oorspronkelijke tarief van een inzet hoort in de historie (B-100): heeft de inzet een tarief maar
- * nog geen enkele historieregel, dan komt er een regel "initieel" met de ingangsdatum van dat tarief
- * (of de startdatum). Verandert het tarief niet. Geeft terug of er een regel is gemaakt.
+ * Het oorspronkelijke tarief van een inzet hoort in de historie (B-100): heeft de inzet een tarief maar nog geen
+ * historieregel (of alleen regels die later ingaan dan "tarief geldig vanaf", zie `beginregelDatum`), dan komt er een
+ * regel "initieel" met het tarief van de inzet. Verandert het tarief niet. Geeft terug of er een regel is gemaakt.
  */
 export async function zorgVoorBeginregel(tx: Tx, inzetId: string): Promise<boolean> {
   const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { tarief: true, tariefGeldigVanaf: true, startdatum: true, functie: true } });
   if (!inzet?.tarief) return false;
-  const datum = inzet.tariefGeldigVanaf ?? inzet.startdatum;
+  const datum = beginregelDatum(inzet, await historie(tx, inzetId));
   if (!datum) return false;
-  if ((await historie(tx, inzetId)).length) return false;
   await tx.insert(tarieven).values({ inzetId, functie: inzet.functie, bedrag: inzet.tarief, geldigVanaf: datum, reden: "initieel", bron: "Oorspronkelijk tarief van de inzet" });
   return true;
 }

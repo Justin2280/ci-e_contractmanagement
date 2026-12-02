@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { contactpersonen, contracten, inzetten, klanten, medewerkers, projecten, tarieven } from "@/lib/db/schema";
 import { todayIso } from "@/lib/format";
 import { contractOntbreektOp, faseOp, nietBeeindigdOp, oudeStatusNalopenSql } from "@/lib/inzetten/fase-sql";
-import { controleerKopie, standUitHistorie, tariefAfwijkingen, zorgVoorBeginregel, type TariefAfwijking, type TariefControle } from "@/lib/inzetten/tarieven";
+import { beginregelDatum, controleerKopie, standUitHistorie, tariefAfwijkingen, zorgVoorBeginregel, type TariefAfwijking, type TariefControle } from "@/lib/inzetten/tarieven";
 
 /**
  * Filters van de lijst Inzetten (A2). De status is uitgerekend: "actueel" (standaard) is alles wat niet beëindigd is
@@ -201,7 +201,7 @@ export async function tariefOverzicht(inzetId: string, today = todayIso()) {
   let inzet = await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { id: true, tarief: true, tariefGeldigVanaf: true, startdatum: true } });
   if (!inzet) return null;
   let rows = await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, inzetId) });
-  if (!rows.length && inzet.tarief !== null) {
+  if (beginregelDatum(inzet, rows)) {
     if (await db.transaction((tx) => zorgVoorBeginregel(tx, inzetId))) {
       rows = await db.query.tarieven.findMany({ where: eq(tarieven.inzetId, inzetId) });
       inzet = (await db.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { id: true, tarief: true, tariefGeldigVanaf: true, startdatum: true } }))!;

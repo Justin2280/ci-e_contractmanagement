@@ -47,6 +47,9 @@ export function TariefHistorie({ inzetId, regels }: { inzetId: string; regels: T
   );
 }
 
+/** De bron zoals mensen hem lezen: zonder interne kenmerken ("e-mail 9a89ea99-…" wordt "e-mail"). */
+const bronTekst = (bron: string) => bron.replace(/\s*[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, "");
+
 function Regel({ regel: r, inzetId, onVerbeter, kanIntrekken }: { regel: TariefRegel; inzetId: string; onVerbeter: () => void; kanIntrekken: boolean }) {
   const [pending, start] = useTransition();
   const [vraag, setVraag] = useState(false);
@@ -72,7 +75,7 @@ function Regel({ regel: r, inzetId, onVerbeter, kanIntrekken }: { regel: TariefR
       </div>
       <div className="text-xs text-muted-foreground">
         {label(TARIEF_REDEN_LABELS, r.reden)}
-        {r.bron ? ` · ${r.bron}` : ""}
+        {r.bron ? ` · ${bronTekst(r.bron)}` : ""}
       </div>
       {kanIntrekken ? (
         <Dialog open={vraag} onOpenChange={setVraag}>

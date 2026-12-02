@@ -43,9 +43,25 @@ export type TariefControle =
   | { soort: "gaat_in"; verwacht: { bedrag: string; geldigVanaf: string } }
   | { soort: "afwijking"; verwacht: { bedrag: string; geldigVanaf: string } | null };
 
+/**
+ * Datum voor de beginregel als het oorspronkelijke tarief van de inzet nog niet in de historie staat (B-100), anders null:
+ * - geen historie: "tarief geldig vanaf", anders de startdatum;
+ * - wel historie, maar alle regels gaan pas ná "tarief geldig vanaf" in (bv. alleen een gepland tarief): die datum.
+ * Een beginregel neemt het tarief van de inzet over en verandert dus geen tarief.
+ */
+export function beginregelDatum(inzet: TariefKopie, rows: TariefRij[]): string | null {
+  if (inzet.tarief === null) return null;
+  if (!rows.length) return inzet.tariefGeldigVanaf ?? inzet.startdatum;
+  const d = inzet.tariefGeldigVanaf;
+  return d && !standUitHistorie(rows, inzet.startdatum, d).stand ? d : null;
+}
+
 export function controleerKopie(inzet: TariefKopie, rows: TariefRij[], today: string): TariefControle {
+  // Een ontbrekende beginregel komt er vanzelf (dagelijkse run, openen van de inzet, volgende wijziging): reken ermee.
+  const begin = beginregelDatum(inzet, rows);
+  if (begin) rows = [...rows, { bedrag: inzet.tarief!, geldigVanaf: begin, reden: "initieel", createdAt: new Date(0) }];
   if (!rows.length) {
-    if (inzet.tarief === null || inzet.tariefGeldigVanaf || inzet.startdatum) return { soort: "klopt" };
+    if (inzet.tarief === null) return { soort: "klopt" };
     return { soort: "afwijking", verwacht: null };
   }
   const verwacht = verwachtUitHistorie(rows, inzet.startdatum, today)!;

@@ -382,6 +382,19 @@ describe("bestaande gegevens: beginregel in de dagelijkse run", () => {
     expect(a).toMatchObject({ verwacht: null, kopieKloptPer: VANDAAG });
   });
 
+  it("historie met alleen een later tarief (het oorspronkelijke ontbreekt): beginregel, geen afwijking, en het geplande tarief gaat op zijn datum in", async () => {
+    const id = await maakInzet({ tarief: "96.00", vanaf: "2026-01-01", historie: [["99.00", "2027-01-01", "indexatie"]] });
+    expect((await T.tariefAfwijkingen(VANDAAG, db)).map((a) => a.inzetId)).not.toContain(id);
+    expect((await T.maakOntbrekendeBeginregels(db)).aangemaakt).toContain(id);
+    expect(await historie(id)).toEqual([
+      ["2026-01-01", "96.00", "initieel"],
+      ["2027-01-01", "99.00", "indexatie"],
+    ]);
+    expect(await kopie(id)).toEqual(["96.00", "2026-01-01"]);
+    await T.activeerGeplandeTarieven({ today: "2027-01-01" }, db);
+    expect(await kopie(id)).toEqual(["99.00", "2027-01-01"]);
+  });
+
   it("het openen van de inzetpagina maakt de beginregel en verandert het tarief niet", async () => {
     const id = await maakInzet({ tarief: "93.00", vanaf: "2025-02-01" });
     const o = (await tariefOverzicht(id, VANDAAG))!;
