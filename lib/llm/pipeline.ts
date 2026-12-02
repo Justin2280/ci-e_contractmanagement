@@ -5,6 +5,7 @@ import path from "node:path";
 import type { Bijlage, EmailIn } from "@/lib/db/schema";
 import { readFileBuffer } from "@/lib/storage/blob";
 import { isPdf } from "@/lib/storage/bestandstype";
+import { MAX_PDF_VOOR_TAALMODEL } from "@/lib/intake/bijlage-melding";
 import { getAnthropic, LLM_MODEL, llmConfigured } from "./client";
 import {
   MailClassificationSchema,
@@ -25,7 +26,8 @@ function prompt(name: string): string {
   return fs.readFileSync(path.join(process.cwd(), "lib", "llm", "prompts", `${name}.md`), "utf8");
 }
 
-const MAX_PDF_BYTES = 30 * 1024 * 1024;
+// Zelfde grens als de melding op de beoordeelpagina (B-076): een grotere PDF past niet betrouwbaar in één aanvraag.
+const MAX_PDF_BYTES = MAX_PDF_VOOR_TAALMODEL;
 
 type EmailWithBijlagen = EmailIn & { bijlagen: Bijlage[] };
 type ContentBlock = Anthropic.Beta.Messages.BetaContentBlockParam;

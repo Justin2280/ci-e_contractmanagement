@@ -13,6 +13,7 @@ import { ReviewPanel } from "./review-panel";
 import { listKlanten, listMedewerkers, listContracten, listUsers } from "@/lib/queries/master";
 import { buildReviewProposal } from "@/lib/review/proposal";
 import { isStaleProcessing } from "@/lib/intake/process";
+import { bijlageMeldingen } from "@/lib/intake/bijlage-melding";
 import { isIndexatieExtraction, isInzetafspraakExtraction, isPlanningExtraction } from "@/lib/llm/schemas";
 import { buildPlanningProposal } from "@/lib/review/planning-proposal";
 import { PlanningPanel } from "./planning-panel";
@@ -45,6 +46,8 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
   const indexatie = isIndexatie ? await buildIndexatieProposal(email, { klanten, medewerkers }) : null;
   const afspraak = isAfspraak ? await buildInzetafspraakProposal(email, { klanten, medewerkers }) : null;
   const staleProcessing = isStaleProcessing(email);
+  // Word-bestanden en te grote PDF's leest het taalmodel niet (B-076).
+  const bijlageWaarschuwingen = bijlageMeldingen(email.bijlagen);
   // Verwerkt of genegeerd: het voorstel is niet (meer) goed te keuren (B-066, B-114).
   const afgehandeld = email.verwerkstatus === "verwerkt" || email.verwerkstatus === "genegeerd";
 
@@ -57,7 +60,17 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
           <div className="flex items-center gap-2">
             <MailStatusBadge status={email.verwerkstatus} />
             <ReprocessButton id={email.id} />
-            {email.verwerkstatus === "genegeerd" ? (
+            {bijlageWaarschuwingen.length ? (
+        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <strong>Niet alle bijlagen zijn uitgelezen.</strong>
+          <ul className="list-disc pl-5">
+            {bijlageWaarschuwingen.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {email.verwerkstatus === "genegeerd" ? (
               <form action={restoreEmail}>
                 <input type="hidden" name="id" value={email.id} />
                 <Button type="submit" variant="outline">

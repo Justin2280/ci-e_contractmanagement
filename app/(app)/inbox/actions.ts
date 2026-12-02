@@ -22,7 +22,10 @@ export async function syncNow(): Promise<ActionState> {
   try {
     const r = await syncInbox();
     revalidatePath("/inbox");
-    return { ok: true, message: `${r.nieuw} nieuwe mail(s) opgehaald${r.dubbel ? `, ${r.dubbel} dubbele gemarkeerd` : ""}` };
+    return {
+      ok: true,
+      message: `${r.nieuw} nieuwe mail(s) opgehaald${r.dubbel ? `, ${r.dubbel} dubbele gemarkeerd` : ""}${r.dubbelVerwerkt ? `; let op: ${r.dubbelVerwerkt} mail(s) zijn twee keer goedgekeurd (zie de melding bij de mail)` : ""}`,
+    };
   } catch (err) {
     return { ok: false, message: gebruikersFout(err, "Inbox-actie mislukt") };
   }
@@ -42,11 +45,8 @@ export async function reprocessEmail(_prev: ActionState, formData: FormData): Pr
     // Bijlagen opnieuw ophalen (bv. ingesloten berichten die een eerdere versie nog niet uitpakte).
     const mail = await db.query.emailsIn.findFirst({ where: eq(emailsIn.id, id), with: { bijlagen: true } });
     if (mail?.graphMessageId && !mail.graphMessageId.startsWith("demo-") && graphConfigured()) {
-      try {
-        await ingestAttachments(mail.id, mail.graphMessageId, mail.bodyText);
-      } catch (err) {
-        console.error("Bijlagen opnieuw ophalen mislukt", err);
-      }
+      // Mislukt het ophalen weer, dan blijft de vorige status staan (zie catch) in plaats van te verwerken zonder bijlage.
+      await ingestAttachments(mail.id, mail.graphMessageId, mail.bodyText);
     }
     await processEmail(id);
     revalidatePath(`/inbox/${id}`);
