@@ -13,6 +13,7 @@ import { label } from "@/lib/labels";
 import { Uitklapblok } from "@/components/app/uitklapblok";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth/current-user";
+import { tenantControle } from "@/lib/auth/allowlist";
 import { RegelsForm, TevredenheidForm, StijlForm, VoorbeeldForm, UserForm, RenewButton, SentImport, MaandoverzichtButton } from "./forms";
 import { bouwMaandoverzicht, laadOverzichtInput } from "@/lib/reminders/maandoverzicht";
 import { deleteVoorbeeld, toggleVoorbeeld } from "./actions";
@@ -196,9 +197,28 @@ export default async function InstellingenPage() {
               </div>
               <div className="text-muted-foreground">Elke dag haalt de app nieuwe mails op, werkt de acties bij, maakt facturatieperiodes aan en stuurt de herinneringen.</div>
             </div>
+            {isAdmin ? <TenantRegel t={tenantControle()} /> : null}
           </div>
         </Uitklapblok>
       </div>
+    </div>
+  );
+}
+
+/** Of inloggen alleen vanuit de eigen Microsoft-omgeving kan (lib/auth/allowlist.ts); zonder de tenant-id prijs te geven. */
+function TenantRegel({ t }: { t: ReturnType<typeof tenantControle> }) {
+  return (
+    <div>
+      <div className="font-medium">
+        Inloggen alleen vanuit de eigen Microsoft-omgeving: {t.aan ? "aan" : "uit"} <span className="text-xs font-normal text-muted-foreground">tenantcontrole</span>
+      </div>
+      {t.aan ? (
+        <div className="text-muted-foreground">
+          Ingesteld via {t.bron === "AZURE_TENANT_ID" ? "AZURE_TENANT_ID" : "de inlog-URL (issuer)"} · omgeving eindigt op …{t.laatste4}.
+        </div>
+      ) : (
+        <div className="text-amber-800">Zet AZURE_TENANT_ID op Vercel (zelfde waarde als GRAPH_TENANT_ID) en deploy opnieuw.</div>
+      )}
     </div>
   );
 }
