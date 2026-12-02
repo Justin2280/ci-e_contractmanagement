@@ -1,5 +1,5 @@
 import { addDays, addMonths, differenceInCalendarDays, parseISO } from "date-fns";
-import { correctieEindPeriode, periodeVoorDatum } from "@/lib/periods";
+import { correctieTekst, periodeVoorDatum } from "@/lib/periods";
 import { normaliseerMaandDag, type Settings } from "@/lib/settings-schema";
 import { toIsoDate } from "@/lib/format";
 
@@ -48,6 +48,8 @@ export interface RegelInzet {
     /** CBS-kwartaal dat voor dit contract geldt (uit contract/clausule); leeg = 2. */
     indexatieKwartaal?: number | null;
     startdatum?: string | null;
+    /** Startdatum van het contract dat de indexatie-afspraak draagt (raamcontract); daarop rust de "eerste jaar"-check. */
+    indexatieStartdatum?: string | null;
     /** Contract dat de indexatie-afspraak draagt (het raam-/regiecontract als die geërfd is); daar hoort de aanvraag bij. */
     indexatieContractId?: string | null;
     indexatieContractNummer?: string | null;
@@ -79,8 +81,11 @@ export interface ActieVoorstel {
   contractId?: string;
   medewerkerId?: string;
   toegewezenUserId?: string | null;
-  /** Een eerder afgeronde actie met deze sleutel weer openzetten (de aanvraag is aantoonbaar nog niet verwerkt). */
-  heropenen?: boolean;
+  /**
+   * Een eerder afgeronde aanvraag met deze sleutel weer openzetten als hij aantoonbaar niet af is: een deel van de
+   * inzetten is verwerkt en de rest nog niet, of er kwam na het afronden een te indexeren inzet bij (`inzetIds`).
+   */
+  heropenen?: { deelsVerwerkt: boolean; inzetIds: string[] };
 }
 
 const LOPEND = new Set(["actief", "verlengen", "in_contact", "contract_wachten"]);
@@ -238,7 +243,8 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       // Achteraf: het indexatiejaar is het lopende jaar; aanvragen zodra de CBS-cijfers bekend zijn
       // (aanvraagmoment), met terugwerkende kracht vanaf het indexatiemoment (meestal 1 januari).
       const jaar = Number(today.slice(0, 4));
-      const startJaar = c.startdatum ? Number(c.startdatum.slice(0, 4)) : null;
+      const bronStart = c.indexatieStartdatum ?? c.startdatum;
+      const startJaar = bronStart ? Number(bronStart.slice(0, 4)) : null;
       if (startJaar !== null && jaar <= startJaar) return; // eerste jaar: tarief staat vast
       const mmdd = geldigeMaandDag(c.indexatieAanvraagMoment, geldigeMaandDag(settings.indexatieAchterafAanvraagMoment, "09-15"));
       const aanvraagdatum = `${jaar}-${mmdd}`;
@@ -250,12 +256,13 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       // gestart vóór dat moment. Wie in het jaar zelf startte heeft al het actuele prijspeil (Mobilis 2023:
       // Broek en Schenk niet geïndexeerd); wie al is geïndexeerd valt weg zodra het tarief is verwerkt.
       const indexatiemoment = `${jaar}-${momentMmdd.slice(0, 2)}-${momentMmdd.slice(3)}`;
-      const ditJaarGestart = list.filter((i) => i.startdatum && i.startdatum >= indexatiemoment);
+      // Ook wie onder een nadere overeenkomst valt die pas dit jaar startte: alleen díe inzet valt af (B-041).
+      const ditJaarGestart = list.filter((i) => (i.startdatum && i.startdatum >= indexatiemoment) || (i.contract?.startdatum && i.contract.startdatum >= indexatiemoment));
       const alGeindexeerd = list.filter((i) => !ditJaarGestart.includes(i) && i.laatsteTariefwijziging && i.laatsteTariefwijziging >= indexatiemoment);
       const teIndexeren = list.filter((i) => !ditJaarGestart.includes(i) && !alGeindexeerd.includes(i));
       if (teIndexeren.length === 0) return;
       const anker = teIndexeren[0];
-      const periode = correctieEindPeriode(today);
+      const correctie = correctieTekst(today);
       const peilOud = `${momentMmdd.slice(3)}-${momentMmdd.slice(0, 2)}-${jaar - 1}`;
       const peilNieuw = `${momentMmdd.slice(3)}-${momentMmdd.slice(0, 2)}-${jaar}`;
       const kwartaal = c.indexatieKwartaal && c.indexatieKwartaal >= 1 && c.indexatieKwartaal <= 4 ? c.indexatieKwartaal : 2;
@@ -269,7 +276,9 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       const uniek = (arr: string[]) => arr.filter((v, idx) => arr.indexOf(v) === idx).join(", ");
       const tarieven = uniek(teIndexeren.map(naamMetTarief));
       const uitgesloten =
-        (ditJaarGestart.length ? ` Niet indexeren (gestart in ${jaar}, prijspeil ${jaar}): ${uniek(ditJaarGestart.map((i) => `${i.medewerkerNaam} (start ${i.startdatum})`))}.` : "") +
+        (ditJaarGestart.length
+          ? ` Niet indexeren (gestart in ${jaar}, prijspeil ${jaar}): ${uniek(ditJaarGestart.map((i) => `${i.medewerkerNaam} (start ${i.startdatum && i.startdatum >= indexatiemoment ? i.startdatum : i.contract?.startdatum})`))}.`
+          : "") +
         (alGeindexeerd.length ? ` Al op prijspeil ${jaar}: ${uniek(alGeindexeerd.map((i) => i.medewerkerNaam))}.` : "");
       const cbsZin = cbs
         ? `Percentage volgens ${c.indexatieToelichting ?? formule}: ${cbs.tekst}.`
@@ -277,16 +286,16 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
       out.push({
         soort: "indexatie_aanvragen",
         titel: `Indexatie ${jaar} aanvragen: ${c.nummer} (${list[0].klantNaam ?? "?"}) — achteraf, correctie vanaf ${momentMmdd.slice(3)}-${momentMmdd.slice(0, 2)}`,
-        omschrijving: `Tarieven staan op prijspeil ${peilOud}; indexeren naar ${peilNieuw}. ${cbsZin} Mail de financiële contactpersoon van de klant met het percentage en de betrokken medewerkers en vraag akkoord en een indexatiebon; daarna één correctiefactuur voor week 1 t/m week ${periode.eindWeek} (periode ${periode.nummer}, ${periode.lopend ? "loopt t/m" : "afgesloten"} ${periode.einddatum}) en vanaf periode ${periode.nummer + 1} (week ${periode.eindWeek + 1}) het nieuwe tarief. Stuur het verzoek voor ${dmy(eindeLopendePeriode)} (einde lopende periode); daarna schuift de correctie één periode op. Betreft: ${tarieven}.${uitgesloten}`,
+        omschrijving: `Tarieven staan op prijspeil ${peilOud}; indexeren naar ${peilNieuw}. ${cbsZin} Mail de financiële contactpersoon van de klant met het percentage en de betrokken medewerkers en vraag akkoord en een indexatiebon; daarna één correctiefactuur voor week 1 t/m ${correctie.tm} en vanaf ${correctie.vanaf} het nieuwe tarief. Stuur het verzoek voor ${dmy(eindeLopendePeriode)} (einde lopende periode); daarna schuift de correctie één periode op. Betreft: ${tarieven}.${uitgesloten}`,
         vervaldatum: c.indexatie === "jaarlijks_cbs" ? eindeLopendePeriode : laterOf(today, aanvraagdatum),
         dedupeKey: `indexatie_aanvragen:${contractId}:${jaar}`,
         inzetId: anker.id,
         contractId,
         medewerkerId: anker.medewerkerId,
         toegewezenUserId: anker.actiehouderUserId,
-        // Zolang niemand op het nieuwe prijspeil staat, is een "afgeronde" aanvraag niet echt afgehandeld
-        // (bv. per ongeluk gesloten door het verwerken van de bon van vorig jaar).
-        heropenen: alGeindexeerd.length === 0,
+        // Deels verwerkt: de rest blijft aangeboden. Bewust afgerond zonder verwerking blijft dicht, tenzij er daarna
+        // een te indexeren inzet bijkomt (B-054).
+        heropenen: { deelsVerwerkt: alGeindexeerd.length > 0, inzetIds: teIndexeren.map((i) => i.id) },
       });
       return;
     }

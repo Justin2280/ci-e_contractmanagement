@@ -273,3 +273,69 @@ describe("tariefverhoging voorstellen zonder indexatieclausule", () => {
     }
   });
 });
+
+describe("indexatie achteraf: raamcontract met meerdere nadere overeenkomsten (B-041) en periode 13 (B-053)", () => {
+  const cbs = { 1: { tekst: "CBS Q1 2026 4,6 %", percentage: 4.6 } };
+  const novk = (id: string, naam: string, cid: string, cstart: string, start: string): RegelInzet => ({
+    id,
+    medewerkerId: id,
+    medewerkerNaam: naam,
+    klantNaam: "NZ",
+    projectNaam: null,
+    status: "actief",
+    startdatum: start,
+    einddatum: null,
+    einddatumType: "einde_opdracht",
+    contractId: cid,
+    contractnummerTekst: null,
+    actiehouderUserId: null,
+    tarief: 100,
+    laatsteTariefwijziging: start,
+    contract: {
+      id: cid,
+      nummer: cid,
+      indexatie: "jaarlijks_cbs",
+      indexatieMoment: "01-01",
+      indexatieWijze: "achteraf_correctie",
+      indexatieKwartaal: 1,
+      startdatum: cstart,
+      indexatieStartdatum: "2020-01-01",
+      indexatieContractId: "RAAM",
+      indexatieContractNummer: "RAAM",
+      opzegtermijnDagen: null,
+      reviewStatus: "goedgekeurd",
+      heeftDocument: true,
+    },
+  });
+  const paul = novk("paul", "Paul", "NOVK-A", "2022-01-01", "2022-02-01");
+  const jan = novk("jan", "Jan", "NOVK-B", "2026-03-01", "2026-03-01");
+  // Piet werkte al langer, maar valt sinds dit jaar onder een nieuwe NOVK: alleen hij valt af, niet de hele aanvraag.
+  const piet = novk("piet", "Piet", "NOVK-C", "2026-02-01", "2024-05-01");
+
+  it("maakt de aanvraag ongeacht de volgorde; een NOVK van dit jaar sluit alleen die inzet uit", () => {
+    for (const volgorde of [
+      [paul, jan, piet],
+      [jan, piet, paul],
+      [piet, paul, jan],
+    ]) {
+      const a = evalueerRegels({ today: "2026-10-01", settings: DEFAULT_SETTINGS, cbsPerKwartaal: cbs, inzetten: volgorde }).filter((x) => x.soort === "indexatie_aanvragen");
+      expect(a.map((x) => x.dedupeKey)).toEqual(["indexatie_aanvragen:RAAM:2026"]);
+      expect(a[0].omschrijving).toContain("Betreft: Paul (€ 100.00).");
+      expect(a[0].omschrijving).toContain("Jan");
+      expect(a[0].omschrijving).toContain("Piet");
+      expect(a[0].inzetId).toBe("paul");
+    }
+  });
+
+  it("het eerste jaar van het raamcontract (niet van een NOVK) slaat de aanvraag over", () => {
+    const nieuwRaam = { ...paul, contract: { ...paul.contract!, indexatieStartdatum: "2026-01-15" } };
+    expect(evalueerRegels({ today: "2026-10-01", settings: DEFAULT_SETTINGS, cbsPerKwartaal: cbs, inzetten: [nieuwRaam] }).filter((x) => x.soort === "indexatie_aanvragen")).toHaveLength(0);
+  });
+
+  it("noemt in de laatste week van periode 13 periode 1 van het volgende jaar, niet periode 14 (week 53)", () => {
+    const a = evalueerRegels({ today: "2026-12-28", settings: DEFAULT_SETTINGS, cbsPerKwartaal: cbs, inzetten: [paul] }).find((x) => x.soort === "indexatie_aanvragen")!;
+    expect(a.omschrijving).not.toContain("periode 14");
+    expect(a.omschrijving).not.toContain("week 53");
+    expect(a.omschrijving).toContain("t/m week 52 (periode 13, loopt t/m 2026-12-31) en vanaf periode 1 van 2027 het nieuwe tarief");
+  });
+});

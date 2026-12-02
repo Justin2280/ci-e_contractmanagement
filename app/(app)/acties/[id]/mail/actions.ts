@@ -17,7 +17,7 @@ import { cbsIndexcijfer, cbsPercentage, cbsTekst, voorgesteldTarief } from "@/li
 import type { ActionState } from "../../../inzetten/actions";
 import { defaultRecipient, INDEXATIE_SOORTEN, loadActieMetContext } from "@/lib/acties/context";
 import { afzenderUitThread, eerdereCorrespondentie } from "@/lib/acties/correspondentie";
-import { indexatieKwartaalVan, indexatieReferentie } from "@/lib/indexatie/kwartaal";
+import { indexatieKwartaalVan, indexatieReferentieVoorActie } from "@/lib/indexatie/kwartaal";
 import { dagdeel, effectieveStijl } from "@/lib/llm/default-stijl";
 import { ververseIndexatieAanvraag } from "@/lib/rules/run";
 import { enqueteNaVersturen, maakEnqueteConcept } from "@/lib/tevredenheid/service";
@@ -116,7 +116,9 @@ export async function generateConcept(_prev: ActionState, formData: FormData): P
     // Bij tarief-/indexatievragen het actuele CBS-cijfer (reeks 7112) meegeven als onderbouwing.
     const wilCbs = ["indexatie_aanvragen", "indexatie_voorstellen", "verlenging_uitvragen", "einde_beoordelen"].includes(actie.soort);
     // Het jaar van de actie (uit de dedupe-sleutel) en het CBS-kwartaal dat het contract voorschrijft.
-    const referentie = contract ? indexatieReferentie(contract, todayIso()) : null;
+    // Het jaar komt uit de sleutel van de aanvraag: vooraf het jaar vóór het indexatiemoment, ook als de mail pas na dat
+    // moment wordt opgesteld (B-051); achteraf het jaar van de aanvraag.
+    const referentie = contract ? indexatieReferentieVoorActie(contract, actie.dedupeKey, todayIso()) : null;
     const cbsJaar = actie.soort === "indexatie_aanvragen" && referentie ? referentie.jaar : Number(actie.dedupeKey?.match(/:(\d{4})(?::|$)/)?.[1] ?? todayIso().slice(0, 4));
     const kwartaal = indexatieKwartaalVan(contract);
     const cbsCijfer = wilCbs ? await cbsIndexcijfer(cbsJaar, kwartaal) : null;

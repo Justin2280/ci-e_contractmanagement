@@ -1,11 +1,11 @@
 import { and, eq, inArray, like } from "drizzle-orm";
-import { getISOWeek } from "date-fns";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, auditLog, contracten, inzetten, tarieven } from "@/lib/db/schema";
 import { effectiveContract } from "@/lib/contracts/effective";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { todayIso, toIsoDate } from "@/lib/format";
+import { correctieTekst } from "@/lib/periods";
 import { indexeerBedrag } from "./bereken";
 import { addDays, parseISO } from "date-fns";
 
@@ -35,6 +35,8 @@ export const IndexatieVerwerkSchema = z.object({
   emailInId: z.string().uuid().nullable().optional(),
   /** Oude bon (eerder jaar): tariefhistorie wel schrijven, maar de correctie is al lang gedaan → actie meteen afgerond. */
   historisch: z.boolean().optional(),
+  /** Uitdrukkelijk gekozen: een tarief mag omlaag (negatief percentage of een lager nieuw tarief). Anders wordt die inzet overgeslagen. */
+  verlagingToestaan: z.boolean().optional(),
 });
 export type IndexatieVerwerk = z.infer<typeof IndexatieVerwerkSchema>;
 
@@ -66,6 +68,8 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
     const expliciet = new Map((v.nieuweTarieven ?? []).map((t) => [t.inzetId, t.nieuwTarief]));
     const rows = v.inzetIds.length ? await tx.query.inzetten.findMany({ where: and(inArray(inzetten.id, v.inzetIds), inArray(inzetten.contractId, contractIds)), with: { medewerker: true } }) : [];
     const resultaat: Array<{ inzetId: string; naam: string; van: number | null; naar: number | null }> = [];
+    /** Niet toegepast, met de reden in gewone taal (al verwerkt, of het tarief zou omlaag gaan). */
+    const overgeslagen: Array<{ inzetId: string; naam: string; reden: string }> = [];
     for (const i of rows) {
       const huidig = i.tarief !== null ? Number(i.tarief) : null;
       const opgegeven = expliciet.get(i.id);
@@ -73,7 +77,23 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
         resultaat.push({ inzetId: i.id, naam: i.medewerker.naam, van: null, naar: null });
         continue;
       }
+      // Idempotent per inzet + ingangsdatum: een tweede keer verwerken (dubbelklik, terugknop, heropende actie) stapelt niet (B-042).
+      const alVerwerkt = await tx.query.tarieven.findFirst({
+        where: and(eq(tarieven.inzetId, i.id), eq(tarieven.geldigVanaf, v.ingangsdatum), eq(tarieven.reden, "indexatie")),
+        columns: { bedrag: true },
+      });
+      if (alVerwerkt) {
+        resultaat.push({ inzetId: i.id, naam: i.medewerker.naam, van: huidig, naar: null });
+        overgeslagen.push({ inzetId: i.id, naam: i.medewerker.naam, reden: `al geïndexeerd per ${v.ingangsdatum} (€ ${Number(alVerwerkt.bedrag).toFixed(2)})` });
+        continue;
+      }
       const nieuw = opgegeven ?? indexeerBedrag(huidig!, v.percentage, v.afronding);
+      // Een indexatie verlaagt nooit stil een tarief (3C-F2).
+      if (huidig !== null && nieuw < huidig && !v.verlagingToestaan) {
+        resultaat.push({ inzetId: i.id, naam: i.medewerker.naam, van: huidig, naar: null });
+        overgeslagen.push({ inzetId: i.id, naam: i.medewerker.naam, reden: `nieuw tarief € ${nieuw.toFixed(2)} is lager dan het huidige € ${huidig.toFixed(2)}` });
+        continue;
+      }
       const bedrag = nieuw.toFixed(2);
       await tx.update(inzetten).set({ tarief: bedrag, tariefGeldigVanaf: v.ingangsdatum }).where(eq(inzetten.id, i.id));
       await tx.insert(tarieven).values({
@@ -88,8 +108,10 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
     }
 
     // Aanvraag-acties van dit contract en zijn kinderen voor dít indexatiejaar zijn hiermee afgehandeld
-    // (een oude bon van vorig jaar mag de aanvraag van dit jaar niet sluiten).
-    await tx
+    // (een oude bon van vorig jaar mag de aanvraag van dit jaar niet sluiten). Werd er niets toegepast omdat elk tarief
+    // omlaag zou gaan, dan is er nog niets afgehandeld.
+    const alleenVerlagingen = overgeslagen.length > 0 && overgeslagen.every((o) => o.reden.includes("lager")) && !resultaat.some((r) => r.naar !== null);
+    if (!alleenVerlagingen) await tx
       .update(acties)
       .set({ status: "afgerond", afgerondOp: new Date() })
       .where(
@@ -100,25 +122,26 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
           inArray(acties.status, ["open", "conceptmail_klaar", "verstuurd"]),
         ),
       );
-    if (v.actieId) await tx.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, v.actieId));
+    if (v.actieId && !alleenVerlagingen) await tx.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, v.actieId));
 
     // Achteraf: de facturatie moet de uren sinds de ingangsdatum nog corrigeren.
     let correctieActieId: string | null = null;
     const achteraf = (voorwaarden.indexatieWijze ?? "vooraf") === "achteraf_correctie" || v.forceerCorrectieActie === true;
     if (achteraf && resultaat.some((r) => r.naar !== null)) {
-      const week = getISOWeek(parseISO(today));
+      // Dezelfde correctieperiode als in het verzoek aan de klant (B-043).
+      const correctie = correctieTekst(today);
       const aanvraag = v.actieId ? await tx.query.acties.findFirst({ where: eq(acties.id, v.actieId) }) : null;
       const namen = resultaat
         .filter((r) => r.naar !== null)
         .map((r) => `${r.naam} (${r.van !== null ? `€ ${r.van.toFixed(2)} → ` : ""}€ ${r.naar!.toFixed(2)})`)
         .join(", ");
-      const tmWeek = v.correctie?.tmWeek ? v.correctie.tmWeek.replace(/^(\d{4})-W(\d{1,2})$/, "$2/$1") : `${week}`;
+      const tmWeek = v.correctie?.tmWeek ? v.correctie.tmWeek.replace(/^(\d{4})-W(\d{1,2})$/, "$2/$1") : `${correctie.periode.eindWeek}`;
       const bedragen = v.correctie?.bedragen.length
         ? ` Bedragen volgens de bon: ${v.correctie.bedragen.map((b) => `€ ${b.bedrag.toFixed(2)} (${b.project})`).join(", ")}; totaal € ${v.correctie.bedragen.reduce((a, b) => a + b.bedrag, 0).toFixed(2)}.`
         : "";
       const omschrijving = (v.historisch ? "Historisch (verwerkt uit een oude mail; correctie destijds al gedaan): " : "") + (v.correctie
         ? `Correctiefactuur opstellen voor de uren van ${v.ingangsdatum} t/m week ${tmWeek} met ${v.percentage}% en daarna het nieuwe tarief factureren.${bedragen}${v.correctie.bron ? ` Bron: ${v.correctie.bron}.` : ""} Betreft: ${namen}.`
-        : `Correctiefactuur/-bon opstellen voor de uren van ${v.ingangsdatum} t/m week ${week} met ${v.percentage}% en vanaf week ${week + 1} het nieuwe tarief factureren. Betreft: ${namen}.`);
+        : `Correctiefactuur/-bon opstellen voor de uren van ${v.ingangsdatum} t/m ${correctie.tm} met ${v.percentage}% en vanaf ${correctie.vanaf} het nieuwe tarief factureren. Betreft: ${namen}.`);
       const dedupeKey = `indexatie_verwerken:${contract.id}:${jaar}`;
       const bestaandeCorrectie = await tx.query.acties.findFirst({ where: eq(acties.dedupeKey, dedupeKey) });
       if (bestaandeCorrectie) {
@@ -157,8 +180,8 @@ export async function verwerkIndexatie(input: IndexatieVerwerk, userId: string |
       actie: "indexatie.verwerkt",
       entiteit: "contract",
       entiteitId: contract.id,
-      details: { percentage: v.percentage, ingangsdatum: v.ingangsdatum, afronding: v.afronding, resultaat, correctieActieId },
+      details: { percentage: v.percentage, ingangsdatum: v.ingangsdatum, afronding: v.afronding, resultaat, overgeslagen, correctieActieId },
     });
-    return { contractId: contract.id, resultaat, correctieActieId };
+    return { contractId: contract.id, resultaat, overgeslagen, correctieActieId };
   });
 }

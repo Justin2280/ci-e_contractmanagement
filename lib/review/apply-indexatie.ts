@@ -92,6 +92,8 @@ export async function applyIndexatie(payload: ApplyIndexatiePayload, userId: str
       opts,
     );
     for (const x of r.resultaat) if (x.naar !== null) bijgewerkt.push(x.inzetId);
+    // Al eerder verwerkt of een verlaging: niet toegepast, en dat staat met de reden in het resultaat (B-042, 3C-F2).
+    for (const o of r.overgeslagen) overgeslagen.push(`${o.naam} (${o.reden})`);
     if (r.correctieActieId) correctieActies.push(r.correctieActieId);
   }
 

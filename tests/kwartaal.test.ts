@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { indexatieKwartaalBron, indexatieKwartaalVan, kwartaalUitToelichting } from "@/lib/indexatie/kwartaal";
+import { indexatieKwartaalBron, indexatieKwartaalVan, indexatieReferentieVoorActie, kwartaalUitToelichting } from "@/lib/indexatie/kwartaal";
 
 describe("kwartaalUitToelichting", () => {
   it("reads the quarter from the clause text", () => {
@@ -37,5 +37,35 @@ describe("indexatieKwartaalBron", () => {
     expect(indexatieKwartaalBron({ indexatieToelichting: "prijspeil januari 2022" })).toBe("clausule");
     expect(indexatieKwartaalBron({ indexatieToelichting: "CBS 7112" })).toBe("standaard");
     expect(indexatieKwartaalBron(null)).toBe("standaard");
+  });
+});
+
+describe("kwartaal uit vrije tekst: gangbare varianten (B-055)", () => {
+  it("herkent Q 1, 4e kw en maandafkortingen bij het prijspeil", () => {
+    expect(kwartaalUitToelichting("index Q 1 t.o.v. vorig jaar")).toBe(1);
+    expect(kwartaalUitToelichting("index per 1-1, 4e kw")).toBe(4);
+    expect(kwartaalUitToelichting("CBS 7112, 3e kw.")).toBe(3);
+    expect(kwartaalUitToelichting("prijspeil: jan. 2022")).toBe(1);
+    expect(kwartaalUitToelichting("prijspeil okt 2023")).toBe(4);
+    expect(kwartaalUitToelichting("CBS-index K2")).toBe(2);
+  });
+
+  it("leest 'CAO K1' niet als kwartaal; zonder kwartaal is de bron 'standaard' (zichtbaar)", () => {
+    expect(kwartaalUitToelichting("CAO K1 verhoging")).toBeNull();
+    expect(indexatieKwartaalBron({ indexatieToelichting: "CAO K1 verhoging" })).toBe("standaard");
+  });
+});
+
+describe("CBS-jaar bij een conceptmail voor een indexatie-aanvraag (B-051)", () => {
+  const vooraf = { indexatieWijze: "vooraf", indexatieMoment: "01-01", indexatieKwartaal: 2 };
+  it("vooraf: aangevraagd na het indexatiemoment gebruikt nog steeds het cijfer van het jaar ervoor", () => {
+    // Actie voor indexatie per 01-01-2027, concept gemaakt op 05-01-2027: CBS 2e kwartaal 2026, niet 2027.
+    expect(indexatieReferentieVoorActie(vooraf, "indexatie_aanvragen:c1:2027", "2027-01-05")).toEqual({ jaar: 2026, kwartaal: 2 });
+    expect(indexatieReferentieVoorActie(vooraf, "indexatie_aanvragen:c1:2027", "2026-11-20")).toEqual({ jaar: 2026, kwartaal: 2 });
+  });
+  it("achteraf: het jaar van de aanvraag zelf; zonder jaar in de sleutel de gewone referentie", () => {
+    const achteraf = { indexatieWijze: "achteraf_correctie", indexatieKwartaal: 1 };
+    expect(indexatieReferentieVoorActie(achteraf, "indexatie_aanvragen:c1:2026", "2027-01-10")).toEqual({ jaar: 2026, kwartaal: 1 });
+    expect(indexatieReferentieVoorActie(vooraf, null, "2026-11-20")).toEqual({ jaar: 2026, kwartaal: 2 });
   });
 });

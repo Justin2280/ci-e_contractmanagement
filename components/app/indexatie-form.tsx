@@ -54,6 +54,9 @@ export function IndexatieForm({
   }
   const p = Number(pct.replace(",", "."));
   const geldig = pct.trim() !== "" && Number.isFinite(p);
+  const verlaagt = geldig && p < 0;
+  // Na een geslaagde verwerking: niet nog eens op dezelfde knop (de server slaat een dubbele indexatie ook over).
+  const gedaan = Boolean(state?.ok);
 
   if (!open) {
     return (
@@ -72,7 +75,7 @@ export function IndexatieForm({
         <label className="space-y-1">
           <span className="block text-xs text-muted-foreground">Percentage</span>
           <div className="flex items-center gap-1">
-            <Input name="percentage" value={pct} onChange={(e) => setPct(e.target.value)} className="h-8 w-20" placeholder="3,0" inputMode="decimal" required />
+            <Input name="percentage" value={pct} onChange={(e) => setPct(e.target.value)} className="h-8 w-20" placeholder="3,0" inputMode="decimal" required aria-invalid={pct.trim() !== "" && !geldig} />
             <span>%</span>
           </div>
         </label>
@@ -119,6 +122,13 @@ export function IndexatieForm({
           </label>
         ))}
       </div>
+      {pct.trim() !== "" && !geldig ? <p className="text-xs text-destructive">Vul een getal in, bijvoorbeeld 3,1.</p> : null}
+      {verlaagt ? (
+        <label className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900">
+          <input type="checkbox" name="verlagingToestaan" className="mt-0.5" />
+          <span>Dit percentage is negatief: de tarieven gaan omlaag. Alleen verwerken als dat echt zo is afgesproken (vink aan om toch te verlagen).</span>
+        </label>
+      ) : null}
       <Input name="toelichting" placeholder="Toelichting (bv. CBS 7112, indexatiebon 2025-123)" className="h-8" />
       <p className="text-xs text-muted-foreground">
         {wijze === "achteraf_correctie"
@@ -126,8 +136,8 @@ export function IndexatieForm({
           : "De nieuwe tarieven gelden vanaf de ingangsdatum; de tariefhistorie wordt bijgewerkt en de indexatie-aanvraag wordt afgerond."}
       </p>
       <div className="flex items-center gap-2">
-        <Button type="submit" size="sm" disabled={pending || !geldig}>
-          {pending ? "Verwerken…" : "Indexatie verwerken"}
+        <Button type="submit" size="sm" disabled={pending || !geldig || gedaan}>
+          {pending ? "Verwerken…" : gedaan ? "Verwerkt" : "Indexatie verwerken"}
         </Button>
         {compact ? (
           <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>

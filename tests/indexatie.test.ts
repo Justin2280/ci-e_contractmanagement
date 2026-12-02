@@ -95,7 +95,9 @@ describe("indexatie achteraf: aanvraag-actie en verwerking", () => {
     const correctie = (await db.query.acties.findFirst({ where: (a, { eq }) => eq(a.soort, "indexatie_verwerken") }))!;
     expect(correctie.contractId).toBe(contractId);
     expect(correctie.titel).toContain("3%");
-    expect(correctie.omschrijving).toContain("week 47");
+    // B-043: dezelfde correctieperiode als het verzoek (t/m de laatst afgesloten periode), niet de ISO-week van vandaag (47).
+    expect(correctie.omschrijving).toContain("t/m week 44 (periode 11, afgesloten 2026-11-04)");
+    expect(correctie.omschrijving).toContain("vanaf periode 12 (week 45)");
     expect(correctie.vervaldatum).toBe("2026-12-02");
     expect(correctie.toegewezenUserId).toBe(userId);
 
@@ -129,11 +131,13 @@ describe("indexatie achteraf: aanvraag-actie en verwerking", () => {
     expect((await db.query.acties.findFirst({ where: (a, { eq }) => eq(a.dedupeKey, key) }))!.status).toBe("open");
     expect((await db.query.acties.findFirst({ where: (a, { eq }) => eq(a.dedupeKey, `indexatie_verwerken:${c.id}:2025`) }))!.status).toBe("afgerond");
 
-    // Per ongeluk afgerond terwijl niemand op prijspeil 2026 staat: de dagelijkse run zet hem weer open.
+    // B-054 (bewuste wijziging): met de hand afgerond zonder verwerking blijft afgerond (bv. de klant sprak 0 % af);
+    // hij gaat pas weer open als er daarna een te indexeren inzet bijkomt (zie tests/indexatie-qa.test.ts).
     await db.update(acties).set({ status: "afgerond", afgerondOp: new Date() }).where(eq(acties.id, aanvraag.id));
     const r = await runDailyRules({ today: "2026-09-17" });
-    expect(r.heropend).toBe(1);
-    expect((await db.query.acties.findFirst({ where: (a, { eq }) => eq(a.id, aanvraag.id) }))!.status).toBe("open");
+    expect(r.heropend).toBe(0);
+    expect((await db.query.acties.findFirst({ where: (a, { eq }) => eq(a.id, aanvraag.id) }))!.status).toBe("afgerond");
+    await db.update(acties).set({ status: "open", afgerondOp: null }).where(eq(acties.id, aanvraag.id));
 
     // Genegeerd is een bewuste keuze en blijft staan.
     await db.update(acties).set({ status: "genegeerd" }).where(eq(acties.id, aanvraag.id));

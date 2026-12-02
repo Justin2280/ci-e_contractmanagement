@@ -105,6 +105,7 @@ export async function verwerkIndexatieAction(_prev: ActionState, formData: FormD
         inzetIds,
         akkoordOp: str("akkoordOp"),
         toelichting: str("toelichting"),
+        verlagingToestaan: formData.get("verlagingToestaan") === "on",
       },
       user.id,
     );
@@ -112,7 +113,12 @@ export async function verwerkIndexatieAction(_prev: ActionState, formData: FormD
     revalidatePath("/inzetten");
     revalidatePath(`/contracten/${r.contractId}`);
     const n = r.resultaat.filter((x) => x.naar !== null).length;
-    return { ok: true, message: `${n} tarief(ven) geïndexeerd${r.correctieActieId ? "; correctie-actie voor de facturatie aangemaakt" : ""}` };
+    // Wat niet is toegepast (al verwerkt, of het tarief zou omlaag gaan) staat met naam en reden in de melding.
+    const overgeslagen = r.overgeslagen.length ? ` ${r.overgeslagen.length} overgeslagen: ${r.overgeslagen.map((o) => `${o.naam} (${o.reden})`).join("; ")}.` : "";
+    const gedaan = n
+      ? `Verwerkt: ${n} tarief(ven) geïndexeerd${r.correctieActieId ? "; correctie-actie voor de facturatie aangemaakt" : ""}.`
+      : "Niets gewijzigd.";
+    return { ok: n > 0 || r.overgeslagen.every((o) => o.reden.startsWith("al geïndexeerd")), message: `${gedaan}${overgeslagen}` };
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) };
   }

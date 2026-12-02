@@ -109,15 +109,16 @@ export async function cbsIndexcijfer(
   const cached = await getSetting<CbsCache>(key);
   if (cached?.opgehaaldOp) {
     const dagen = (Date.parse(today) - Date.parse(cached.opgehaaldOp)) / 86_400_000;
-    if (dagen < CACHE_DAGEN) return cached.jaarmutatie === null ? null : cached;
+    if (dagen < CACHE_DAGEN) return gehanteerdPercentage(cached) === null ? null : cached;
   }
   try {
     const verse = await cbsJaarmutatie(jaar, kwartaal, opts.fetchImpl ?? fetch);
     await setSetting(key, { ...verse, opgehaaldOp: today } satisfies CbsCache);
-    return verse.jaarmutatie === null ? null : verse;
+    return gehanteerdPercentage(verse) === null ? null : verse;
   } catch {
     // Niet bereikbaar of nog niet gepubliceerd: val terug op een verlopen cache, anders geen cijfer.
-    return cached?.jaarmutatie ? cached : null;
+    // Let op: een jaarmutatie van precies 0,0 % is een geldig cijfer (B-057).
+    return cached && gehanteerdPercentage(cached) !== null ? cached : null;
   }
 }
 

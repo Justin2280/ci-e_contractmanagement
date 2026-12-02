@@ -76,3 +76,15 @@ export function correctieEindPeriode(today: Date | string, marge = 7): Periode &
   if (dagenTotEinde <= marge) return { ...lopend, eindWeek: lopend.nummer * 4, lopend: true };
   return { ...laatstAfgeslotenPeriode(today), lopend: false };
 }
+
+/**
+ * De correctieperiode in woorden, voor het verzoek aan de klant én de correctie-actie na verwerken (één bron, B-043):
+ * `tm` = "week 44 (periode 11, afgesloten 2026-11-04)", `vanaf` = "periode 12 (week 45)", en na periode 13
+ * "periode 1 van 2027" in plaats van een niet-bestaande periode 14 (B-053).
+ */
+export function correctieTekst(today: Date | string): { periode: Periode & { eindWeek: number; lopend: boolean }; tm: string; vanaf: string } {
+  const p = correctieEindPeriode(today);
+  const tm = `week ${p.eindWeek} (periode ${p.nummer}, ${p.lopend ? "loopt t/m" : "afgesloten"} ${p.einddatum})`;
+  const vanaf = p.nummer >= PERIODES_PER_JAAR ? `periode 1 van ${p.jaar + 1}` : `periode ${p.nummer + 1} (week ${p.eindWeek + 1})`;
+  return { periode: p, tm, vanaf };
+}

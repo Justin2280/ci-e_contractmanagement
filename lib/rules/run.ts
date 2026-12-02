@@ -49,18 +49,22 @@ async function bepaalVoorstellen(today: string) {
           // Een aanvulling/NOVK erft indexatie en opzegtermijn van het raam-/regiecontract.
           const c = effectiveContract(i.contract);
           const indexatieBron = i.contract.indexatie === "onbekend" && i.contract.parent ? i.contract.parent : i.contract;
+          // De voorwaarden van de indexatie (en het "eerste jaar") komen van het contract dat de afspraak draagt, zodat
+          // alle inzetten onder één raamcontract dezelfde voorwaarden hebben, ongeacht hun volgorde (B-041).
+          const v = indexatieBron === i.contract ? c : indexatieBron;
           return {
             id: c.id,
             nummer: c.nummer,
             indexatieContractId: indexatieBron.id,
             indexatieContractNummer: indexatieBron.nummer,
-            indexatie: c.indexatie,
-            indexatieMoment: c.indexatieMoment,
-            indexatieWijze: c.indexatieWijze,
-            indexatieAanvraagMoment: c.indexatieAanvraagMoment,
-            indexatieToelichting: c.indexatieToelichting,
-            indexatieKwartaal: indexatieKwartaalVan(c),
+            indexatie: v.indexatie,
+            indexatieMoment: v.indexatieMoment,
+            indexatieWijze: v.indexatieWijze,
+            indexatieAanvraagMoment: v.indexatieAanvraagMoment,
+            indexatieToelichting: v.indexatieToelichting,
+            indexatieKwartaal: indexatieKwartaalVan(v),
             startdatum: c.startdatum,
+            indexatieStartdatum: indexatieBron.startdatum,
             opzegtermijnDagen: c.opzegtermijnDagen,
             reviewStatus: c.reviewStatus,
             heeftDocument: Boolean(c.pdfBijlageId),
@@ -158,14 +162,22 @@ async function bewaarVoorstel(v: ActieVoorstel, today: string): Promise<{ aangem
       .set({ omschrijving: v.omschrijving, vervaldatum: v.vervaldatum, inzetId: v.inzetId ?? null, medewerkerId: v.medewerkerId ?? null })
       .where(and(eq(acties.dedupeKey, v.dedupeKey), inArray(acties.status, ["open", "conceptmail_klaar"])));
     if (v.heropenen) {
-      // Afgerond terwijl er nog niets is verwerkt: weer openzetten. "Genegeerd" blijft een bewuste keuze, behalve
-      // wanneer de opruimronde hem sloot omdat de ankerinzet beëindigd werd (die actie hoort bij het contract).
+      // Afgerond terwijl de aanvraag aantoonbaar niet af is (deels verwerkt, of daarna kwam er een te indexeren inzet bij):
+      // weer openzetten. Bewust afgerond zonder verwerking blijft dicht (B-054). "Genegeerd" blijft een bewuste keuze,
+      // behalve wanneer de opruimronde hem sloot omdat de ankerinzet beëindigd werd (die actie hoort bij het contract).
       const bestaand = await db.query.acties.findMany({
         where: and(eq(acties.dedupeKey, v.dedupeKey), inArray(acties.status, ["afgerond", "genegeerd"])),
         with: { inzet: { columns: { status: true } } },
       });
+      const teIndexeren = v.heropenen.inzetIds.length
+        ? await db.query.inzetten.findMany({ where: inArray(inzetten.id, v.heropenen.inzetIds), columns: { createdAt: true } })
+        : [];
       for (const b of bestaand) {
         if (b.status === "genegeerd" && b.inzet?.status !== "beeindigd") continue;
+        if (b.status === "afgerond") {
+          const nieuweInzet = Boolean(b.afgerondOp) && teIndexeren.some((i) => i.createdAt && i.createdAt > b.afgerondOp!);
+          if (!v.heropenen.deelsVerwerkt && !nieuweInzet) continue;
+        }
         await db
           .update(acties)
           .set({ status: "open", afgerondOp: null, omschrijving: v.omschrijving, vervaldatum: v.vervaldatum, inzetId: v.inzetId ?? null, medewerkerId: v.medewerkerId ?? null })
