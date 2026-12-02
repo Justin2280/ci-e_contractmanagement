@@ -2,7 +2,8 @@
 # Eindcontrole van begin tot eind in de draaiende app, op een verse testdatabase.
 #   docs/qa/harness/eindcontrole/run.sh <werkmap> [poort]
 # Stappen: testdatabase + server → stap 1 (uitnodiging tot en met "verstuurd") → server uit, antwoord van de klant en
-# de flow-mail nabootsen (simuleer-tevredenheid.ts) → server aan → stap 2 (de rest van de app).
+# de flow-mail nabootsen (simuleer-tevredenheid.ts) → server aan → stap 2 (de rest van de app) → stap 3 (uitgerekende
+# statussen en Inzetten per medewerker).
 set -euo pipefail
 W="${1:?werkmap}"; PORT="${2:-3210}"
 HIER="$(cd "$(dirname "$0")" && pwd)"
@@ -22,5 +23,6 @@ for i in $(seq 1 90); do
 done
 node "$HIER/maak-excel.cjs" "$W/forms-export.xlsx"
 XLSX="$W/forms-export.xlsx" node "$HIER/stap2.cjs"
+node "$HIER/stap3.cjs"
 pkill -f "next dev -p $PORT" || true
 echo "--- eindcontrole klaar; screenshots in $W/shots"
