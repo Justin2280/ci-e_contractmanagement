@@ -30,7 +30,8 @@ Voortgangsindex. **Hervatten:** lees dit bestand en ga verder bij het eerste ond
 | 4E-3 | Nabeurt: toelichtingen van acties in gewone notatie, geen tweede "Contract opvragen" (D8), bevestiging uit dienst (B-102), Inbox (W7/R10, B-119, W3); branch `qa-fix/nabeurt` (5 commits). Door de orchestrator: B-100 handmatig opslaan, B-081 contract bijwerken, B-101, correctie-actie in gewone notatie | Opus + orchestrator | klaar: overgenomen op de PR-branch (2 dec); 411 tests groen, build en rooktest 18/18 |
 | 4F | Keuzelijst voor Justin uit 3D | orchestrator | klaar (besluiten van 2 december staan onderaan) |
 | 4G | Vervolgproject uitschrijven (`docs/qa/vervolg-vereenvoudiging.md`): B3, B4, B5/B6, M8 | orchestrator | klaar |
-| 5 | Hertest, rooktest, eindcontrole in de draaiende app, slotrapport | Sonnet + orchestrator | open |
+| 5a | Hertest door drie Sonnet-agents op commit 3d74ae5 (eigen worktree, verse database, geen codewijzigingen): A klanttevredenheid en toegang (B-001–B-038, B-058–B-064, B-088–B-096, B-120), B regels/beoordelen/intake (B-039–B-057, B-065–B-085, B-103, B-112–B-115), C schermen (B-086–B-119 overig + de keuzes van Justin). Rapporten in de werkmap `qa/hertest{A,B,C}/rapport.md` | Sonnet | bezig (gestart 2 dec) |
+| 5b | Wat de hertest terugstuurt fixen; eindcontrole door de orchestrator in de draaiende app; PR-beschrijving; slotrapport | orchestrator | open |
 
 ## Stand na het overnemen van 4E-3 (2 december 2026) — golf 4 is hiermee klaar
 
