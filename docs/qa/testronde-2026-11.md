@@ -23,8 +23,8 @@ Voortgangsindex. **Hervatten:** lees dit bestand en ga verder bij het eerste ond
 | 3D | Eenvoud en helderheid van de hele UI (dubbelingen, één bron van waarheid, één weg per taak) | Opus | klaar (rapport: `rapporten/3D.md`) |
 | 4A | Fixes klanttevredenheid (branch `qa-fix/tevredenheid`, 6 commits): B-003 t/m B-038, B-059, B-088, B-090, B-092, B-094 | Opus | klaar: overgenomen op de PR-branch (2 dec) |
 | 4B | Fixes toegang en veiligheid (branch `qa-fix/veiligheid`, 6 commits): B-001, B-058, B-060 t/m B-064 | Opus | klaar: overgenomen op de PR-branch (2 dec) |
-| 4C | Fixes regels, indexatie, datums (B-039 t/m B-057, B-103, B-112 indexatie-deel, B-116 dubbel verwerken) | Opus | open |
-| 4D | Fixes beoordelen, intake, tarieven, facturatieregels (B-065 t/m B-085, B-112 t/m B-115) | Opus | open |
+| 4C | Fixes regels, indexatie, datums (B-039 t/m B-057, B-103, B-112 indexatie-deel, B-116 dubbel verwerken); branch `qa-fix/regels` vanaf 47b8386 | Opus | bezig (gestart 2 dec) |
+| 4D | Fixes beoordelen, intake, tarieven, facturatieregels (B-065 t/m B-085, B-112 t/m B-115); branch `qa-fix/beoordelen` vanaf 47b8386 | Opus | bezig (gestart 2 dec) |
 | 4E | Schermen: fouten (B-087, B-089, B-091, B-093, B-095 t/m B-111, B-116 t/m B-119), klanttevredenheid in een apart venster, Justins keuzes (F1, M3, D8/W5, M1, R11), 3D zonder overleg | Opus | open |
 | 4F | Keuzelijst voor Justin uit 3D | orchestrator | klaar (besluiten van 2 december staan onderaan) |
 | 4G | Vervolgproject uitschrijven (`docs/qa/vervolg-vereenvoudiging.md`): B3, B4, B5/B6, M8 | orchestrator | open |
