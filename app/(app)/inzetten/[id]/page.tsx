@@ -126,7 +126,7 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
               <CardTitle>Tariefhistorie</CardTitle>
             </CardHeader>
             <CardContent>
-              <TariefHistorie inzetId={inzet.id} regels={tarief.regels} />
+              <TariefHistorie inzetId={inzet.id} regels={tarief.regels} today={today} />
             </CardContent>
           </Card>
 

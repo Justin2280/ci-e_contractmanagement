@@ -16,7 +16,7 @@ import { trekTariefIn, verbeterTarief } from "../actions";
  * geplande regels staan apart. Een typefout is te herstellen met "Verbeteren"; een gepland tarief kan worden
  * ingetrokken. De enige regel kan niet weg.
  */
-export function TariefHistorie({ inzetId, regels }: { inzetId: string; regels: TariefRegel[] }) {
+export function TariefHistorie({ inzetId, regels, today }: { inzetId: string; regels: TariefRegel[]; today: string }) {
   const [bewerk, setBewerk] = useState<TariefRegel | null>(null);
   const gepland = regels.filter((r) => r.stand === "gepland");
   const rest = regels.filter((r) => r.stand !== "gepland").reverse();
@@ -29,7 +29,7 @@ export function TariefHistorie({ inzetId, regels }: { inzetId: string; regels: T
           <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Gepland</h3>
           <ul className="space-y-2">
             {gepland.map((r) => (
-              <Regel key={r.id} regel={r} inzetId={inzetId} onVerbeter={() => setBewerk(r)} kanIntrekken={!enige} />
+              <Regel key={r.id} regel={r} inzetId={inzetId} onVerbeter={() => setBewerk(r)} kanIntrekken={!enige} today={today} />
             ))}
           </ul>
         </section>
@@ -38,7 +38,7 @@ export function TariefHistorie({ inzetId, regels }: { inzetId: string; regels: T
         {gepland.length ? <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Geldt nu en eerder</h3> : null}
         <ul className="space-y-2">
           {rest.map((r) => (
-            <Regel key={r.id} regel={r} inzetId={inzetId} onVerbeter={() => setBewerk(r)} kanIntrekken={false} />
+            <Regel key={r.id} regel={r} inzetId={inzetId} onVerbeter={() => setBewerk(r)} kanIntrekken={false} today={today} />
           ))}
         </ul>
       </section>
@@ -50,7 +50,7 @@ export function TariefHistorie({ inzetId, regels }: { inzetId: string; regels: T
 /** De bron zoals mensen hem lezen: zonder interne kenmerken ("e-mail 9a89ea99-…" wordt "e-mail"). */
 const bronTekst = (bron: string) => bron.replace(/\s*[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi, "");
 
-function Regel({ regel: r, inzetId, onVerbeter, kanIntrekken }: { regel: TariefRegel; inzetId: string; onVerbeter: () => void; kanIntrekken: boolean }) {
+function Regel({ regel: r, inzetId, onVerbeter, kanIntrekken, today }: { regel: TariefRegel; inzetId: string; onVerbeter: () => void; kanIntrekken: boolean; today: string }) {
   const [pending, start] = useTransition();
   const [vraag, setVraag] = useState(false);
   return (
@@ -59,7 +59,7 @@ function Regel({ regel: r, inzetId, onVerbeter, kanIntrekken }: { regel: TariefR
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="tabular-nums">{fmtDateShort(r.geldigVanaf)}</span>
           <span className="font-medium tabular-nums">{fmtMoney(r.bedrag)}</span>
-          {r.stand === "geldt" ? <span className="rounded bg-emerald-100 px-1.5 text-xs font-medium text-emerald-900">geldt nu</span> : null}
+          {r.stand === "geldt" ? <span className="rounded bg-emerald-100 px-1.5 text-xs font-medium text-emerald-900">{r.geldigVanaf > today ? "begintarief" : "geldt nu"}</span> : null}
           {r.stand === "gepland" ? <span className="rounded bg-sky-100 px-1.5 text-xs font-medium text-sky-900">gepland</span> : null}
         </div>
         <div className="flex gap-1">
