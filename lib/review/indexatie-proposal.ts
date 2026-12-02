@@ -2,9 +2,10 @@ import { inArray } from "drizzle-orm";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { inzetten, type EmailIn } from "@/lib/db/schema";
 import { IndexatieExtractionSchema, type IndexatieExtraction } from "@/lib/llm/schemas";
-import { normalizeCompanyName, personMatchKey, tokenOverlap, tokens } from "@/lib/normalize";
+import { normalizeCompanyName, tokenOverlap, tokens } from "@/lib/normalize";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
-import { scoreKlant, type Kandidaat } from "./proposal";
+import { klantMatchSterk, scoreKlant, type Kandidaat } from "./proposal";
+import { matchMedewerker } from "./medewerker";
 
 export interface IndexatieInzetKeuze {
   id: string;
@@ -29,6 +30,8 @@ export interface IndexatieRegelVoorstel {
   correctieBedrag: number | null;
   medewerkerId: string | null;
   medewerkerKandidaten: Kandidaat[];
+  /** Beste kandidaat (ook bij een zwakke treffer); `inzetten` zijn de inzetten van deze medewerker. */
+  voorgesteldeMedewerkerId: string | null;
   inzetId: string | null;
   inzetten: IndexatieInzetKeuze[];
   waarschuwing: string | null;
@@ -103,11 +106,15 @@ export async function buildIndexatieProposal(email: EmailIn, ctx: Context, datab
   const domains = domainsIn(email.bodyText);
   if (email.vanEmail) domains.add(email.vanEmail.split("@")[1] ?? "");
   const klantKandidaten = ctx.klanten
-    .map((k) => ({ id: k.id, label: k.naam, score: scoreKlant(extractie.opdrachtgever, k, extractie.kvk) + scoreKlantOpDomeinen(domains, k) }))
+    .map((k) => {
+      const domein = scoreKlantOpDomeinen(domains, k);
+      return { id: k.id, label: k.naam, score: scoreKlant(extractie.opdrachtgever, k, extractie.kvk) + domein, sterk: domein >= 40 || klantMatchSterk(extractie.opdrachtgever, k, extractie.kvk) };
+    })
     .filter((k) => k.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => Number(b.sterk) - Number(a.sterk) || b.score - a.score)
     .slice(0, 5);
-  const klantId = klantKandidaten[0]?.score >= 2 ? klantKandidaten[0].id : null;
+  // Eén gedeeld woord of een afkorting is geen automatische keuze (B-079).
+  const klantId = klantKandidaten[0]?.sterk ? klantKandidaten[0].id : null;
 
   const rows = await database.query.inzetten.findMany({
     where: inArray(inzetten.status, LOPENDE_STATUSSEN),
@@ -126,17 +133,13 @@ export async function buildIndexatieProposal(email: EmailIn, ctx: Context, datab
   const jaar = extractie.jaar || Number((extractie.periodeTmWeek ?? "").slice(0, 4)) || new Date().getFullYear();
 
   const regels: IndexatieRegelVoorstel[] = extractie.regels.map((r, index) => {
-    const key = personMatchKey(r.naam);
-    const kandidaten = ctx.medewerkers
-      .map((m) => {
-        const mk = personMatchKey(m.naam);
-        const score = mk === key ? 100 : mk.split(" ")[0] === key.split(" ")[0] ? 50 : 0;
-        return { id: m.id, label: m.actief === false ? `${m.naam} (uit dienst)` : m.naam, score: m.actief === false ? Math.max(score - 1, 0) : score };
-      })
-      .filter((k) => k.score > 0)
-      .sort((a, b) => b.score - a.score);
-    const medewerkerId = kandidaten[0]?.score >= 50 ? kandidaten[0].id : null;
-    const mine = medewerkerId ? rows.filter((i) => i.medewerkerId === medewerkerId) : [];
+    // Alleen een sterke treffer wordt gekozen (B-065). Een inzet bij een andere klant dan die van de bon
+    // is geen kandidaat (B-112): een bon van Nieuw-Zuid raakt nooit een inzet bij VHB.
+    const match = matchMedewerker(r.naam, ctx.medewerkers);
+    const kandidaten = match.kandidaten;
+    const medewerkerId = match.medewerkerId;
+    const vanMedewerker = match.voorgesteldId ? rows.filter((i) => i.medewerkerId === match.voorgesteldId) : [];
+    const mine = klantId ? vanMedewerker.filter((i) => i.klantId === klantId) : vanMedewerker;
     const keuzes: IndexatieInzetKeuze[] = mine.map((i) => {
       const bron = i.contract ? (i.contract.indexatie === "onbekend" && i.contract.parent ? i.contract.parent : i.contract) : null;
       return {
@@ -167,13 +170,18 @@ export async function buildIndexatieProposal(email: EmailIn, ctx: Context, datab
         opProject = i;
       }
     }
-    const gekozen = opProject ?? (bijKlant.length === 1 ? bijKlant[0] : undefined) ?? (mine.length === 1 ? mine[0] : undefined) ?? null;
+    // Zonder herkende klant of medewerker wordt niets voorgeselecteerd.
+    const gekozen = !medewerkerId || !klantId ? null : (opProject ?? (bijKlant.length === 1 ? bijKlant[0] : undefined) ?? null);
     const huidig = gekozen?.tarief !== null && gekozen?.tarief !== undefined ? Number(gekozen.tarief) : null;
     const afwijkend = huidig !== null && r.oudTarief !== null && Math.abs(huidig - r.oudTarief) > 0.011;
     const waarschuwing = !medewerkerId
-      ? "Medewerker niet herkend; kies er een of sla de regel over."
+      ? (match.waarschuwing ?? "Medewerker niet herkend; kies er een of sla de regel over.")
       : mine.length === 0
-        ? "Geen lopende inzet gevonden voor deze medewerker."
+        ? vanMedewerker.length
+          ? "Deze medewerker heeft geen lopende inzet bij de klant van de bon; inzetten bij andere klanten worden niet aangepast."
+          : "Geen lopende inzet gevonden voor deze medewerker."
+        : !klantId
+          ? "Klant van de bon niet herkend; kies eerst de klant."
         : !gekozen && mine.length > 1
           ? "Meerdere lopende inzetten; kies de juiste."
           : r.nieuwTarief === null
@@ -191,6 +199,7 @@ export async function buildIndexatieProposal(email: EmailIn, ctx: Context, datab
       correctieBedrag: r.correctieBedrag,
       medewerkerId,
       medewerkerKandidaten: kandidaten,
+      voorgesteldeMedewerkerId: match.voorgesteldId,
       inzetId: gekozen?.id ?? null,
       inzetten: keuzes,
       waarschuwing,

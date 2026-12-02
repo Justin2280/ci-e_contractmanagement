@@ -174,7 +174,8 @@ export function IndexatiePanel({
               {regels.map((r, idx) => {
                 const v = proposal.regels[idx];
                 const set = (patch: Partial<Regel>) => setRegels((l) => l.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
-                const inzetKeuzes = r.medewerkerId === v.medewerkerId ? v.inzetten : [];
+                // Alleen inzetten bij de klant van de bon (B-112); bij alleen dezelfde achternaam niets voorgeselecteerd (B-065).
+                const inzetKeuzes = r.medewerkerId && r.medewerkerId === v.voorgesteldeMedewerkerId ? v.inzetten.filter((i) => !klantId || i.klantId === klantId) : [];
                 const gekozen = inzetKeuzes.find((i) => i.id === r.inzetId);
                 return (
                   <TableRow key={idx} className={r.toepassen ? "" : "opacity-60"}>
@@ -217,7 +218,7 @@ export function IndexatiePanel({
                           </option>
                         ))}
                       </select>
-                      {r.medewerkerId && r.medewerkerId !== v.medewerkerId ? (
+                      {r.medewerkerId && r.medewerkerId !== v.voorgesteldeMedewerkerId ? (
                         <div className="text-xs text-muted-foreground">Andere medewerker gekozen: kies de herkende medewerker of pas het tarief aan via de inzetpagina.</div>
                       ) : null}
                     </TableCell>

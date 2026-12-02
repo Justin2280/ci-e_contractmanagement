@@ -18,7 +18,9 @@ import {
   projecten,
   tarieven,
 } from "@/lib/db/schema";
-import { normalizeCompanyName, normalizeContractNumber, normalizePersonName } from "@/lib/normalize";
+import { normalizeCompanyName, normalizeContractNumber } from "@/lib/normalize";
+import { vindOfMaakMedewerker } from "./medewerker";
+import { vindContact, vindProject } from "./koppelen";
 import { findByNumber, findChildrenByPrefix } from "@/lib/contracts/numbers";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { normaliseerMaandDag } from "@/lib/settings-schema";
@@ -71,7 +73,15 @@ export const ApprovePayloadSchema = z.object({
     kvk: z.string().nullable(),
     factuurEmail: z.string().nullable(),
   }),
-  project: z.object({ naam: z.string().nullable(), code: z.string().nullable(), locatie: z.string().nullable() }),
+  project: z.object({
+    naam: z.string().nullable(),
+    code: z.string().nullable(),
+    locatie: z.string().nullable(),
+    /** Bestaand project van de klant dat de beoordelaar koos. */
+    id: z.string().uuid().nullable().optional(),
+    /** De beoordelaar koos uitdrukkelijk "nieuw project" (geen bijna-gelijk bestaand project gebruiken). */
+    nieuw: z.boolean().optional(),
+  }),
   contactpersonen: z.array(z.object({ naam: z.string(), email: z.string().nullable(), telefoon: z.string().nullable(), rol: z.string().nullable() })),
   contractTarieven: z.array(z.object({ functie: z.string().nullable(), bedrag: z.number(), geldigVanaf: optDate })),
   /** Tarievenbrief: nieuwe tarieven voor lopende inzetten op het contract en zijn kinderen. */
@@ -130,26 +140,27 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
       }
     }
 
-    // Project
+    // Project: het gekozen project, anders een bestaand project met een bijna-gelijke naam (B-077), anders nieuw.
     let projectId: string | null = null;
-    if (klantId && p.project.naam) {
-      const existing = (await tx.query.projecten.findMany({ where: eq(projecten.klantId, klantId) })).find(
-        (pr) => pr.naam.toLowerCase() === p.project.naam!.toLowerCase(),
-      );
-      if (existing) projectId = existing.id;
-      else {
+    const projectExpliciet = Boolean(p.project.id || p.project.nieuw);
+    if (klantId && (p.project.naam || p.project.id)) {
+      const vanKlant = await tx.query.projecten.findMany({ where: eq(projecten.klantId, klantId) });
+      const gekozen = p.project.id ? vanKlant.find((pr) => pr.id === p.project.id) : undefined;
+      const bijna = !gekozen && !p.project.nieuw ? vindProject(vanKlant, p.project.naam) : null;
+      if (gekozen ?? bijna) projectId = (gekozen ?? bijna)!.id;
+      else if (p.project.naam) {
         const [pr] = await tx.insert(projecten).values({ klantId, naam: p.project.naam, code: p.project.code, locatie: p.project.locatie }).returning();
         projectId = pr.id;
       }
     }
 
-    // Contactpersonen
+    // Contactpersonen: geen dubbel contact bij hetzelfde e-mailadres of dezelfde volledige naam (B-119).
     if (klantId) {
       const existing = await tx.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, klantId) });
       for (const c of p.contactpersonen) {
-        const dup = existing.find((e) => (c.email && e.email?.toLowerCase() === c.email.toLowerCase()) || e.naam.toLowerCase() === c.naam.toLowerCase());
-        if (dup) continue;
-        await tx.insert(contactpersonen).values({ klantId, ...c });
+        if (vindContact(existing, c)) continue;
+        const [nieuw] = await tx.insert(contactpersonen).values({ klantId, ...c }).returning();
+        existing.push(nieuw);
       }
     }
 
@@ -279,18 +290,12 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
     const uitDienstInzetIds = new Set<string>();
     for (const persoon of p.personen) {
       if (persoon.overslaan) continue;
-      let medewerkerId = persoon.medewerkerId;
-      if (!medewerkerId) {
-        const norm = normalizePersonName(persoon.naam);
-        const existing = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.naamGenormaliseerd, norm) });
-        if (existing) medewerkerId = existing.id;
-        else {
-          const [m] = await tx.insert(medewerkers).values({ naam: persoon.naam, naamGenormaliseerd: norm, functie: persoon.functie }).returning();
-          medewerkerId = m.id;
-        }
-      }
+      // Geen medewerker gekozen = de beoordelaar koos "Nieuwe medewerker": dan ook echt een nieuwe (B-070).
+      const medewerkerId = persoon.medewerkerId ?? (await vindOfMaakMedewerker(tx, persoon.naam, { functie: persoon.functie, nieuw: true })).id;
       const uitDienst = persoon.uitDienst === true;
       const uitDienstOp = uitDienst ? (persoon.uitDienstOp ?? persoon.einddatum ?? p.contract.einddatum ?? today) : null;
+      // De inzet van een andere medewerker wordt nooit overschreven (B-065).
+      if (persoon.bestaandeInzetId) await controleerInzetVanMedewerker(tx, persoon.bestaandeInzetId, medewerkerId, persoon.naam);
       // Geen duplicaat: bestaat er al een lopende inzet van deze medewerker op dit contract, werk die bij.
       let bestaandeInzetId = persoon.bestaandeInzetId;
       if (!bestaandeInzetId) {
@@ -326,6 +331,8 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
       if (bestaandeInzetId) {
         const current = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, bestaandeInzetId) });
         const patch = Object.fromEntries(Object.entries(values).filter(([, v]) => v !== null && v !== undefined));
+        // Het project van een bestaande inzet blijft, tenzij de beoordelaar zelf een project koos (B-077).
+        if (current?.projectId && !projectExpliciet) delete patch.projectId;
         // einddatumType may legitimately switch to a non-fixed type
         patch.einddatumType = values.einddatumType;
         if (values.einddatumType !== "vast") patch.einddatum = null;
@@ -416,6 +423,16 @@ export async function approveExtraction(payload: ApprovePayload, userId: string)
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Weigert als de gekozen inzet bij een andere medewerker hoort dan de gekozen/nieuwe medewerker. */
+export async function controleerInzetVanMedewerker(tx: Tx, inzetId: string, medewerkerId: string, naam: string): Promise<void> {
+  const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), with: { medewerker: true } });
+  if (inzet && inzet.medewerkerId !== medewerkerId) {
+    throw new Error(
+      `De gekozen inzet hoort bij ${inzet.medewerker?.naam ?? "een andere medewerker"}, niet bij ${naam}. Kies de juiste medewerker of laat een nieuwe inzet aanmaken.`,
+    );
+  }
+}
 
 /**
  * Markeert een medewerker als uit dienst: actief = false, alle lopende inzetten

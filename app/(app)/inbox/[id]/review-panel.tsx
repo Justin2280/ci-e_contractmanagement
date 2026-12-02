@@ -26,6 +26,7 @@ interface Options {
 }
 
 type PersoonState = ApprovePayload["personen"][number];
+const NIEUW = "__nieuw__";
 type TariefState = ApprovePayload["contractTarieven"][number];
 type InzetTariefState = NonNullable<ApprovePayload["inzetTarieven"]>[number] & { label: string; huidigTarief: number | null; tariefIndex: number | null };
 
@@ -82,7 +83,8 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
   const [klant, setKlant] = useState<ApprovePayload["klant"]>({
     id: proposal.klantId,
     nieuweNaam: e.opdrachtgever?.naam ?? null,
-    aliasToevoegen: e.opdrachtgever?.naam ?? null,
+    // Alleen bij een sterke treffer vooringevuld; bij een zwakke treffer zou een fout gekozen klant een blijvende alias krijgen (B-079).
+    aliasToevoegen: proposal.klantId && proposal.klantMatch !== "contract" ? (e.opdrachtgever?.naam ?? null) : null,
     kvk: e.opdrachtgever?.kvk ?? null,
     factuurEmail: e.facturatie?.email ?? null,
   });
@@ -90,6 +92,8 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
     naam: e.project?.naam ?? null,
     code: e.project?.code ?? null,
     locatie: e.project?.locatie ?? null,
+    id: proposal.projectVoorstel?.id ?? null,
+    nieuw: false,
   });
   const [contacten, setContacten] = useState<Array<ApprovePayload["contactpersonen"][number] & { include: boolean }>>(
     e.contactpersonen.map((c) => ({ naam: c.naam, email: c.email, telefoon: c.telefoon, rol: [c.rol, c.organisatie].filter(Boolean).join(" · ") || null, include: true })),
@@ -114,6 +118,10 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
     })),
   );
 
+  // Medewerkerkeuze per persoon: id, NIEUW of "" (nog niet gekozen; alleen de achternaam kwam overeen) (B-065).
+  const [medewerkerKeuze, setMedewerkerKeuze] = useState<string[]>(proposal.personen.map((p) => p.medewerkerId ?? (p.medewerkerKeuzeNodig ? "" : NIEUW)));
+  const keuzeOpen = personen.some((p, i) => !p.overslaan && medewerkerKeuze[i] === "");
+
   const upd = <T,>(setter: React.Dispatch<React.SetStateAction<T>>) => (patch: Partial<T>) => setter((s) => ({ ...s, ...patch }));
   const setC = upd(setContract);
   const setK = upd(setKlant);
@@ -137,7 +145,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       contactpersonen: contacten.filter((c) => c.include).map((c) => ({ naam: c.naam, email: c.email, telefoon: c.telefoon, rol: c.rol })),
       contractTarieven: tarieven.filter((t) => Number.isFinite(t.bedrag) && t.bedrag > 0),
       inzetTarieven: inzetTarieven.map(({ inzetId, bedrag, geldigVanaf, functie, toepassen }) => ({ inzetId, bedrag, geldigVanaf, functie, toepassen })),
-      personen,
+      personen: personen.map((p, i) => ({ ...p, medewerkerId: medewerkerKeuze[i] && medewerkerKeuze[i] !== NIEUW ? medewerkerKeuze[i] : null })),
     };
     startTransition(async () => {
       const r = await approveExtractionAction(payload);
@@ -236,6 +244,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                 ))}
             </select>
           </F>
+          {proposal.klantWaarschuwing && !klant.id ? <p className="text-xs text-amber-800 md:col-span-2">{proposal.klantWaarschuwing}</p> : null}
           {proposal.klantMatch === "gelijkenis" && klant.id === proposal.klantId ? (
             <p className="text-xs text-amber-800 md:col-span-2">
               Deze klant is gekozen op naamgelijkenis met “{e.opdrachtgever?.naam ?? "?"}”. Controleer of dat klopt; kies anders ‘Nieuwe klant aanmaken’ of een andere klant.
@@ -254,7 +263,19 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </F>
           )}
           <F label="Project">
-            <Input value={project.naam ?? ""} onChange={(ev) => setP({ naam: str(ev.target.value) })} />
+            {proposal.projectVoorstel && klant.id === proposal.klantId ? (
+              <select
+                value={project.nieuw ? NIEUW : (project.id ?? "")}
+                onChange={(ev) => setP(ev.target.value === NIEUW ? { id: null, nieuw: true } : { id: proposal.projectVoorstel!.id, nieuw: false })}
+                className="mb-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
+              >
+                <option value={proposal.projectVoorstel.id}>Bestaand project: {proposal.projectVoorstel.naam}</option>
+                <option value={NIEUW}>Nieuw project: {project.naam ?? "(naam invullen)"}</option>
+              </select>
+            ) : null}
+            {!proposal.projectVoorstel || klant.id !== proposal.klantId || project.nieuw ? (
+              <Input value={project.naam ?? ""} onChange={(ev) => setP({ naam: str(ev.target.value) })} />
+            ) : null}
           </F>
           <F label="Projectcode / locatie">
             <div className="flex gap-2">
@@ -540,13 +561,27 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     Deze inzet wordt beëindigd per de uitdienstdatum; ook andere lopende inzetten van deze medewerker worden beëindigd en de medewerker wordt inactief.
                   </p>
                 ) : null}
+                {voorstel.medewerkerWaarschuwing && (medewerkerKeuze[idx] === "" || (medewerkerKeuze[idx] === voorstel.voorgesteldeMedewerkerId && !voorstel.medewerkerId)) ? (
+                  <p className="mb-2 text-xs font-medium text-amber-800">
+                    {voorstel.medewerkerWaarschuwing} Kies hieronder een bestaande medewerker of “Nieuwe medewerker”.
+                  </p>
+                ) : null}
                 {voorstel.ambigu && !p.uitDienst ? (
                   <p className="mb-2 text-xs text-amber-800">Deze medewerker heeft meerdere lopende inzetten bij deze klant. Kies hieronder welke bij dit document hoort.</p>
                 ) : null}
                 <div className="grid gap-3 md:grid-cols-3">
                   <F label="Medewerker">
-                    <select value={p.medewerkerId ?? ""} onChange={(ev) => set({ medewerkerId: str(ev.target.value), bestaandeInzetId: null })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
-                      <option value="">Nieuwe medewerker: {p.naam}</option>
+                    <select
+                      value={medewerkerKeuze[idx]}
+                      onChange={(ev) => {
+                        const v = ev.target.value;
+                        setMedewerkerKeuze((l) => l.map((x, i) => (i === idx ? v : x)));
+                        set({ medewerkerId: v && v !== NIEUW ? v : null, bestaandeInzetId: null });
+                      }}
+                      className={`h-9 w-full rounded-md border bg-background px-2 text-sm ${medewerkerKeuze[idx] === "" ? "border-amber-500" : ""}`}
+                    >
+                      {medewerkerKeuze[idx] === "" ? <option value="">Kies medewerker…</option> : null}
+                      <option value={NIEUW}>Nieuwe medewerker: {p.naam}</option>
                       {voorstel.medewerkerKandidaten.map((k) => (
                         <option key={k.id} value={k.id}>
                           ★ {k.label}
@@ -564,7 +599,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   <F label="Bestaande inzet bijwerken?">
                     <select value={p.bestaandeInzetId ?? ""} onChange={(ev) => set({ bestaandeInzetId: str(ev.target.value) })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
                       <option value="">Nieuwe inzet aanmaken</option>
-                      {(p.medewerkerId === voorstel.medewerkerId ? voorstel.bestaandeInzetten : []).map((i) => (
+                      {(medewerkerKeuze[idx] && medewerkerKeuze[idx] === voorstel.voorgesteldeMedewerkerId ? voorstel.bestaandeInzetten : []).map((i) => (
                         <option key={i.id} value={i.id}>
                           {i.id === voorstel.bestaandeInzetId ? "★ " : ""}
                           {i.label}
@@ -658,7 +693,8 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       ) : null}
 
       <div className="flex items-center gap-3">
-        <Button onClick={submit} disabled={pending || alreadyApproved || !contract.nummer}>
+        {keuzeOpen ? <span className="text-sm text-amber-800">Kies eerst bij elke medewerker wie het is (bestaand of nieuw).</span> : null}
+        <Button onClick={submit} disabled={pending || alreadyApproved || !contract.nummer || keuzeOpen}>
           {pending ? "Verwerken…" : alreadyApproved ? "Al goedgekeurd" : "Goedkeuren en verwerken"}
         </Button>
         {result ? (

@@ -13,7 +13,8 @@ import {
   tarieven,
   users,
 } from "@/lib/db/schema";
-import { normalizeCompanyName, normalizeContractNumber, normalizePersonName, normalizeText, personMatchKey, tokenOverlap } from "@/lib/normalize";
+import { normalizeCompanyName, normalizeContractNumber, normalizeText, personMatchKey, tokenOverlap } from "@/lib/normalize";
+import { vindOfMaakMedewerker } from "@/lib/review/medewerker";
 import { periodesVoorJaar } from "@/lib/periods";
 import { findChildrenByPrefix, findParentByPrefix } from "@/lib/contracts/numbers";
 import type { ExcelInzetRow, ParsedFactureerOverzicht } from "./parse-factureeroverzicht";
@@ -82,14 +83,9 @@ async function ensureProject(tx: Tx, klantId: string, naam: string) {
 }
 
 async function ensureMedewerker(tx: Tx, naam: string) {
-  const norm = normalizePersonName(naam);
-  const existing = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.naamGenormaliseerd, norm) });
-  if (existing) return existing;
-  const [created] = await tx
-    .insert(medewerkers)
-    .values({ naam: naam.replace(/\s+/g, " ").trim(), naamGenormaliseerd: norm })
-    .returning();
-  return created;
+  // Identiteit op de volledige naam (B-070), berekend uit `naam` en niet uit de opgeslagen kolom.
+  const { id } = await vindOfMaakMedewerker(tx, naam);
+  return (await tx.query.medewerkers.findFirst({ where: eq(medewerkers.id, id) }))!;
 }
 
 async function ensureContactpersoon(tx: Tx, klantId: string, naam: string, email: string | null) {

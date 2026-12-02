@@ -1,10 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { auditLog, contactpersonen, emailsIn, inzetten } from "@/lib/db/schema";
 import { verwerkIndexatie } from "@/lib/indexatie/verwerk";
 import { afzenderUitThread } from "@/lib/acties/correspondentie";
 import { todayIso } from "@/lib/format";
+import { vindContact } from "./koppelen";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -52,6 +53,11 @@ export async function applyIndexatie(payload: ApplyIndexatiePayload, userId: str
   const perContract = new Map<string, Array<{ inzetId: string; nieuwTarief: number; naam: string }>>();
   for (const r of rows) {
     const inzet = await database.query.inzetten.findFirst({ where: eq(inzetten.id, r.inzetId!), with: { contract: { with: { parent: true } } } });
+    // Een bon raakt alleen inzetten van de klant van de bon (B-112).
+    if (inzet && p.klantId && inzet.klantId !== p.klantId) {
+      overgeslagen.push(`${r.naam} (inzet hoort bij een andere klant dan de bon)`);
+      continue;
+    }
     if (!inzet?.contract) {
       overgeslagen.push(`${r.naam} (geen contract aan de inzet gekoppeld)`);
       continue;
@@ -66,7 +72,7 @@ export async function applyIndexatie(payload: ApplyIndexatiePayload, userId: str
   // De financiële afzender uit de thread (wie de bon stuurde) als contactpersoon vastleggen voor de volgende ronde.
   const afzender = afzenderUitThread(email?.bodyText ?? null);
   if (p.klantId && afzender) {
-    const bekend = await database.query.contactpersonen.findFirst({ where: and(eq(contactpersonen.klantId, p.klantId), eq(contactpersonen.email, afzender.email)) });
+    const bekend = vindContact(await database.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, p.klantId) }), afzender);
     if (!bekend) await database.insert(contactpersonen).values({ klantId: p.klantId, naam: afzender.naam ?? afzender.email, email: afzender.email, rol: "Financieel (indexatie)" });
   }
   const bron = `Indexatiebon${p.periodeTmWeek ? ` t/m ${p.periodeTmWeek.replace(/^(\d{4})-W(\d{1,2})$/, "week $2/$1")}` : ""} (e-mail "${email?.onderwerp ?? p.emailId}")`;

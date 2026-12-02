@@ -10,6 +10,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
 
+const NIEUW = "__nieuw__";
+
 interface Option {
   id: string;
   label: string;
@@ -61,6 +63,9 @@ export function InzetafspraakPanel({
       overslaan: false,
     })),
   );
+  // Medewerkerkeuze: id, NIEUW of "" (nog niet gekozen; alleen de achternaam kwam overeen) (B-065).
+  const [medewerkerKeuze, setMedewerkerKeuze] = useState<string[]>(proposal.personen.map((p) => p.medewerkerId ?? (p.medewerkerKeuzeNodig ? "" : NIEUW)));
+  const keuzeOpen = personen.some((p, i) => !p.overslaan && medewerkerKeuze[i] === "");
   const str = (v: string) => (v.trim() === "" ? null : v);
   const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
   const select = "h-8 w-full rounded-md border bg-background px-2 text-xs";
@@ -77,7 +82,7 @@ export function InzetafspraakPanel({
       contractVolgtTekst: proposal.afspraak.contractVolgtTekst,
       verwachtContractSoort: soort,
       actiehouderUserId,
-      personen,
+      personen: personen.map((p, i) => ({ ...p, medewerkerId: medewerkerKeuze[i] && medewerkerKeuze[i] !== NIEUW ? medewerkerKeuze[i] : null })),
     };
     startTransition(async () => {
       const r = await applyInzetafspraakAction(payload);
@@ -209,8 +214,17 @@ export function InzetafspraakPanel({
                 {v.waarschuwing ? <p className="mb-2 text-xs text-amber-800">{v.waarschuwing}</p> : null}
                 <div className="grid gap-3 md:grid-cols-3">
                   <F label="Medewerker">
-                    <select value={p.medewerkerId ?? ""} onChange={(ev) => set({ medewerkerId: str(ev.target.value), bestaandeInzetId: null })} className={select}>
-                      <option value="">Nieuwe medewerker: {p.naam}</option>
+                    <select
+                      value={medewerkerKeuze[idx]}
+                      onChange={(ev) => {
+                        const k = ev.target.value;
+                        setMedewerkerKeuze((l) => l.map((x, i) => (i === idx ? k : x)));
+                        set({ medewerkerId: k && k !== NIEUW ? k : null, bestaandeInzetId: null });
+                      }}
+                      className={`${select} ${medewerkerKeuze[idx] === "" ? "border-amber-500" : ""}`}
+                    >
+                      {medewerkerKeuze[idx] === "" ? <option value="">Kies medewerker…</option> : null}
+                      <option value={NIEUW}>Nieuwe medewerker: {p.naam}</option>
                       {v.medewerkerKandidaten.map((k) => (
                         <option key={k.id} value={k.id}>
                           ★ {k.label}
@@ -228,7 +242,7 @@ export function InzetafspraakPanel({
                   <F label="Nieuwe inzet of bestaande bijwerken">
                     <select value={p.bestaandeInzetId ?? ""} onChange={(ev) => set({ bestaandeInzetId: str(ev.target.value) })} className={select}>
                       <option value="">Nieuwe inzet aanmaken</option>
-                      {(p.medewerkerId === v.medewerkerId ? v.bestaandeInzetten : []).map((i) => (
+                      {(medewerkerKeuze[idx] && medewerkerKeuze[idx] === v.voorgesteldeMedewerkerId ? v.bestaandeInzetten : []).map((i) => (
                         <option key={i.id} value={i.id}>
                           {i.id === v.bestaandeInzetId ? "★ " : ""}
                           {i.label}
@@ -282,7 +296,8 @@ export function InzetafspraakPanel({
       </Card>
 
       <div className="flex items-center gap-3">
-        <Button onClick={submit} disabled={pending || alreadyApplied || !personen.some((p) => !p.overslaan)}>
+        {keuzeOpen ? <span className="text-sm text-amber-800">Kies eerst bij elke medewerker wie het is (bestaand of nieuw).</span> : null}
+        <Button onClick={submit} disabled={pending || alreadyApplied || keuzeOpen || !personen.some((p) => !p.overslaan)}>
           {pending ? "Verwerken…" : alreadyApplied ? "Al verwerkt" : "Inzet vastleggen, contract afwachten"}
         </Button>
         {result ? <span className={result.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>{result.message}</span> : null}

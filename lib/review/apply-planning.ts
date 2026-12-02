@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, auditLog, contactpersonen, emailsIn, inzetten } from "@/lib/db/schema";
 import { effectiveContract } from "@/lib/contracts/effective";
+import { vindContact } from "./koppelen";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -116,8 +117,10 @@ export async function applyPlanning(payload: ApplyPlanningPayload, userId: strin
 
     if (p.klantId && p.contactpersoon?.toevoegen && p.contactpersoon.naam) {
       const bestaand = await tx.query.contactpersonen.findMany({ where: eq(contactpersonen.klantId, p.klantId) });
-      const dup = bestaand.find((c) => (p.contactpersoon!.email && c.email?.toLowerCase() === p.contactpersoon!.email.toLowerCase()) || c.naam.toLowerCase() === p.contactpersoon!.naam!.toLowerCase());
+      // Geen dubbel contact: zelfde e-mail of zelfde volledige naam ("Hage, Nancy" = "Nancy Hage") (B-119).
+      const dup = vindContact(bestaand, p.contactpersoon);
       if (!dup) await tx.insert(contactpersonen).values({ klantId: p.klantId, naam: p.contactpersoon.naam, email: p.contactpersoon.email, rol: p.contactpersoon.rol });
+      else if (!dup.email && p.contactpersoon.email) await tx.update(contactpersonen).set({ email: p.contactpersoon.email }).where(eq(contactpersonen.id, dup.id));
     }
 
     await tx.update(emailsIn).set({ verwerkstatus: "verwerkt" }).where(eq(emailsIn.id, p.emailId));

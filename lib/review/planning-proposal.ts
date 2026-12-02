@@ -2,11 +2,13 @@ import { inArray } from "drizzle-orm";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { inzetten, type EmailIn } from "@/lib/db/schema";
 import { PlanningExtractionSchema, type PlanningExtraction } from "@/lib/llm/schemas";
-import { normalizeCompanyName, personMatchKey, tokenOverlap } from "@/lib/normalize";
+import { normalizeCompanyName, tokenOverlap } from "@/lib/normalize";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
 import { weekLabelToEndDate } from "@/lib/weeks";
 import { effectiveContract } from "@/lib/contracts/effective";
-import { scoreKlant, type Kandidaat } from "./proposal";
+import { klantMatchSterk, scoreKlant, type Kandidaat } from "./proposal";
+import { matchMedewerker } from "./medewerker";
+import { vindContact } from "./koppelen";
 
 export interface PlanningInzetKeuze {
   id: string;
@@ -30,6 +32,8 @@ export interface PlanningRegelVoorstel {
   eindIndicatie: string | null;
   medewerkerId: string | null;
   medewerkerKandidaten: Kandidaat[];
+  /** Beste kandidaat (ook bij een zwakke treffer); `inzetten` zijn de inzetten van deze medewerker. */
+  voorgesteldeMedewerkerId: string | null;
   inzetId: string | null;
   inzetten: PlanningInzetKeuze[];
   waarschuwing: string | null;
@@ -58,7 +62,7 @@ function normaliseer(raw: unknown): unknown {
 }
 
 interface Context {
-  klanten: Array<{ id: string; naam: string; aliassen: string[]; contactpersonen?: Array<{ email: string | null }> }>;
+  klanten: Array<{ id: string; naam: string; aliassen: string[]; contactpersonen?: Array<{ email: string | null; naam?: string }> }>;
   medewerkers: Array<{ id: string; naam: string; actief?: boolean }>;
 }
 
@@ -93,11 +97,15 @@ export async function buildPlanningProposal(email: EmailIn, ctx: Context, databa
 
   const domain = domainOf(email.vanEmail);
   const klantKandidaten = ctx.klanten
-    .map((k) => ({ id: k.id, label: k.naam, score: scoreKlant(planning.opdrachtgever, k) + scoreKlantOpDomein(domain, k) }))
+    .map((k) => {
+      const domein = scoreKlantOpDomein(domain, k);
+      return { id: k.id, label: k.naam, score: scoreKlant(planning.opdrachtgever, k) + domein, sterk: domein >= 40 || klantMatchSterk(planning.opdrachtgever, k) };
+    })
     .filter((k) => k.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => Number(b.sterk) - Number(a.sterk) || b.score - a.score)
     .slice(0, 5);
-  const klantId = klantKandidaten[0]?.score >= 2 ? klantKandidaten[0].id : null;
+  // Eén gedeeld woord of een afkorting is geen automatische keuze (B-079).
+  const klantId = klantKandidaten[0]?.sterk ? klantKandidaten[0].id : null;
 
   const rows = await database.query.inzetten.findMany({
     where: inArray(inzetten.status, LOPENDE_STATUSSEN),
@@ -106,17 +114,12 @@ export async function buildPlanningProposal(email: EmailIn, ctx: Context, databa
   const projectNaam = normalizeCompanyName(planning.project ?? "");
 
   const regels: PlanningRegelVoorstel[] = planning.regels.map((r, index) => {
-    const key = personMatchKey(r.naam);
-    const kandidaten = ctx.medewerkers
-      .map((m) => {
-        const mk = personMatchKey(m.naam);
-        const score = mk === key ? 100 : mk.split(" ")[0] === key.split(" ")[0] ? 50 : 0;
-        return { id: m.id, label: m.actief === false ? `${m.naam} (uit dienst)` : m.naam, score: m.actief === false ? Math.max(score - 1, 0) : score };
-      })
-      .filter((k) => k.score > 0)
-      .sort((a, b) => b.score - a.score);
-    const medewerkerId = kandidaten[0]?.score >= 50 && !kandidaten[0].label.endsWith("(uit dienst)") ? kandidaten[0].id : null;
-    const mine = medewerkerId ? rows.filter((i) => i.medewerkerId === medewerkerId) : [];
+    // Alleen een sterke treffer wordt gekozen; bij alleen dezelfde achternaam staan de inzetten van de
+    // voorgestelde medewerker als keuze klaar, zonder voorselectie (B-065).
+    const match = matchMedewerker(r.naam, ctx.medewerkers);
+    const kandidaten = match.kandidaten;
+    const medewerkerId = match.medewerkerId;
+    const mine = match.voorgesteldId ? rows.filter((i) => i.medewerkerId === match.voorgesteldId) : [];
     const keuzes: PlanningInzetKeuze[] = mine.map((i) => {
       const c = i.contract ? effectiveContract(i.contract) : null;
       return {
@@ -129,15 +132,16 @@ export async function buildPlanningProposal(email: EmailIn, ctx: Context, databa
       };
     });
     const bijKlant = klantId ? mine.filter((i) => i.klantId === klantId) : mine;
-    const gekozen =
-      (projectNaam ? bijKlant.find((i) => tokenOverlap(normalizeCompanyName(i.project?.naam ?? ""), projectNaam) > 0) : undefined) ??
+    const gekozen = !medewerkerId
+      ? null
+      : (projectNaam ? bijKlant.find((i) => tokenOverlap(normalizeCompanyName(i.project?.naam ?? ""), projectNaam) > 0) : undefined) ??
       (bijKlant.length === 1 ? bijKlant[0] : undefined) ??
       (mine.length === 1 ? mine[0] : undefined) ??
       null;
     const nieuweEinddatum = r.einddatum ?? weekLabelToEndDate(r.eindWeek);
     const verlengingZonderDatum = !nieuweEinddatum && r.verlengingAfgesproken === true;
     const waarschuwing = !medewerkerId
-      ? "Medewerker niet herkend; kies er een of sla de regel over."
+      ? (match.waarschuwing ?? "Medewerker niet herkend; kies er een of sla de regel over.")
       : mine.length === 0
         ? "Geen lopende inzet gevonden voor deze medewerker."
         : !gekozen && mine.length > 1
@@ -157,15 +161,18 @@ export async function buildPlanningProposal(email: EmailIn, ctx: Context, databa
       verlengingZonderDatum,
       eindIndicatie: r.eindIndicatie ?? null,
       medewerkerId,
-      medewerkerKandidaten: kandidaten.slice(0, 5),
+      medewerkerKandidaten: kandidaten,
+      voorgesteldeMedewerkerId: match.voorgesteldId,
       inzetId: gekozen?.id ?? null,
       inzetten: keuzes,
       waarschuwing,
     };
   });
 
+  // Al bekend: zelfde e-mail, of (bij de herkende klant) dezelfde volledige naam (B-119).
   const alBekend = Boolean(
-    email.vanEmail && ctx.klanten.some((k) => k.contactpersonen?.some((c) => c.email?.toLowerCase() === email.vanEmail!.toLowerCase())),
+    (email.vanEmail && ctx.klanten.some((k) => k.contactpersonen?.some((c) => c.email?.toLowerCase() === email.vanEmail!.toLowerCase()))) ||
+      (klantId && vindContact((ctx.klanten.find((k) => k.id === klantId)?.contactpersonen ?? []).map((c) => ({ naam: c.naam ?? "", email: c.email })), { naam: email.vanNaam })),
   );
 
   return {

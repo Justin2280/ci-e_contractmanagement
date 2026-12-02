@@ -131,7 +131,8 @@ export function PlanningPanel({
               {regels.map((r, idx) => {
                 const v = proposal.regels[idx];
                 const set = (patch: Partial<Regel>) => setRegels((l) => l.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
-                const inzetKeuzes = r.medewerkerId === v.medewerkerId ? v.inzetten : [];
+                // Bij alleen dezelfde achternaam is niets voorgeselecteerd; kies de medewerker om zijn inzetten te zien (B-065).
+                const inzetKeuzes = r.medewerkerId && r.medewerkerId === v.voorgesteldeMedewerkerId ? v.inzetten : [];
                 return (
                   <TableRow key={idx} className={r.toepassen ? "" : "opacity-60"}>
                     <TableCell>
@@ -171,7 +172,7 @@ export function PlanningPanel({
                           </option>
                         ))}
                       </select>
-                      {r.medewerkerId && r.medewerkerId !== v.medewerkerId ? (
+                      {r.medewerkerId && r.medewerkerId !== v.voorgesteldeMedewerkerId ? (
                         <div className="text-xs text-muted-foreground">Andere medewerker gekozen: sla op via de inzetpagina, of kies de herkende medewerker.</div>
                       ) : null}
                     </TableCell>

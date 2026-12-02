@@ -2,9 +2,10 @@ import { inArray } from "drizzle-orm";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { inzetten, type EmailIn } from "@/lib/db/schema";
 import { InzetafspraakExtractionSchema, type InzetafspraakExtraction } from "@/lib/llm/schemas";
-import { normalizeCompanyName, personMatchKey, tokenOverlap } from "@/lib/normalize";
+import { normalizeCompanyName, tokenOverlap } from "@/lib/normalize";
 import { LOPENDE_STATUSSEN } from "@/lib/queries/inzetten";
-import { scoreKlant, type Kandidaat } from "./proposal";
+import { klantMatchSterk, scoreKlant, type Kandidaat } from "./proposal";
+import { matchMedewerker } from "./medewerker";
 
 export interface InzetafspraakPersoonVoorstel {
   index: number;
@@ -21,6 +22,10 @@ export interface InzetafspraakPersoonVoorstel {
   totaalTarief: number | null;
   medewerkerId: string | null;
   medewerkerKandidaten: Kandidaat[];
+  /** Beste kandidaat (ook bij een zwakke treffer); `bestaandeInzetten` zijn de inzetten van deze medewerker. */
+  voorgesteldeMedewerkerId: string | null;
+  /** Geen automatische keuze: de beoordelaar moet een bestaande of nieuwe medewerker kiezen. */
+  medewerkerKeuzeNodig: boolean;
   /** Lopende inzet van deze medewerker bij dezelfde klant; dan gaat het om een wijziging, niet om een nieuwe inzet. */
   bestaandeInzetId: string | null;
   bestaandeInzetten: Array<{ id: string; label: string }>;
@@ -82,11 +87,16 @@ export async function buildInzetafspraakProposal(email: EmailIn, ctx: Context, d
 
   const domain = domainOf(email.vanEmail);
   const klantKandidaten = ctx.klanten
-    .map((k) => ({ id: k.id, label: k.naam, score: scoreKlant(afspraak.opdrachtgever ?? afspraak.intermediair, k) + scoreKlantOpDomein(domain, k) }))
+    .map((k) => {
+      const domein = scoreKlantOpDomein(domain, k);
+      const naam = afspraak.opdrachtgever ?? afspraak.intermediair;
+      return { id: k.id, label: k.naam, score: scoreKlant(naam, k) + domein, sterk: domein >= 40 || klantMatchSterk(naam, k) };
+    })
     .filter((k) => k.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => Number(b.sterk) - Number(a.sterk) || b.score - a.score)
     .slice(0, 5);
-  const klantId = klantKandidaten[0]?.score >= 2 ? klantKandidaten[0].id : null;
+  // Eén gedeeld woord of een afkorting is geen automatische keuze (B-079).
+  const klantId = klantKandidaten[0]?.sterk ? klantKandidaten[0].id : null;
 
   const alBekend = Boolean(
     email.vanEmail && ctx.klanten.some((k) => k.contactpersonen?.some((c) => (c.email ?? "").toLowerCase() === email.vanEmail!.toLowerCase())),
@@ -98,17 +108,11 @@ export async function buildInzetafspraakProposal(email: EmailIn, ctx: Context, d
   });
 
   const personen: InzetafspraakPersoonVoorstel[] = afspraak.personen.map((p, index) => {
-    const key = personMatchKey(p.naam);
-    const kandidaten = ctx.medewerkers
-      .map((m) => {
-        const mk = personMatchKey(m.naam);
-        const score = mk === key ? 100 : mk.split(" ")[0] === key.split(" ")[0] ? 50 : 0;
-        return { id: m.id, label: m.actief === false ? `${m.naam} (uit dienst)` : m.naam, score: m.actief === false ? Math.max(score - 1, 0) : score };
-      })
-      .filter((k) => k.score > 0)
-      .sort((a, b) => b.score - a.score);
-    const medewerkerId = kandidaten[0]?.score >= 50 && !kandidaten[0].label.endsWith("(uit dienst)") ? kandidaten[0].id : null;
-    const mine = medewerkerId ? rows.filter((i) => i.medewerkerId === medewerkerId) : [];
+    // Alleen een sterke treffer wordt gekozen (B-065); bij alleen dezelfde achternaam kiest de beoordelaar.
+    const match = matchMedewerker(p.naam, ctx.medewerkers);
+    const kandidaten = match.kandidaten;
+    const medewerkerId = match.medewerkerId;
+    const mine = match.voorgesteldId ? rows.filter((i) => i.medewerkerId === match.voorgesteldId) : [];
     const keuzes = mine.map((i) => ({
       id: i.id,
       label: `${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? i.contractnummerTekst ?? "geen contract"} · tot ${i.einddatum ?? i.einddatumType}`,
@@ -122,9 +126,9 @@ export async function buildInzetafspraakProposal(email: EmailIn, ctx: Context, d
     const alleBijKlant = klantId ? mine.filter((i) => i.klantId === klantId) : [];
     const bijKlant = alleBijKlant.filter((i) => !anderOpdracht(i));
     const uitgesloten = alleBijKlant.filter((i) => anderOpdracht(i));
-    const bestaandeInzetId = bijKlant.length === 1 ? bijKlant[0].id : null;
+    const bestaandeInzetId = medewerkerId && bijKlant.length === 1 ? bijKlant[0].id : null;
     const waarschuwing = !medewerkerId
-      ? `Medewerker "${p.naam}" is nog niet bekend; er wordt een nieuwe medewerker aangemaakt.`
+      ? (match.waarschuwing ?? `Medewerker "${p.naam}" is nog niet bekend; er wordt een nieuwe medewerker aangemaakt.`)
       : bijKlant.length > 1
         ? "Meerdere lopende inzetten bij deze klant; kies of dit een nieuwe inzet is of een wijziging."
         : bijKlant.length === 0 && uitgesloten.length > 0
@@ -148,7 +152,9 @@ export async function buildInzetafspraakProposal(email: EmailIn, ctx: Context, d
       opslagToelichting: p.opslagToelichting,
       totaalTarief: p.totaalTarief ?? (p.basisTarief !== null ? p.basisTarief + (p.opslag ?? 0) : null),
       medewerkerId,
-      medewerkerKandidaten: kandidaten.slice(0, 5),
+      medewerkerKandidaten: kandidaten,
+      voorgesteldeMedewerkerId: match.voorgesteldId,
+      medewerkerKeuzeNodig: match.keuzeNodig,
       bestaandeInzetId,
       bestaandeInzetten: keuzes,
       waarschuwing,
