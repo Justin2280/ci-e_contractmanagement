@@ -96,6 +96,24 @@ describe("blok 5: uit dienst en weer in dienst (B-083, B-102)", () => {
     expect(await get(later.id)).toMatchObject({ einddatum: null, status: "contract_wachten", notities: "Afspraak per mail" });
     expect(await get(eerder.id)).toMatchObject({ einddatum: "2026-08-31", status: "actief" });
   });
+
+  it("een geplande inzet met een vaste einddatum die niet doorgaat komt daarna niet meer op de facturatielijst", async () => {
+    const { looptijdVoorFacturatie } = await import("@/lib/facturatie/periodes");
+    const [m] = await db.insert(S.medewerkers).values({ naam: "Niet Begonnen", naamGenormaliseerd: "begonnen niet" }).returning();
+    const [gepland] = await db
+      .insert(S.inzetten)
+      .values({ medewerkerId: m.id, klantId, status: "actief", startdatum: "2026-11-01", einddatum: "2027-06-30", einddatumType: "vast" })
+      .returning();
+    expect(await zetUitDienst(null, fd({ id: m.id, uitDienstOp: "2026-10-01" }))).toMatchObject({ ok: true });
+    const get = async () => (await db.query.inzetten.findFirst({ where: eq(S.inzetten.id, gepland.id) }))!;
+    const na = await get();
+    // De einddatum in de toekomst mag niet blijven staan: anders maakt de facturatie in 2027 alsnog regels aan.
+    expect(na).toMatchObject({ status: "beeindigd", einddatum: null });
+    expect(looptijdVoorFacturatie(na)).toBeNull();
+    // Weer in dienst zet de oorspronkelijke looptijd terug.
+    expect(await herstelInDienst(null, fd({ id: m.id }))).toMatchObject({ ok: true });
+    expect(await get()).toMatchObject({ status: "actief", einddatum: "2027-06-30", einddatumType: "vast" });
+  });
 });
 
 describe("blok 5: validatie (B-081)", () => {

@@ -500,7 +500,7 @@ const UIT_DIENST_LOG = "inzet.uit_dienst_aangepast";
  * Markeert een medewerker als uit dienst (B-083/B-102): actief = false, en alleen de lopende inzetten
  * die NA de uitdienstdatum doorlopen (einddatum later of geen einddatum) worden ingekort tot die datum.
  * Een inzet met een eerdere einddatum blijft zoals hij is; een inzet die pas na de uitdienstdatum zou
- * starten krijgt geen einddatum maar status "beëindigd" met een notitie dat hij niet doorgaat. De
+ * starten verliest zijn geplande einddatum en krijgt status "beëindigd" met een notitie dat hij niet doorgaat. De
  * vorige stand komt per inzet in het audit-log, zodat "Weer in dienst" hem kan herstellen. Open acties
  * van de aangepaste inzetten worden genegeerd.
  */
@@ -522,9 +522,11 @@ export async function zetMedewerkerUitDienst(
       const notitie = `Gaat niet door: medewerker uit dienst per ${uitDienstOp} (inzet zou starten op ${i.startdatum}).`;
       await tx
         .update(inzetten)
-        .set({ status: "beeindigd", notities: [i.notities, notitie].filter(Boolean).join("\n") })
+        // De geplande looptijd vervalt: een einddatum in de toekomst zou de inzet later alsnog op de facturatielijst
+        // zetten. De oude waarden staan in het audit-log, zodat "Weer in dienst" ze terugzet.
+        .set({ status: "beeindigd", einddatum: null, einddatumType: i.einddatumType === "vast" ? "ntb" : i.einddatumType, notities: [i.notities, notitie].filter(Boolean).join("\n") })
         .where(eq(inzetten.id, i.id));
-      aangepast.push({ id: i.id, vorige, naar: { einddatum: i.einddatum, status: "beeindigd" }, nietGestart });
+      aangepast.push({ id: i.id, vorige, naar: { einddatum: null, status: "beeindigd" }, nietGestart });
     } else if (i.einddatumType !== "vast" || !i.einddatum || i.einddatum > uitDienstOp) {
       await tx.update(inzetten).set({ status: "beeindigd", einddatum: uitDienstOp, einddatumType: "vast" }).where(eq(inzetten.id, i.id));
       aangepast.push({ id: i.id, vorige, naar: { einddatum: uitDienstOp, status: "beeindigd" }, nietGestart });
