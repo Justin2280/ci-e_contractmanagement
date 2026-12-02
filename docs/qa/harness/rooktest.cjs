@@ -6,8 +6,10 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- los Node-script, Playwright staat globaal
 const { chromium } = require("playwright");
 
-const LIJSTEN = ["/", "/inzetten", "/medewerkers", "/contracten", "/klanten", "/inbox", "/acties", "/facturatie", "/tevredenheid", "/instellingen"];
-const DETAIL = { "/inzetten": /^\/inzetten\/[0-9a-f-]{36}$/, "/medewerkers": /^\/medewerkers\/[0-9a-f-]{36}$/, "/contracten": /^\/contracten\/[0-9a-f-]{36}$/, "/klanten": /^\/klanten\/[0-9a-f-]{36}$/, "/inbox": /^\/inbox\/[0-9a-f-]{36}$/, "/acties": /^\/acties\/[0-9a-f-]{36}\/mail$/, "/facturatie": /^\/facturatie\/[0-9a-f-]{36}$/, "/tevredenheid": /^\/tevredenheid\/[0-9a-f-]{36}$/ };
+// De lijst Medewerkers is Inzetten "Per medewerker" (A3); /medewerkers verwijst daarheen (apart gecontroleerd hieronder).
+const MEDEWERKERS = "/inzetten?weergave=medewerker";
+const LIJSTEN = ["/", "/inzetten", MEDEWERKERS, "/contracten", "/klanten", "/inbox", "/acties", "/facturatie", "/tevredenheid", "/instellingen"];
+const DETAIL = { "/inzetten": /^\/inzetten\/[0-9a-f-]{36}$/, [MEDEWERKERS]: /^\/medewerkers\/[0-9a-f-]{36}$/, "/contracten": /^\/contracten\/[0-9a-f-]{36}$/, "/klanten": /^\/klanten\/[0-9a-f-]{36}$/, "/inbox": /^\/inbox\/[0-9a-f-]{36}$/, "/acties": /^\/acties\/[0-9a-f-]{36}\/mail$/, "/facturatie": /^\/facturatie\/[0-9a-f-]{36}$/, "/tevredenheid": /^\/tevredenheid\/[0-9a-f-]{36}$/ };
 
 (async () => {
   const base = process.argv[2] || "http://localhost:3100";
@@ -38,6 +40,14 @@ const DETAIL = { "/inzetten": /^\/inzetten\/[0-9a-f-]{36}$/, "/medewerkers": /^\
     const detail = hrefs.find((h) => h && re.test(h));
     if (detail) await bezoek(detail);
     else resultaten.push({ pad: `${lijst}/[id]`, status: 0, kop: "(geen link naar detail gevonden)", fouten: ["detailpagina niet bereikbaar vanuit de lijst"] });
+  }
+  // Oude links naar /medewerkers komen uit bij Inzetten per medewerker, met behoud van de zoekterm.
+  {
+    fouten = [];
+    const res = await page.goto(base + "/medewerkers?q=prins", { waitUntil: "networkidle", timeout: 90000 });
+    const naar = page.url().replace(base, "");
+    if (naar !== "/inzetten?weergave=medewerker&q=prins") fouten.push(`doorverwijzing kwam uit op ${naar}`);
+    resultaten.push({ pad: "/medewerkers?q=prins (doorverwijzing)", status: res ? res.status() : 0, kop: naar, fouten: [...new Set(fouten)] });
   }
   await browser.close();
   let slecht = 0;
