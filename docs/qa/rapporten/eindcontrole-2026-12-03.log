@@ -1,6 +1,7 @@
-Eindcontrole 3 december 2026: aantal dagen bij acties en tijdlijn van de looptijd (PR #28).
+Eindcontrole 3 december 2026: aantal dagen bij acties en tijdlijn van de looptijd (PR #28), op de eindversie.
 Uitgevoerd in de draaiende app (next dev) op een verse testdatabase: docs/qa/harness/eindcontrole/run.sh <werkmap> 3210
 Stap 4 (regels [T…] en [L…]) is nieuw; stap 1 t/m 3 zijn de bestaande eindcontrole van de hele app.
+Controles vooraf: typecheck en lint schoon; 85 testbestanden, 580 tests groen; build geslaagd.
 
 === 1. Eindcontrole (exit 0) ===
 klaar: http://localhost:3210
@@ -9,7 +10,7 @@ klaar: http://localhost:3210
 [2] Dashboard blok Klanttevredenheid: Klanttevredenheid | 3 | Walter Terpstra · Boskalis Nederland B.V. | ontvanger nog onbekend · 24-11-2026 · over tijd | Boris Prins · Van Hattum en Blankevoort b.v. | aan Erik Smit · 03-12-2026 | Paul van Apeldoorn · Bouwcombinatie Nieuw-Zuid | ontvanger nog onbekend · 03-12-2026 | Naar Klanttevredenheid → | 
 [2] Acties blok Klanttevredenheid: Klanttevredenheid | 3 · Uitnodigingen om te versturen. Naar Klanttevredenheid → | Walter Terpstra · Boskalis Nederland B.V. · ontvanger nog onbekend · 24-11-2026 · over tijd | Concept maken | Afgerond | Negeren | Boris Prins · Van Hattum en Blankevoort b.v. · aan Erik Smit · 03-12-2026 | Concept maken | Afgerond | Negeren | Paul van Apeldoorn · Bouwcombinatie Nieuw-Zuid · ontvanger nog onbekend · 03-12-2026 | Concept maken | Afgerond | Negeren | 
 [2] gewone groepen bevatten tevredenheid? nee
-[3] mailpagina: /acties/adfdf7ff-b322-4c10-95d7-1e613d735884/mail
+[3] mailpagina: /acties/ba92a139-743a-4642-979f-3d9d185f31e2/mail
 [3] velden: instructie="" ; aan="e.smit@vhbinfra.example" ; cc="" ; onderwerp="Hoe bevalt Boris Prins? (Zuidasdok A10)" ; body="Goedemorgen Erik,\n\nBoris Prins werkt nu ruim een maand bij jullie op Zuidasdok A" ; bewaarStijl="on"
 [3] concepttekst:
 Goedemorgen Erik,
@@ -35,36 +36,36 @@ A Evert van de Beekstraat 1 Unit 104
 [4] na Opslaan: Concept klaar | Concept genereren | Nieuw concept genereren | Conceptmail
 [4] knoppen: Nieuw concept genereren | Nancy Hage | Erik Smit | Sanne de Vries | Petra Jansen | Opslaan | Als concept in mijn Outlook (uit) | Verstuur vanuit j.deweert@ci-engineers.com (uit) | Verstuurd vanuit Outlook
 [4] knop 'verstuurd' aanwezig: 1
-[4] url na klik: /acties/adfdf7ff-b322-4c10-95d7-1e613d735884/mail
+[4] url na klik: /acties/ba92a139-743a-4642-979f-3d9d185f31e2/mail
 [4] na 'Verstuurd vanuit Outlook': Verstuurd | Conceptmail — verstuurd
 [4] /tevredenheid rij: Boris Prins · Van Hattum en Blankevoort b.v. · Zuidasdok A10 Medewerkerformulier Erik Smit 03-12-2026 Verstuurd 03-12-2026: Uitnodiging verstuurd aan e.smit@vhbinfra.example Concept openen
 [4] /acties blok: Klanttevredenheid | 2 · Uitnodigingen om te versturen. Naar Klanttevredenheid → | Walter Terpstra · Boskalis Nederland B.V. · ontvanger nog onbekend · 24-11-2026 · over tijd | Concept maken | Afgerond | Negeren | Paul van Apeldoorn · Bouwcombinatie Nieuw-Zuid · ontvanger nog onbekend · 03-12-2026 | Concept maken | Afgerond | Negeren | 
 consolefouten: 0 []
 --- binnenkomende mails nabootsen (server staat uit)
 vóór: uitnodiging=verstuurd ontvanger=Erik Smit <e.smit@vhbinfra.example> actie=verstuurd ingevuldDoor=—
-   logboek 2026-12-03T08:52:37.709Z: Uitnodiging klaargezet voor Erik Smit
-   logboek 2026-12-03T08:53:04.519Z: Uitnodiging verstuurd aan e.smit@vhbinfra.example
+   logboek 2026-12-03T09:08:53.239Z: Uitnodiging klaargezet voor Erik Smit
+   logboek 2026-12-03T09:09:20.251Z: Uitnodiging verstuurd aan e.smit@vhbinfra.example
 antwoord "niet de juiste persoon" (onderwerp "RE: Hoe bevalt Boris Prins? (Zuidasdok A10)") herkend: true
 na het antwoord: uitnodiging=andere_persoon ontvanger=Sanne de Vries <s.devries@vhbinfra.example> actie=open ingevuldDoor=—
-   logboek 2026-12-03T08:52:37.709Z: Uitnodiging klaargezet voor Erik Smit
-   logboek 2026-12-03T08:53:04.519Z: Uitnodiging verstuurd aan e.smit@vhbinfra.example
-   logboek 2026-12-03T08:53:14.997Z: Erik Smit verwijst naar Sanne de Vries <s.devries@vhbinfra.example>: De ontvanger verwijst naar Sanne de Vries.
-flow-mail "Forms-reactie 9965" herkend: true
+   logboek 2026-12-03T09:08:53.239Z: Uitnodiging klaargezet voor Erik Smit
+   logboek 2026-12-03T09:09:20.251Z: Uitnodiging verstuurd aan e.smit@vhbinfra.example
+   logboek 2026-12-03T09:09:30.303Z: Erik Smit verwijst naar Sanne de Vries <s.devries@vhbinfra.example>: De ontvanger verwijst naar Sanne de Vries.
+flow-mail "Forms-reactie 9268" herkend: true
 na de formulierreactie: uitnodiging=ingevuld ontvanger=Sanne de Vries <s.devries@vhbinfra.example> actie=afgerond ingevuldDoor=Sanne de Vries
-   logboek 2026-12-03T08:53:04.519Z: Uitnodiging verstuurd aan e.smit@vhbinfra.example
-   logboek 2026-12-03T08:53:14.997Z: Erik Smit verwijst naar Sanne de Vries <s.devries@vhbinfra.example>: De ontvanger verwijst naar Sanne de Vries.
-   logboek 2026-12-03T08:53:15.047Z: Ingevuld door Sanne de Vries, Projectleider
+   logboek 2026-12-03T09:09:20.251Z: Uitnodiging verstuurd aan e.smit@vhbinfra.example
+   logboek 2026-12-03T09:09:30.303Z: Erik Smit verwijst naar Sanne de Vries <s.devries@vhbinfra.example>: De ontvanger verwijst naar Sanne de Vries.
+   logboek 2026-12-03T09:09:30.361Z: Ingevuld door Sanne de Vries, Projectleider
 reacties bij deze uitnodiging: 1 (door Sanne de Vries, gemiddelde 4.50, aanbeveling 9)
 inbox: "RE: Hoe bevalt Boris Prins? (Zuidasdok A10)" → soort=klanttevredenheid status=verwerkt | De ontvanger verwijst naar Sanne de Vries.
-inbox: "Forms-reactie 9965" → soort=klanttevredenheid status=verwerkt | Formulierreactie over Boris Prins van Sanne de Vries, Projectleider, Van Hattum en Blankevoort b.v.
+inbox: "Forms-reactie 9268" → soort=klanttevredenheid status=verwerkt | Formulierreactie over Boris Prins van Sanne de Vries, Projectleider, Van Hattum en Blankevoort b.v.
 20 vragen, 2 reacties → <werkmap>/forms-export.xlsx
 [5] Reacties: 03-12-2026	Medewerker	Boris Prins · Van Hattum en Blankevoort b.v. · Zuidasdok A10	Sanne de Vries, Projectleider	4,5	9 || Boris Prins	1	4,5	—
 [5] kopjes: Reacties (4) | Openstaande uitnodigingen (2) | Afgeronde uitnodigingen (1) | Koppeling met Microsoft Forms
-[5] afgeronde uitnodiging Boris: Ingevuld	Soort	Over	Ingevuld door	Gem. (1–5)	Aanbeveling || 03-12-2026	Medewerker	Boris Prins · Van Hattum en Blankevoort b.v. · Zuidasdok A10	Sanne de Vries, Projectleider	4,5	9 || Boris Prins	1	4,5	— || 03-12-2026 · Medewerker · Boris Prins · Van Hattum en Blankevoort b.v. · Ingevuld door Sanne de Vries, Projectleider || 3 dec. 2026 08:53: Ingevuld door Sanne de Vries, Projectleider
+[5] afgeronde uitnodiging Boris: Ingevuld	Soort	Over	Ingevuld door	Gem. (1–5)	Aanbeveling || 03-12-2026	Medewerker	Boris Prins · Van Hattum en Blankevoort b.v. · Zuidasdok A10	Sanne de Vries, Projectleider	4,5	9 || Boris Prins	1	4,5	— || 03-12-2026 · Medewerker · Boris Prins · Van Hattum en Blankevoort b.v. · Ingevuld door Sanne de Vries, Projectleider || 3 dec. 2026 09:09: Ingevuld door Sanne de Vries, Projectleider
 [5] upload aanwezig: 1 | knoppen: Overslaan | Overslaan | Formulieren opnieuw ophalen | Excel inlezen
 [5] klantpagina VHB: Sanne de Vries || Klanttevredenheid || Ingevuld	Over	Door	Gem. (1–5)	Aanbeveling || 03-12-2026	Boris Prins	Sanne de Vries, Projectleider	4,5	9/10
 [5] medewerkerpagina Boris: Klanttevredenheid || Ingevuld	Klant / project	Door	Gem. (1–5)	Aanbeveling || 03-12-2026	Van Hattum en Blankevoort b.v. · Zuidasdok A10	Sanne de Vries, Projectleider	4,5	9/10
-[5] inbox: —	Power Automate	Forms-reactie 9965	Klanttevredenheid	Verwerkt || —	Erik Smit	RE: Hoe bevalt Boris Prins? (Zuidasdok A10)	Klanttevredenheid	Verwerkt
+[5] inbox: —	Power Automate	Forms-reactie 9268	Klanttevredenheid	Verwerkt || —	Erik Smit	RE: Hoe bevalt Boris Prins? (Zuidasdok A10)	Klanttevredenheid	Verwerkt
 [6] bestand van 5 MB gekozen: te-groot.xlsx is 5,0 MB; het maximum is 4 MB. Exporteer alleen de antwoorden die je nodig hebt, of splits het bestand.
 [6] melding na Excel inlezen: Bestand kiezen forms-export.xlsx Excel inlezen Medewerkerformulier: 2 reactie(s) gelezen, 2 nieuw, 0 aan een uitnodiging gekoppeld, 1 niet aan een medewerker of klant te koppelen (tellen niet mee in de overzichten; koppel ze via de reactie)
 [6] Reacties vóór/na: 4 → 6
@@ -75,7 +76,7 @@ inbox: "Forms-reactie 9965" → soort=klanttevredenheid status=verwerkt | Formul
 [7] tariefverlaging bevestigd; knop uitgeschakeld: false
 [7] melding na goedkeuren: Goedgekeurd: contract en 1 inzet opgeslagen Naar contract
 [7] na herladen: Verwerkt op 03-12-2026 door Dev gebruiker.
-[7] links naar wat eruit voortkwam: JOB161110 → /contracten/e8cc0159-d… || Andre Epker bij HaskoningDHV Nederland B.V. (Revit Modelleur) → /inzetten/14c70727-8dd… || Andre Epker → /medewerkers/9acb8605-…
+[7] links naar wat eruit voortkwam: JOB161110 → /contracten/1fc3bc5d-c… || Andre Epker bij HaskoningDHV Nederland B.V. (Revit Modelleur) → /inzetten/0abecbae-11d… || Andre Epker → /medewerkers/6d5e7749-…
 [7] knop Goedkeuren nog aanwezig en actief? nee (weg)
 [7] knoppen op de verwerkte mail: Regel toevoegen | Al afgehandeld (uit)
 [7] acties voor Andre Epker: Andre Epker · HaskoningDHV Nederland B.V. · Revit Modelleur || Contract JOB161110
@@ -85,7 +86,7 @@ inbox: "Forms-reactie 9965" → soort=klanttevredenheid status=verwerkt | Formul
 [8] kop na herladen: 03-12-2026 t/m 31-12-2026 · 1 van 7 gefactureerd
 [8] bevestiging: Alle 6 openstaande regels van deze periode op gefactureerd zetten? | knoppen: Ja, iedereen gefactureerd / Annuleren
 [8] na 'Iedereen gefactureerd': 03-12-2026 t/m 31-12-2026 · 7 van 7 gefactureerd | 6 regels op gefactureerd gezet.
-[8] vorige periode: 2026 · Periode 12 (weken 45–48) | url /facturatie/2a66eb0c-06d5-4dfd-a0e3-7eeb9503f1c1
+[8] vorige periode: 2026 · Periode 12 (weken 45–48) | url /facturatie/f8d42de3-ad7a-4e89-bf33-00eb07ddbed5
 [9] inzet: Andre Epker · HaskoningDHV Nederland B.V. | 'startdatum nog niet definitief' aangevinkt: false
 [9] melding na Opslaan: Opgeslagen
 [9] tariefveld in het formulier: 0 | tarief als tekst: € 88,00 per uur sinds 08-09-2026
@@ -101,7 +102,7 @@ inbox: "Forms-reactie 9965" → soort=klanttevredenheid status=verwerkt | Formul
 [9b] projectleider-keuzes vóór: 4 | na het kiezen van een andere klant: — kies na het opslaan (andere klant) | Klant wijzigt; het project en de contactpersoon worden opnieuw gekozen.
 [9c] klant met ongeldig factuur-e-mailadres: door de browser tegengehouden = true | melding van de browser: Please include an '@' in the email address. 'geen-mailadres' is missing an '@'.
 [9c] na herladen staat er: "" (niet opgeslagen)
-[10] na aanmaken: url /inzetten/23438296-c… | kop: Tessa Eindcontrole · Boskalis Nederland B.V.
+[10] na aanmaken: url /inzetten/2509f915-9… | kop: Tessa Eindcontrole · Boskalis Nederland B.V.
 [10] tarief: € 1.000,50 per uur vanaf 04-01-2027 | tariefhistorie: 04-01-2027 € 1.000,50 begintarief Verbeteren Begintarief · Nieuwe inzet door Dev gebruiker
 [10] zoeken op contractnummer 'job161110': 	HaskoningDHV Nederland B.V.	Revit Modelleur	JOB161110	€ 90,00	18-08-2021	31-12-2029	
 [11] lege titel: 
@@ -162,7 +163,7 @@ consolefouten: 0 []
      Eerdere periode 18-08-2021 t/m 23-11-2026 Contract JOB161110
      Verlenging 1 24-11-2026 t/m 31-12-2029 loopt nu Contract JOB161110 · vastgelegd op 03-12-2026 door Dev gebruiker · E-mail
 [L6] uitleg 'vanaf december 2026 bijgehouden' in beeld: true
-[L6] link naar de mail: E-mail → /inbox/0e2c3602-…
+[L6] link naar de mail: E-mail → /inbox/c0890687-…
 [L7] 390 px: paginabreedte 390 | regels in beeld: 3
 consolefouten: 0 [] | bekende waarschuwing in ontwikkelmodus (beginwaarde van een formulierveld wijzigt na Vastleggen): 1×
 [T4] in de database (afgerond): Inzet eindigt op 31-12-2026. | uiterlijk 2026-12-17
@@ -172,21 +173,21 @@ consolefouten: 0 [] | bekende waarschuwing in ontwikkelmodus (beginwaarde van ee
 === 2. Rooktest: node docs/qa/harness/rooktest.cjs http://localhost:3210 ===
 OK   200 /  —  Dashboard
 OK   200 /inzetten  —  Inzetten
-OK   200 /inzetten/3ba177c7-f11c-412d-823c-df6a7ba40e12  —  Sander van Dalen · Bouwcombinatie Nieuw-Zuid
+OK   200 /inzetten/97785198-b8f5-4ffa-bdd7-82cafb385722  —  Sander van Dalen · Bouwcombinatie Nieuw-Zuid
 OK   200 /inzetten?weergave=medewerker  —  Inzetten
-OK   200 /medewerkers/c0e7870f-b3fa-460c-89d0-66dc51e2f6e1  —  Paul van Apeldoorn
+OK   200 /medewerkers/f6141f9a-9871-4a0f-b383-73ad714a7d4d  —  Paul van Apeldoorn
 OK   200 /contracten  —  Contracten
-OK   200 /contracten/4b69cd3a-0e1c-4109-ba3f-c19534d3fb86  —  041802483-010594
+OK   200 /contracten/8c07f135-5cab-4051-a42a-d0ffc0d73a14  —  041802483-010594
 OK   200 /klanten  —  Klanten
-OK   200 /klanten/dcb0f2fc-39b2-4688-951d-d758ce060558  —  Boskalis Nederland B.V.
+OK   200 /klanten/1b62ff93-f566-40df-a92d-7f7c9757281c  —  Boskalis Nederland B.V.
 OK   200 /inbox  —  Inbox
-OK   200 /inbox/ca9f3148-188b-4726-aacd-d5d26bed2d61  —  Modelleur Frans Berrier - start 2 november 2026 PHS Vught-Den Bosch
+OK   200 /inbox/283fa344-cff0-4f68-8d2f-e3669d47e6d5  —  Modelleur Frans Berrier - start 2 november 2026 PHS Vught-Den Bosch
 OK   200 /acties  —  Acties
-OK   200 /acties/208764e2-59b2-4d52-8384-6eb54bcbebbb/mail  —  Tariefverhoging voorstellen: Andre Epker bij HaskoningDHV Nederland B.V.
+OK   200 /acties/c0d1c2ab-646b-4692-9a81-fb52c56e7a6f/mail  —  Tariefverhoging voorstellen: Andre Epker bij HaskoningDHV Nederland B.V.
 OK   200 /facturatie  —  Facturatie
-OK   200 /facturatie/4351f37e-b6d4-4d5e-a0ff-7f1c734c895b  —  Facturatie
+OK   200 /facturatie/bf5e80cf-7ccd-423c-b8d9-6491910d174c  —  Facturatie
 OK   200 /tevredenheid  —  Klanttevredenheid
-OK   200 /tevredenheid/160069c1-cf9d-42d6-ad71-c58bb746a94b  —  Klanttevredenheid Andre Epker bij HaskoningDHV Nederland B.V.
+OK   200 /tevredenheid/eb33445a-d824-4197-8ad6-97d849b17635  —  Klanttevredenheid Andre Epker bij HaskoningDHV Nederland B.V.
 OK   200 /instellingen  —  Instellingen
 OK   200 /medewerkers?q=prins (doorverwijzing)  —  /inzetten?weergave=medewerker&q=prins
 
