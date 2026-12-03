@@ -176,7 +176,8 @@ export function evalueerRegels(input: RegelInput): ActieVoorstel[] {
     out.push({
       soort: "verlenging_uitvragen",
       titel: `Verlenging uitvragen: ${wie}`,
-      omschrijving: `Inzet eindigt op ${datumNl(i.einddatum)} (over ${dagenTotEinde} dagen).${opzegZin}`,
+      // Geen "over N dagen" in de opgeslagen tekst: dat klopt alleen op de dag zelf. Het scherm rekent het uit (`toelichtingVoorWeergave`).
+      omschrijving: `Inzet eindigt op ${datumNl(i.einddatum)}.${opzegZin}`,
       vervaldatum: laterOf(today, uiterlijk),
       dedupeKey: `verlenging_uitvragen:${i.id}:${i.einddatum}`,
       inzetId: i.id,

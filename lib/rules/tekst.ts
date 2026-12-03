@@ -1,3 +1,4 @@
+import { differenceInCalendarDays, parseISO } from "date-fns";
 import { fmtDateShort } from "@/lib/format";
 
 /**
@@ -37,4 +38,27 @@ export function naamVoorAchter(naam: string | null | undefined): string | null {
 /** Zet ISO-datums (jjjj-mm-dd) in een kant-en-klare zin om naar dd-mm-jjjj, voor tekst uit gedeelde hulpfuncties. */
 export function isoDatumsNaarNl(tekst: string): string {
   return tekst.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, "$3-$2-$1");
+}
+
+/** "over 28 dagen", "morgen", "vandaag", "gisteren" of "3 dagen geleden": de afstand van `today` tot `datum` (beide jjjj-mm-dd). */
+export function dagenTot(datum: string, today: string): string {
+  const n = differenceInCalendarDays(parseISO(datum), parseISO(today));
+  if (n === 0) return "vandaag";
+  if (n === 1) return "morgen";
+  if (n === -1) return "gisteren";
+  return n > 0 ? `over ${n} dagen` : `${-n} dagen geleden`;
+}
+
+/**
+ * De toelichting van een actie zoals hij getoond wordt. De tekst is opgeslagen op de dag dat de actie werd aangemaakt;
+ * alles wat van vandaag afhangt wordt hier uitgerekend:
+ * - datums in jjjj-mm-dd (oude teksten) als dd-mm-jjjj;
+ * - een oud, opgeslagen "(over N dagen)" verdwijnt;
+ * - achter "Inzet eindigt op <datum>" komt het aantal dagen van vandaag.
+ */
+export function toelichtingVoorWeergave(tekst: string | null | undefined, today: string): string | null {
+  if (!tekst) return null;
+  return isoDatumsNaarNl(tekst)
+    .replace(/ \(over -?\d+ dagen\)/g, "")
+    .replace(/\bInzet eindigt op (\d{2})-(\d{2})-(\d{4})/g, (heel, d: string, m: string, j: string) => `${heel} (${dagenTot(`${j}-${m}-${d}`, today)})`);
 }
