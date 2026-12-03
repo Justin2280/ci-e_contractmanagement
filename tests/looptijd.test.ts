@@ -110,11 +110,16 @@ describe("rekenregels van de tijdlijn (zonder database)", () => {
     expect(t[0]).toMatchObject({ titel: "Looptijd tot nu toe", periode: "29-09-2025 t/m 31-12-2026", looptNu: true, vastgelegd: null });
   });
 
-  it("een inzet die er al was: de oude looptijd heet 'Eerdere looptijd' zodra er een verlenging bij is", () => {
-    const t = tijdlijnVan([r(1, "stand", "2026-12-31"), r(2, "wijziging", "2027-06-30")], inzet, VANDAAG);
-    expect(t.map((i) => [i.titel, i.periode])).toEqual([
-      ["Eerdere looptijd", "29-09-2025 t/m 31-12-2026"],
-      ["Verlenging 1", "01-01-2027 t/m 30-06-2027"],
+  it("een inzet die er al was: na een verlenging heet de oude looptijd 'Huidige periode' zolang hij loopt, daarna 'Eerdere periode'", () => {
+    const rijen = [r(1, "stand", "2026-12-31"), r(2, "wijziging", "2027-06-30")];
+    const t = tijdlijnVan(rijen, inzet, VANDAAG);
+    expect(t.map((i) => [i.titel, i.periode, i.looptNu])).toEqual([
+      ["Huidige periode", "29-09-2025 t/m 31-12-2026", true],
+      ["Verlenging 1", "01-01-2027 t/m 30-06-2027", false],
+    ]);
+    expect(tijdlijnVan(rijen, inzet, "2027-02-01").map((i) => [i.titel, i.looptNu])).toEqual([
+      ["Eerdere periode", false],
+      ["Verlenging 1", true],
     ]);
     expect(t[0].vastgelegd).toBeNull();
   });
@@ -162,23 +167,23 @@ describe("elke wijziging van de looptijd komt in de tijdlijn", () => {
       ["wijziging", "vast", "2027-12-31", false],
     ]);
     const t = await tijdlijn(i.id);
-    expect(kort(t)).toEqual(["Eerdere looptijd: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Verlenging 1: 01-01-2027 t/m 30-06-2027", "Verlenging 2: 01-07-2027 t/m 31-12-2027"]);
+    expect(kort(t)).toEqual(["Huidige periode: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Verlenging 1: 01-01-2027 t/m 30-06-2027", "Verlenging 2: 01-07-2027 t/m 31-12-2027"]);
     expect(t[1]).toMatchObject({ contractnummer: "NOVK-007", vastgelegd: { door: "Justin", bron: "Einde of verlenging vastgelegd", emailId: null } });
   });
 
   it("'loopt nu' volgt de datum: na de jaarwisseling loopt verlenging 1", async () => {
     const i = await bestaandeInzet();
     await besluitEindeInzet({ inzetId: i.id, besluit: "verlengen", datum: "2027-06-30", mail: "geen" }, userId, db);
-    expect(kort(await tijdlijn(i.id, "2027-01-15"))).toEqual(["Eerdere looptijd: 29-09-2025 t/m 31-12-2026", "Verlenging 1: 01-01-2027 t/m 30-06-2027 [loopt nu]"]);
+    expect(kort(await tijdlijn(i.id, "2027-01-15"))).toEqual(["Eerdere periode: 29-09-2025 t/m 31-12-2026", "Verlenging 1: 01-01-2027 t/m 30-06-2027 [loopt nu]"]);
   });
 
   it("beëindigen per de einddatum en per een andere datum", async () => {
     const a = await bestaandeInzet();
     await besluitEindeInzet({ inzetId: a.id, besluit: "beeindigen_einddatum", mail: "geen" }, userId, db);
-    expect(kort(await tijdlijn(a.id))).toEqual(["Eerdere looptijd: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Beëindigd: per 31-12-2026"]);
+    expect(kort(await tijdlijn(a.id))).toEqual(["Huidige periode: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Beëindigd: per 31-12-2026"]);
     const b = await bestaandeInzet();
     await besluitEindeInzet({ inzetId: b.id, besluit: "beeindigen_andere_datum", datum: "2026-12-15", mail: "geen" }, userId, db);
-    expect(kort(await tijdlijn(b.id))).toEqual(["Eerdere looptijd: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Beëindigd: per 15-12-2026 (liep tot 31-12-2026)"]);
+    expect(kort(await tijdlijn(b.id))).toEqual(["Huidige periode: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Beëindigd: per 15-12-2026 (liep tot 31-12-2026)"]);
   });
 
   it("het inzetformulier: een andere einddatum komt erbij, opslaan zonder wijziging van de looptijd niet", async () => {
@@ -251,7 +256,7 @@ describe("elke wijziging van de looptijd komt in de tijdlijn", () => {
       { today: VANDAAG },
     );
     const t = await tijdlijn(i.id);
-    expect(kort(t)).toEqual(["Eerdere looptijd: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Verlenging 1: 01-01-2027 t/m 30-06-2027"]);
+    expect(kort(t)).toEqual(["Huidige periode: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Verlenging 1: 01-01-2027 t/m 30-06-2027"]);
     expect(t[1].vastgelegd).toMatchObject({ bron: "E-mail", emailId: m.id, door: "Justin" });
   });
 
@@ -313,7 +318,7 @@ describe("elke wijziging van de looptijd komt in de tijdlijn", () => {
   it("uit dienst melden kort de looptijd in en beëindigt; weer in dienst zet hem terug", async () => {
     const i = await bestaandeInzet();
     await db.transaction((tx) => zetMedewerkerUitDienst(tx, i.medewerkerId, "2026-12-10", { userId }));
-    expect(kort(await tijdlijn(i.id))).toEqual(["Eerdere looptijd: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Beëindigd: per 10-12-2026 (liep tot 31-12-2026)"]);
+    expect(kort(await tijdlijn(i.id))).toEqual(["Huidige periode: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Beëindigd: per 10-12-2026 (liep tot 31-12-2026)"]);
     expect((await tijdlijn(i.id))[1].vastgelegd).toMatchObject({ bron: "Medewerker uit dienst" });
     await db.transaction((tx) => herstelMedewerkerInDienst(tx, i.medewerkerId));
     expect(await regels(i.id)).toEqual([

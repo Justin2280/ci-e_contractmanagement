@@ -186,7 +186,9 @@ export function tijdlijnVan(
   rows.forEach((r, idx) => {
     const rVast = vastVan(r);
     if (idx === 0) {
-      const titel = r.soort === "start" ? "Eerste periode" : rows.length > 1 ? "Eerdere looptijd" : "Looptijd tot nu toe";
+      // De looptijd van een inzet die er al was: "tot nu toe" zolang er niets is gewijzigd; daarna heet hij naar wat hij
+      // is (zie onder: "Huidige periode" als hij vandaag nog loopt, anders "Eerdere periode").
+      const titel = r.soort === "start" ? "Eerste periode" : "Looptijd tot nu toe";
       const van = inzet.startdatum ? fmt(inzet.startdatum) : null;
       const periode = rVast ? `${van ? `${van} ` : ""}t/m ${fmt(rVast)}` : `${van ? `vanaf ${van}, ` : ""}${openTekst(r)}`;
       voegToe(r, titel, periode, { van: periodeVan, tot: rVast });
@@ -218,5 +220,6 @@ export function tijdlijnVan(
     const lopend = [...items].reverse().find((i) => !i.einde && (!i.van || i.van <= today) && (!i.tot || i.tot >= today));
     if (lopend) lopend.looptNu = true;
   }
+  if (rows[0].soort !== "start" && rows.length > 1) items[0].titel = items[0].looptNu ? "Huidige periode" : "Eerdere periode";
   return items.map((item) => ({ sleutel: item.sleutel, titel: item.titel, periode: item.periode, contractnummer: item.contractnummer, vastgelegd: item.vastgelegd, looptNu: item.looptNu }));
 }
