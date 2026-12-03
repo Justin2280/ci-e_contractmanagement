@@ -143,8 +143,16 @@ describe("rekenregels van de tijdlijn (zonder database)", () => {
       "Einddatum vastgelegd: t/m 31-03-2027",
       "Beëindigd: per 28-02-2027 (liep tot 31-03-2027)",
     ]);
-    // Het einde is besloten maar ligt nog in de toekomst: de inzet loopt nog; het teken staat bij de laatste periode.
-    expect(t.map((i) => i.looptNu)).toEqual([false, false, false, true, false]);
+    // Het einde is besloten maar ligt nog in de toekomst: de inzet loopt nog. Het teken staat bij de periode zelf
+    // (verlenging 1), niet bij "Einddatum vastgelegd" of "Beëindigd".
+    expect(t.map((i) => i.looptNu)).toEqual([false, false, true, false, false]);
+  });
+
+  it("na een inkorting: 'loopt nu' staat bij de periode, niet bij 'Ingekort'; de nummering van verlengingen loopt door", () => {
+    const rijen = [r(1, "start", "2026-12-31"), r(2, "wijziging", "2027-06-30"), r(3, "wijziging", "2027-03-31"), r(4, "wijziging", "2027-12-31")];
+    const op = (dag: string) => tijdlijnVan(rijen, { ...inzet, einddatum: "2027-12-31" }, dag).map((i) => `${i.titel}${i.looptNu ? " [loopt nu]" : ""}`);
+    expect(op("2027-02-01")).toEqual(["Eerste periode", "Verlenging 1 [loopt nu]", "Ingekort", "Verlenging 2"]);
+    expect(op("2027-05-01")).toEqual(["Eerste periode", "Verlenging 1", "Ingekort", "Verlenging 2 [loopt nu]"]);
   });
 
   it("beëindigd en voorbij: niets loopt nu", () => {
@@ -184,6 +192,14 @@ describe("elke wijziging van de looptijd komt in de tijdlijn", () => {
     const b = await bestaandeInzet();
     await besluitEindeInzet({ inzetId: b.id, besluit: "beeindigen_andere_datum", datum: "2026-12-15", mail: "geen" }, userId, db);
     expect(kort(await tijdlijn(b.id))).toEqual(["Huidige periode: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Beëindigd: per 15-12-2026 (liep tot 31-12-2026)"]);
+  });
+
+  it("een einddatum vóór de startdatum wordt geweigerd bij verlengen en bij beëindigen per andere datum; er komt geen regel", async () => {
+    const i = await bestaandeInzet();
+    await expect(besluitEindeInzet({ inzetId: i.id, besluit: "verlengen", datum: "2025-01-01", mail: "geen" }, userId, db)).rejects.toThrow(/vóór de startdatum/);
+    await expect(besluitEindeInzet({ inzetId: i.id, besluit: "beeindigen_andere_datum", datum: "2025-09-28", mail: "geen" }, userId, db)).rejects.toThrow(/vóór de startdatum/);
+    expect(await regels(i.id)).toEqual([]);
+    expect((await db.query.inzetten.findFirst({ where: eq(S.inzetten.id, i.id) }))!).toMatchObject({ einddatum: "2026-12-31", status: "actief" });
   });
 
   it("het inzetformulier: een andere einddatum komt erbij, opslaan zonder wijziging van de looptijd niet", async () => {
@@ -326,7 +342,7 @@ describe("elke wijziging van de looptijd komt in de tijdlijn", () => {
       ["wijziging", "vast", "2026-12-10", true],
       ["wijziging", "vast", "2026-12-31", false],
     ]);
-    expect(kort(await tijdlijn(i.id)).at(-1)).toBe("Weer voortgezet: t/m 31-12-2026 [loopt nu]");
+    expect(kort(await tijdlijn(i.id))).toEqual(["Huidige periode: 29-09-2025 t/m 31-12-2026 [loopt nu]", "Beëindigd: per 10-12-2026 (liep tot 31-12-2026)", "Weer voortgezet: t/m 31-12-2026"]);
   });
 
   it("Excel-import: een nieuwe inzet begint met 'Eerste periode'; opnieuw importeren zonder wijziging voegt niets toe", async () => {

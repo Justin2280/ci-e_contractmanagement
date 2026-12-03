@@ -53,5 +53,12 @@ describe("toelichting van een actie: het aantal dagen wordt bij het tonen uitger
     expect(toelichtingVoorWeergave(null, VANDAAG)).toBeNull();
     expect(toelichtingVoorWeergave("", VANDAAG)).toBeNull();
   });
+
+  it("een handmatig getypte toelichting blijft staan: een datum die niet bestaat geeft geen 'NaN dagen', en '(over 3 dagen)' elders verdwijnt niet", () => {
+    expect(toelichtingVoorWeergave("Inzet eindigt op 31-02-2026", VANDAAG)).toBe("Inzet eindigt op 31-02-2026");
+    expect(toelichtingVoorWeergave("Inzet eindigt op 12-34-5678 (over 9 dagen).", VANDAAG)).toBe("Inzet eindigt op 12-34-5678 (over 9 dagen).");
+    expect(toelichtingVoorWeergave("Bel de klant terug (over 3 dagen).", VANDAAG)).toBe("Bel de klant terug (over 3 dagen).");
+    expect(toelichtingVoorWeergave("Inzet eindigt op 29-02-2028.", VANDAAG)).toBe("Inzet eindigt op 29-02-2028 (over 453 dagen).");
+  });
 });
 

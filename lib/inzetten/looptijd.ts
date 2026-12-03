@@ -160,7 +160,8 @@ export function tijdlijnVan(
   const totTekst = (r: PeriodeRegel) => (vastVan(r) ? `t/m ${fmt(vastVan(r)!)}` : openTekst(r));
   const vastgelegd = (r: PeriodeRegel): TijdlijnItem["vastgelegd"] => (afgeleid || r.soort === "stand" ? null : { op: r.createdAt, door: r.door ?? null, bron: r.bron, emailId: r.emailId });
 
-  // Per regel ook het bereik in datums (van, tot; null = open), om te bepalen in welke periode vandaag valt.
+  // Een periode (eerste periode, verlenging) heeft ook een bereik in datums (van, tot; null = open), om te bepalen in
+  // welke periode vandaag valt. `einde` = geen periode maar een gebeurtenis (ingekort, beëindigd, …).
   const items: Array<TijdlijnItem & { einde: boolean; van: string | null; tot: string | null }> = [];
   const voegToe = (r: PeriodeRegel, titel: string, periode: string, bereik: { van: string | null; tot: string | null } | null) =>
     items.push({
@@ -183,6 +184,12 @@ export function tijdlijnVan(
   let verlenging = 0;
   // Begin van de periode die op dat moment loopt: de start van de inzet, of de dag na het einde vóór een verlenging.
   let periodeVan: string | null = inzet.startdatum;
+  // De regel van die periode. Inkorten, een einddatum vastleggen, beëindigen en weer voortzetten zijn geen nieuwe
+  // periode: ze verleggen het einde van de periode die loopt.
+  let periode: (typeof items)[number] | null = null;
+  const verlegEinde = (tot: string | null) => {
+    if (periode) periode.tot = tot;
+  };
   rows.forEach((r, idx) => {
     const rVast = vastVan(r);
     if (idx === 0) {
@@ -190,8 +197,9 @@ export function tijdlijnVan(
       // is (zie onder: "Huidige periode" als hij vandaag nog loopt, anders "Eerdere periode").
       const titel = r.soort === "start" ? "Eerste periode" : "Looptijd tot nu toe";
       const van = inzet.startdatum ? fmt(inzet.startdatum) : null;
-      const periode = rVast ? `${van ? `${van} ` : ""}t/m ${fmt(rVast)}` : `${van ? `vanaf ${van}, ` : ""}${openTekst(r)}`;
-      voegToe(r, titel, periode, { van: periodeVan, tot: rVast });
+      const tekst = rVast ? `${van ? `${van} ` : ""}t/m ${fmt(rVast)}` : `${van ? `vanaf ${van}, ` : ""}${openTekst(r)}`;
+      voegToe(r, titel, tekst, { van: periodeVan, tot: rVast });
+      periode = items[items.length - 1];
       if (r.beeindigd) voegToe(r, "Beëindigd", beeindigdTekst(r, null), null);
       return;
     }
@@ -199,23 +207,29 @@ export function tijdlijnVan(
     const pVast = vastVan(p);
     if (r.beeindigd && !p.beeindigd) {
       voegToe(r, "Beëindigd", beeindigdTekst(r, pVast), null);
+      if (rVast) verlegEinde(rVast);
     } else if (p.beeindigd && !r.beeindigd) {
       // Het einde-besluit is teruggedraaid (bv. weer in dienst): de inzet loopt door.
-      voegToe(r, "Weer voortgezet", totTekst(r), { van: periodeVan, tot: rVast });
+      voegToe(r, "Weer voortgezet", totTekst(r), null);
+      verlegEinde(rVast);
     } else if (pVast && (!rVast || rVast > pVast)) {
       periodeVan = dagNa(pVast);
       voegToe(r, `Verlenging ${++verlenging}`, rVast ? `${fmt(periodeVan)} t/m ${fmt(rVast)}` : `vanaf ${fmt(periodeVan)}, ${openTekst(r)}`, { van: periodeVan, tot: rVast });
+      periode = items[items.length - 1];
     } else if (pVast && rVast) {
-      voegToe(r, "Ingekort", `tot ${fmt(rVast)} (was ${fmt(pVast)})`, { van: periodeVan, tot: rVast });
+      voegToe(r, "Ingekort", `tot ${fmt(rVast)} (was ${fmt(pVast)})`, null);
+      verlegEinde(rVast);
     } else if (rVast) {
-      voegToe(r, "Einddatum vastgelegd", `t/m ${fmt(rVast)}`, { van: periodeVan, tot: rVast });
+      voegToe(r, "Einddatum vastgelegd", `t/m ${fmt(rVast)}`, null);
+      verlegEinde(rVast);
     } else {
-      voegToe(r, "Looptijd gewijzigd", openTekst(r), { van: periodeVan, tot: null });
+      voegToe(r, "Looptijd gewijzigd", openTekst(r), null);
+      verlegEinde(null);
     }
   });
 
-  // "Loopt nu": de laatste regel waarvan de periode vandaag bevat, zolang de inzet loopt. Een verlenging die al is
-  // vastgelegd maar nog moet ingaan krijgt het teken pas vanaf haar eerste dag.
+  // "Loopt nu": de periode waar vandaag in valt, zolang de inzet loopt. Een verlenging die al is vastgelegd maar nog
+  // moet ingaan krijgt het teken pas vanaf haar eerste dag.
   if (inzetFase({ ...inzet, status: inzet.status as Parameters<typeof inzetFase>[0]["status"] }, today) === "loopt") {
     const lopend = [...items].reverse().find((i) => !i.einde && (!i.van || i.van <= today) && (!i.tot || i.tot >= today));
     if (lopend) lopend.looptNu = true;

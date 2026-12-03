@@ -49,16 +49,24 @@ export function dagenTot(datum: string, today: string): string {
   return n > 0 ? `over ${n} dagen` : `${-n} dagen geleden`;
 }
 
+/** Een datum die echt bestaat (30 februari niet), als jjjj-mm-dd. */
+function bestaat(iso: string): boolean {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === iso;
+}
+
 /**
  * De toelichting van een actie zoals hij getoond wordt. De tekst is opgeslagen op de dag dat de actie werd aangemaakt;
- * alles wat van vandaag afhangt wordt hier uitgerekend:
+ * wat van vandaag afhangt wordt hier uitgerekend:
  * - datums in jjjj-mm-dd (oude teksten) als dd-mm-jjjj;
- * - een oud, opgeslagen "(over N dagen)" verdwijnt;
- * - achter "Inzet eindigt op <datum>" komt het aantal dagen van vandaag.
+ * - achter "Inzet eindigt op <datum>" komt het aantal dagen van vandaag; een oud, opgeslagen "(over N dagen)" op die
+ *   plek wordt daardoor vervangen.
+ * Andere tekst (ook een handmatig getypte toelichting) blijft zoals hij is; staat er geen bestaande datum, dan ook.
  */
 export function toelichtingVoorWeergave(tekst: string | null | undefined, today: string): string | null {
   if (!tekst) return null;
-  return isoDatumsNaarNl(tekst)
-    .replace(/ \(over -?\d+ dagen\)/g, "")
-    .replace(/\bInzet eindigt op (\d{2})-(\d{2})-(\d{4})/g, (heel, d: string, m: string, j: string) => `${heel} (${dagenTot(`${j}-${m}-${d}`, today)})`);
+  return isoDatumsNaarNl(tekst).replace(/\bInzet eindigt op (\d{2})-(\d{2})-(\d{4})( \(over -?\d+ dagen\))?/g, (heel, d: string, m: string, j: string) => {
+    const iso = `${j}-${m}-${d}`;
+    return bestaat(iso) ? `Inzet eindigt op ${d}-${m}-${j} (${dagenTot(iso, today)})` : heel;
+  });
 }
