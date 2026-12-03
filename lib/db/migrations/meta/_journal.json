@@ -85,6 +85,13 @@
       "when": 1794225584991,
       "tag": "0011_klanttevredenheid",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796286937174,
+      "tag": "0012_inzet_periodes",
+      "breakpoints": true
     }
   ]
 }

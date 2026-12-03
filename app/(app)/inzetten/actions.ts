@@ -14,6 +14,7 @@ import { fmtDateShort, fmtMoney, parseBedrag, todayIso } from "@/lib/format";
 import { besluitEindeInzet, EindeBesluitSchema } from "@/lib/inzetten/einde";
 import { verwijderInzet } from "@/lib/inzetten/verwijder";
 import { matchMedewerker, vindOfMaakMedewerker } from "@/lib/review/medewerker";
+import { legLooptijdVast } from "@/lib/inzetten/looptijd";
 import { beginregelVolgtStart, legTariefVast, loopTariefNa, TariefVerlagingFout, trekTariefregelIn, verbeterTariefregel } from "@/lib/inzetten/tarieven";
 import { bedragVeld, formulierMelding, waardenUit, type VeldLabels } from "@/lib/formulier-meldingen";
 
@@ -140,6 +141,8 @@ export async function updateInzet(_prev: ActionState, formData: FormData): Promi
       .where(eq(inzetten.id, data.id));
     // Startdatum vervroegd: de beginregel van het tarief schuift mee (het bedrag blijft).
     await beginregelVolgtStart(tx, data.id, current.startdatum);
+    // Einddatum gewijzigd: de vorige looptijd blijft in de tijdlijn staan.
+    await legLooptijdVast(tx, data.id, current, { bron: "Inzetformulier", userId: user.id });
 
     await tx.insert(auditLog).values({
       userId: user.id,
@@ -323,6 +326,7 @@ export async function createInzet(_prev: NieuweInzetState, formData: FormData): 
           status: "actief",
         })
         .returning();
+      await legLooptijdVast(tx, inzet.id, null, { bron: "Nieuwe inzet", userId: user.id });
       // Het begintarief wordt de beginregel van de historie; het tarief op de inzet volgt daaruit (B1).
       await legTariefVast(tx, {
         inzetId: inzet.id,

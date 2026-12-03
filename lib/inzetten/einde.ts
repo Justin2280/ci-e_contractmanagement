@@ -1,4 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
+import { legLooptijdVast } from "@/lib/inzetten/looptijd";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, auditLog, einddatumType, inzetten } from "@/lib/db/schema";
@@ -80,6 +81,7 @@ export async function besluitEindeInzet(input: EindeBesluit, userId: string | nu
               einddatum: (v.einddatumType ?? "vast") === "vast" ? v.datum! : null,
             };
     await tx.update(inzetten).set(patch).where(eq(inzetten.id, v.inzetId));
+    await legLooptijdVast(tx, v.inzetId, inzet, { bron: "Einde of verlenging vastgelegd", userId });
 
     // Acties over dit einde (in elke nog niet afgehandelde status) afronden; de eventuele mail-actie blijft open.
     const soorten = [...AFGESLOTEN_SOORTEN, ...(patch.status === "beeindigd" ? AFGESLOTEN_BIJ_BEEINDIGEN : [])];

@@ -17,6 +17,7 @@ import { normalizeCompanyName, normalizeContractNumber, normalizeText, personMat
 import { vindOfMaakMedewerker } from "@/lib/review/medewerker";
 import { periodesVoorJaar } from "@/lib/periods";
 import { heeftEindbesluit } from "@/lib/inzetten/fase";
+import { legLooptijdVast } from "@/lib/inzetten/looptijd";
 import { legTariefVast } from "@/lib/inzetten/tarieven";
 import { findChildrenByPrefix, findParentByPrefix } from "@/lib/contracts/numbers";
 import type { ExcelInzetRow, ParsedFactureerOverzicht } from "./parse-factureeroverzicht";
@@ -226,6 +227,7 @@ export async function importFactureerOverzicht(db: Db, parsed: ParsedFactureerOv
         }
         await tx.update(inzetten).set(set).where(eq(inzetten.id, existing.id));
         inzetId = existing.id;
+        await legLooptijdVast(tx, inzetId, existing, { bron: "Excel-import" });
         // Tarief via de historie (B1): een bestaand tarief blijft altijd staan; alleen een inzet zonder tarief krijgt
         // het tarief uit het bestand (als beginregel). Een afwijkend tarief in het bestand wordt geteld, niet overgenomen.
         if (row.tarief !== null) {
@@ -238,6 +240,7 @@ export async function importFactureerOverzicht(db: Db, parsed: ParsedFactureerOv
       } else {
         const [created] = await tx.insert(inzetten).values(values).returning();
         inzetId = created.id;
+        await legLooptijdVast(tx, inzetId, null, { bron: "Excel-import" });
         result.inzetten++;
         // Nieuwe inzet: het tarief uit het bestand wordt de beginregel; het tarief op de inzet volgt daaruit (B1).
         if (row.tarief !== null) {

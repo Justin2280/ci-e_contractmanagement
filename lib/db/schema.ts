@@ -433,6 +433,37 @@ export const tarieven = pgTable("tarieven", {
 // Actions and outgoing mail
 // ---------------------------------------------------------------------------
 
+/**
+ * Looptijd van een inzet door de tijd (de tijdlijn op de inzetpagina): één regel per keer dat de einddatum van een inzet
+ * is vastgelegd of gewijzigd. `inzetten.einddatum` blijft de bron voor wat nu geldt; deze tabel onthoudt wat er vóór
+ * een verlenging stond. Wordt bijgehouden vanaf de invoering (december 2026): zie `lib/inzetten/looptijd.ts`.
+ */
+export const inzetPeriodes = pgTable(
+  "inzet_periodes",
+  {
+    id: id(),
+    inzetId: uuid("inzet_id")
+      .notNull()
+      .references(() => inzetten.id, { onDelete: "cascade" }),
+    /** Volgorde binnen de inzet (1, 2, 3…). */
+    volgnr: integer("volgnr").notNull(),
+    /** `start`: bij het aanmaken van de inzet; `stand`: de looptijd zoals hij was toen het bijhouden begon; `wijziging`: daarna. */
+    soort: text("soort").notNull(),
+    einddatum: date("einddatum"),
+    einddatumType: einddatumType("einddatum_type").notNull(),
+    /** Het einde van de inzet is besloten (status beëindigd). */
+    beeindigd: boolean("beeindigd").notNull().default(false),
+    /** Contractnummer zoals het op dat moment bij de inzet stond. */
+    contractnummer: text("contractnummer"),
+    /** Waardoor vastgelegd, in gewone woorden (bv. "Einde of verlenging vastgelegd", "E-mail", "Inzetformulier"). */
+    bron: text("bron"),
+    emailId: uuid("email_id").references(() => emailsIn.id, { onDelete: "set null" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("inzet_periodes_inzet_idx").on(t.inzetId)],
+);
+
 export const acties = pgTable(
   "acties",
   {
@@ -714,8 +745,15 @@ export const inzettenRelations = relations(inzetten, ({ one, many }) => ({
   }),
   enquetes: many(enquetes),
   tarieven: many(tarieven),
+  periodes: many(inzetPeriodes),
   acties: many(acties),
   facturatieRegels: many(facturatieRegels),
+}));
+
+export const inzetPeriodesRelations = relations(inzetPeriodes, ({ one }) => ({
+  inzet: one(inzetten, { fields: [inzetPeriodes.inzetId], references: [inzetten.id] }),
+  email: one(emailsIn, { fields: [inzetPeriodes.emailId], references: [emailsIn.id] }),
+  user: one(users, { fields: [inzetPeriodes.userId], references: [users.id] }),
 }));
 
 export const tarievenRelations = relations(tarieven, ({ one }) => ({
