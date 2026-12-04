@@ -171,6 +171,7 @@ export async function getInzet(id: string) {
       actiehouder: true,
       contactpersoon: true,
       tarieven: { orderBy: (t, { desc }) => [desc(t.geldigVanaf)] },
+      periodes: { orderBy: (r, { asc }) => [asc(r.volgnr)], with: { user: { columns: { naam: true, email: true } } } },
       acties: { orderBy: (a, { desc }) => [desc(a.createdAt)] },
     },
   });

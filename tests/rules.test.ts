@@ -357,7 +357,9 @@ describe("toelichtingen in gewone notatie (B-097, B-110)", () => {
 
   it("verlenging: dd-mm-jjjj, ook bij de opzegdatum; de sleutel blijft gelijk", () => {
     const v = evalueerRegels({ ...base, today: "2026-08-15", inzetten: [inzet()] }).find((a) => a.soort === "verlenging_uitvragen")!;
-    expect(v.omschrijving).toContain("Inzet eindigt op 30-09-2026 (over 46 dagen).");
+    // Geen aantal dagen in de opgeslagen tekst: dat rekent het scherm uit (zie tests/tekst.test.ts).
+    expect(v.omschrijving).toContain("Inzet eindigt op 30-09-2026. ");
+    expect(v.omschrijving).not.toMatch(/over \d+ dagen/);
     expect(v.omschrijving).toContain("uiterlijk 31-08-2026 duidelijkheid");
     expect(v.omschrijving).not.toMatch(ISO);
     expect(v.dedupeKey).toBe("verlenging_uitvragen:i1:2026-09-30");

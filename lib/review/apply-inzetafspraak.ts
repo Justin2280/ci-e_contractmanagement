@@ -8,6 +8,7 @@ import { vindOfMaakMedewerker } from "./medewerker";
 import { vindContact, vindProject } from "./koppelen";
 import { controleerInzetVanMedewerker, tariefMelding } from "./approve";
 import { todayIso } from "@/lib/format";
+import { legLooptijdVast } from "@/lib/inzetten/looptijd";
 import { beginregelVolgtStart, legTariefVast, zorgVoorBeginregel } from "@/lib/inzetten/tarieven";
 import { metVerlagingBij, VerlagingNietBevestigd, verlagingTekst } from "./verlaging";
 
@@ -141,7 +142,10 @@ export async function applyInzetafspraak(
       const geldigVanaf = persoon.startdatum ?? today;
       let inzetId = persoon.bestaandeInzetId;
       if (inzetId) {
-        const current = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, inzetId), columns: { tarief: true, startdatum: true } });
+        const current = await tx.query.inzetten.findFirst({
+          where: eq(inzetten.id, inzetId),
+          columns: { tarief: true, startdatum: true, einddatum: true, einddatumType: true, status: true, contractId: true, contractnummerTekst: true },
+        });
         if (tariefStr && current?.tarief && Number(tariefStr) < Number(current.tarief) && !akkoord) {
           throw new VerlagingNietBevestigd(verlagingTekst(persoon.naam, current.tarief, tariefStr), bij);
         }
@@ -152,6 +156,7 @@ export async function applyInzetafspraak(
         // Een bestaande inzet houdt zijn opgeslagen status (een vastgelegd einde wordt niet ongedaan gemaakt).
         delete patch.status;
         await tx.update(inzetten).set(patch).where(eq(inzetten.id, inzetId));
+        if (current) await legLooptijdVast(tx, inzetId, current, { bron: "E-mail (afspraak)", emailId: p.emailId, userId });
         // Het oorspronkelijke tarief in de historie (B-100), op de startdatum zoals die na de afspraak is: een
         // beginregel die al op de oude startdatum stond schuift mee als de afspraak de start vervroegt.
         const meeverhuisd = await beginregelVolgtStart(tx, inzetId, current?.startdatum ?? null);
@@ -175,6 +180,7 @@ export async function applyInzetafspraak(
         }
       } else {
         inzetId = (await tx.insert(inzetten).values(values).returning())[0].id;
+        await legLooptijdVast(tx, inzetId, null, { bron: "E-mail (afspraak)", emailId: p.emailId, userId });
         // Nieuwe inzet: het tarief wordt de beginregel; het tarief op de inzet volgt daaruit.
         if (tariefStr) {
           await legTariefVast(tx, { inzetId, bedrag: persoon.tarief!, geldigVanaf, reden: "initieel", bron: tariefBron, functie: persoon.functie, today, verlagingAkkoord: true });

@@ -6,6 +6,7 @@ import { claimMailVoorVerwerken } from "./mail-status";
 import { beginregelVolgtStart, controleVan, herberekenHuidigTarief, legTariefVast, verlagingDoorHistorie, zorgVoorBeginregel, type TariefVastgelegd } from "@/lib/inzetten/tarieven";
 import { metVerlagingBij, VerlagingNietBevestigd, verlagingTekst } from "./verlaging";
 import { fmtMoney } from "@/lib/format";
+import { legLooptijdVast } from "@/lib/inzetten/looptijd";
 import { db } from "@/lib/db";
 import {
   acties,
@@ -404,6 +405,7 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
           .update(inzetten)
           .set({ ...patch, ...(values.startdatum ? { startdatumVoorlopig: false } : {}) })
           .where(eq(inzetten.id, bestaandeInzetId));
+        if (current) await legLooptijdVast(tx, bestaandeInzetId, current, { bron: "E-mail", emailId: p.emailId, userId });
         await beginregelVolgtStart(tx, bestaandeInzetId, current?.startdatum ?? null);
         const historieVoor = await tx.query.tarieven.findMany({ where: eq(tarieven.inzetId, bestaandeInzetId) });
         const uitHistorie = await schrijfTariefHistorie(bestaandeInzetId, persoon.tariefHistorie ?? [], persoon.functie);
@@ -436,6 +438,7 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
         inzetIds.push(bestaandeInzetId);
       } else {
         const [i] = await tx.insert(inzetten).values(values).returning();
+        await legLooptijdVast(tx, i.id, null, { bron: "E-mail", emailId: p.emailId, userId });
         const uitHistorie = await schrijfTariefHistorie(i.id, persoon.tariefHistorie ?? [], persoon.functie);
         // Nieuwe inzet: eerst de historie, daarna volgt het tarief op de inzet daaruit.
         if (uitHistorie) await herberekenHuidigTarief(tx, i.id, today, { soort: "klopt" });
@@ -446,7 +449,7 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
       }
       if (uitDienst && uitDienstOp) {
         const eigenInzetId = inzetIds[inzetIds.length - 1];
-        const r = await zetMedewerkerUitDienst(tx, medewerkerId, uitDienstOp, { extraInzetIds: [eigenInzetId] });
+        const r = await zetMedewerkerUitDienst(tx, medewerkerId, uitDienstOp, { extraInzetIds: [eigenInzetId], userId, emailId: p.emailId });
         for (const id of [...r.beeindigd, eigenInzetId]) uitDienstInzetIds.add(id);
       }
     }
@@ -556,7 +559,7 @@ export async function zetMedewerkerUitDienst(
   tx: Tx,
   medewerkerId: string,
   uitDienstOp: string,
-  opts: { extraInzetIds?: string[]; userId?: string | null } = {},
+  opts: { extraInzetIds?: string[]; userId?: string | null; emailId?: string | null } = {},
 ): Promise<{ beeindigd: string[]; aangepast: UitDienstAanpassing[] }> {
   await tx.update(medewerkers).set({ actief: false, uitDienstOp }).where(eq(medewerkers.id, medewerkerId));
   const lopend = await tx.query.inzetten.findMany({
@@ -574,9 +577,11 @@ export async function zetMedewerkerUitDienst(
         // zetten. De oude waarden staan in het audit-log, zodat "Weer in dienst" ze terugzet.
         .set({ status: "beeindigd", einddatum: null, einddatumType: i.einddatumType === "vast" ? "ntb" : i.einddatumType, notities: [i.notities, notitie].filter(Boolean).join("\n") })
         .where(eq(inzetten.id, i.id));
+      await legLooptijdVast(tx, i.id, i, { bron: "Medewerker uit dienst", userId: opts.userId, emailId: opts.emailId });
       aangepast.push({ id: i.id, vorige, naar: { einddatum: null, status: "beeindigd" }, nietGestart });
     } else if (i.einddatumType !== "vast" || !i.einddatum || i.einddatum > uitDienstOp) {
       await tx.update(inzetten).set({ status: "beeindigd", einddatum: uitDienstOp, einddatumType: "vast" }).where(eq(inzetten.id, i.id));
+      await legLooptijdVast(tx, i.id, i, { bron: "Medewerker uit dienst", userId: opts.userId, emailId: opts.emailId });
       aangepast.push({ id: i.id, vorige, naar: { einddatum: uitDienstOp, status: "beeindigd" }, nietGestart });
     }
   }
@@ -614,6 +619,7 @@ export async function herstelMedewerkerInDienst(tx: Tx, medewerkerId: string): P
       .update(inzetten)
       .set({ einddatum: d.vorige.einddatum, einddatumType: d.vorige.einddatumType as typeof i.einddatumType, status: d.vorige.status as typeof i.status, notities: d.vorige.notities })
       .where(eq(inzetten.id, i.id));
+    await legLooptijdVast(tx, i.id, i, { bron: "Medewerker weer in dienst" });
     hersteld.push(i.id);
   }
   return { hersteld };

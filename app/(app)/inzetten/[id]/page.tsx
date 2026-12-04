@@ -13,6 +13,8 @@ import { EindeBesluitForm } from "@/components/app/einde-besluit-form";
 import { VerwijderKnop } from "./verwijder-knop";
 import { TariefBlok } from "./tarief-blok";
 import { TariefHistorie } from "./tarief-historie";
+import { Looptijd } from "./looptijd";
+import { tijdlijnVan } from "@/lib/inzetten/looptijd";
 import { todayIso } from "@/lib/format";
 import { contractOntbreekt, faseUitleg, heeftEindbesluit, inzetFase } from "@/lib/inzetten/fase";
 
@@ -26,6 +28,12 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
   if (!inzet || !tarief) notFound();
   // A2: de status wordt uitgerekend uit de datums en een eventueel vastgelegd einde.
   const fase = inzetFase(inzet, today);
+  // Tijdlijn van de looptijd: eerste periode, verlenging 1, verlenging 2, …
+  const tijdlijn = tijdlijnVan(
+    inzet.periodes.map((r) => ({ ...r, door: r.user?.naam ?? r.user?.email ?? null })),
+    inzet,
+    today,
+  );
 
   return (
     <div className="space-y-6">
@@ -127,6 +135,15 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
             </CardHeader>
             <CardContent>
               <TariefHistorie inzetId={inzet.id} regels={tarief.regels} today={today} />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Looptijd</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Looptijd items={tijdlijn} sindsBijgehouden={inzet.periodes[0]?.soort !== "start"} />
             </CardContent>
           </Card>
 

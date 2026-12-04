@@ -5,6 +5,7 @@ import { oudeStatusNalopen } from "@/lib/inzetten/fase";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, auditLog, contactpersonen, inzetten } from "@/lib/db/schema";
 import { effectiveContract } from "@/lib/contracts/effective";
+import { legLooptijdVast } from "@/lib/inzetten/looptijd";
 import { vindContact } from "./koppelen";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -89,6 +90,7 @@ export async function applyPlanning(payload: ApplyPlanningPayload, userId: strin
           ...(notitie ? { notities: [inzet.notities, notitie].filter(Boolean).join("\n") } : {}),
         })
         .where(eq(inzetten.id, inzet.id));
+      await legLooptijdVast(tx, inzet.id, inzet, { bron: "E-mail (planning)", emailId: p.emailId, userId });
       await tx
         .update(acties)
         .set({ status: "afgerond", afgerondOp: new Date() })

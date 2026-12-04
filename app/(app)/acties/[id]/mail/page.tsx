@@ -9,7 +9,8 @@ import { acties, emailsUit } from "@/lib/db/schema";
 import { ACTIE_SOORT_LABELS, eindeTekst, label } from "@/lib/labels";
 
 const MAIL_UIT_STATUS: Record<string, string> = { concept: "Concept", in_outlook: "In Outlook", verstuurd: "Verstuurd" };
-import { fmtDate, fmtDateShort, fmtMoney } from "@/lib/format";
+import { fmtDate, fmtDateShort, fmtMoney, todayIso } from "@/lib/format";
+import { toelichtingVoorWeergave } from "@/lib/rules/tekst";
 import { llmConfigured } from "@/lib/llm/client";
 import { graphConfigured } from "@/lib/graph/client";
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -65,7 +66,7 @@ export default async function ActieMailPage({ params, searchParams }: PageProps<
               <CardTitle>Context</CardTitle>
             </CardHeader>
             <CardContent className="space-y-1 text-sm">
-              {actie.omschrijving ? <p className="text-muted-foreground">{actie.omschrijving}</p> : null}
+              {actie.omschrijving ? <p className="text-muted-foreground">{toelichtingVoorWeergave(actie.omschrijving, todayIso())}</p> : null}
               {actie.inzet ? (
                 <>
                   <div>

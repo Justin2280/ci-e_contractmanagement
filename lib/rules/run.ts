@@ -195,6 +195,15 @@ async function bewaarVoorstel(v: ActieVoorstel, today: string): Promise<{ aangem
       }
     }
   }
+  // Een actie die al bestaat en nog open is krijgt de actuele toelichting van de regel. De tekst werd anders alleen bij
+  // het aanmaken geschreven en liep daarna achter (bv. "uiterlijk … duidelijkheid" terwijl de opzegdatum al voorbij is).
+  // Alleen de toelichting: status, uiterste datum, titel en toewijzing blijven zoals ze zijn.
+  if (v.soort !== "indexatie_aanvragen") {
+    await db
+      .update(acties)
+      .set({ omschrijving: v.omschrijving })
+      .where(and(eq(acties.dedupeKey, v.dedupeKey), inArray(acties.status, ["open", "conceptmail_klaar"]), or(isNull(acties.omschrijving), ne(acties.omschrijving, v.omschrijving))));
+  }
   const inserted = await db
     .insert(acties)
     .values({

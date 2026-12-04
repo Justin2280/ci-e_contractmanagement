@@ -13,6 +13,7 @@ import { generateDraftEmail } from "@/lib/llm/draft-email";
 import { createDraft, sendMail } from "@/lib/graph/mail";
 import { graphConfigured } from "@/lib/graph/client";
 import { fmtDateShort, todayIso } from "@/lib/format";
+import { toelichtingVoorWeergave } from "@/lib/rules/tekst";
 import { cbsIndexcijfer, cbsPercentage, cbsTekst, voorgesteldTarief } from "@/lib/indexatie/cbs";
 import type { ActionState } from "../../../inzetten/actions";
 import { defaultRecipient, INDEXATIE_SOORTEN, loadActieMetContext } from "@/lib/acties/context";
@@ -134,7 +135,7 @@ export async function generateConcept(_prev: ActionState, formData: FormData): P
       {
         soort: actie.soort,
         actieTitel: actie.titel,
-        actieOmschrijving: actie.omschrijving,
+        actieOmschrijving: toelichtingVoorWeergave(actie.omschrijving, todayIso()),
         afzender: { naam: user.naam ?? user.email, email: user.email },
         ontvanger,
         klant: actie.inzet?.klant?.naam ?? actie.contract?.klant?.naam ?? null,

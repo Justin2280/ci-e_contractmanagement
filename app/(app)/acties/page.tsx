@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { acties } from "@/lib/db/schema";
 import { listUsers } from "@/lib/queries/master";
 import { fmtDateShort, todayIso } from "@/lib/format";
+import { toelichtingVoorWeergave } from "@/lib/rules/tekst";
 import { ACTIE_SOORT_LABELS } from "@/lib/labels";
 import { NieuweActieForm, RunRulesButton, StatusKnop, Toewijzen } from "./forms";
 import { Bewaking } from "./bewaking";
@@ -103,7 +104,8 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
     const opvolgen = opvolgenNodig(a);
     const canMail = MAIL_SOORTEN.includes(a.soort) && Boolean(a.inzet || a.contract || a.klant);
     const naam = a.soort === "handmatig" || opties.metTitel ? a.titel : (ACTIE_SOORT_LABELS[a.soort] ?? a.soort);
-    const [zin, rest] = a.omschrijving ? eersteZin(a.omschrijving) : [null, null];
+    const toelichting = toelichtingVoorWeergave(a.omschrijving, today);
+    const [zin, rest] = toelichting ? eersteZin(toelichting) : [null, null];
     const dicht = a.status === "afgerond" || a.status === "genegeerd";
     return (
       <li key={a.id} id={a.id} className={cn("scroll-mt-16 py-2 first:pt-0 last:pb-0", focus === a.id && "-mx-2 rounded-md bg-primary/5 px-2")}>

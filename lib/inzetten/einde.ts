@@ -1,8 +1,9 @@
 import { and, eq, inArray } from "drizzle-orm";
+import { legLooptijdVast } from "@/lib/inzetten/looptijd";
 import { z } from "zod";
 import { db as defaultDb, type Db } from "@/lib/db";
 import { acties, auditLog, einddatumType, inzetten } from "@/lib/db/schema";
-import { todayIso } from "@/lib/format";
+import { fmtDateShort, todayIso } from "@/lib/format";
 
 export const MAIL_DOELEN = ["geen", "verzoek_verlenging", "bevestig_verlenging", "bevestig_beeindiging"] as const;
 export type MailDoel = (typeof MAIL_DOELEN)[number];
@@ -68,6 +69,10 @@ export async function besluitEindeInzet(input: EindeBesluit, userId: string | nu
     const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, v.inzetId), with: { medewerker: true, klant: true, project: true } });
     if (!inzet) throw new Error("Inzet niet gevonden");
     if (v.besluit === "beeindigen_einddatum" && !inzet.einddatum) throw new Error("Deze inzet heeft geen einddatum; kies een datum.");
+    // Een einddatum vóór de startdatum is geen geldige looptijd (zoals in het inzetformulier, B-081).
+    if (v.besluit !== "beeindigen_einddatum" && v.datum && inzet.startdatum && v.datum < inzet.startdatum) {
+      throw new Error(`De datum ligt vóór de startdatum van de inzet (${fmtDateShort(inzet.startdatum)}).`);
+    }
 
     const patch =
       v.besluit === "beeindigen_einddatum"
@@ -80,6 +85,7 @@ export async function besluitEindeInzet(input: EindeBesluit, userId: string | nu
               einddatum: (v.einddatumType ?? "vast") === "vast" ? v.datum! : null,
             };
     await tx.update(inzetten).set(patch).where(eq(inzetten.id, v.inzetId));
+    await legLooptijdVast(tx, v.inzetId, inzet, { bron: "Einde of verlenging vastgelegd", userId });
 
     // Acties over dit einde (in elke nog niet afgehandelde status) afronden; de eventuele mail-actie blijft open.
     const soorten = [...AFGESLOTEN_SOORTEN, ...(patch.status === "beeindigd" ? AFGESLOTEN_BIJ_BEEINDIGEN : [])];
