@@ -101,7 +101,7 @@ function InzetVelden({
 
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
         <Field label="Klant" htmlFor="klantId">
           <select id="klantId" name="klantId" defaultValue={klantId} onChange={(e) => setKlantId(e.target.value)} className={selectClass}>
             <option value="">—</option>
@@ -174,7 +174,7 @@ function InzetVelden({
           <span className="font-medium">Meer velden</span>
           {samenvatting.length > 0 ? <span className="ml-2 text-xs text-muted-foreground">{samenvatting.join(" · ")}</span> : null}
         </summary>
-        <div className="grid gap-4 border-t p-3 md:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t p-3 md:grid-cols-2">
           <Field label="Contactpersoon klant" htmlFor="contactpersoonId">
             <select id="contactpersoonId" name="contactpersoonId" defaultValue={v.tekst("contactpersoonId", inzet.contactpersoonId)} className={selectClass}>
               <option value="">{geenContactTekst ?? "—"}</option>

@@ -60,54 +60,69 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
         {faseUitleg(inzet, today)}
       </p>
 
-      {/* D10: medewerker, klant en contract als één regel onder de kop in plaats van een aparte kaart "Koppelingen". */}
-      <p className="-mt-4 flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
-        <span>
-          Medewerker:{" "}
-          <Link href={`/medewerkers/${inzet.medewerkerId}`} className="text-foreground hover:underline">
-            {inzet.medewerker.naam}
-          </Link>
-        </span>
-        <span>
-          Klant:{" "}
-          {inzet.klant ? (
-            <Link href={`/klanten/${inzet.klant.id}`} className="text-foreground hover:underline">
-              {inzet.klant.naam}
+      {/* D10: medewerker, klant, contract en voorwaarden als één strook onder de kop. */}
+      <dl className="-mt-2 grid gap-x-8 gap-y-3 rounded-lg border bg-card px-4 py-3 text-sm sm:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto_minmax(0,1fr)]" data-testid="kenmerken">
+        <div className="min-w-0">
+          <dt className="text-xs text-muted-foreground">Medewerker</dt>
+          <dd>
+            <Link href={`/medewerkers/${inzet.medewerkerId}`} className="font-medium hover:underline">
+              {inzet.medewerker.naam}
             </Link>
-          ) : (
-            "—"
-          )}
-        </span>
-        <span>
-          Contract:{" "}
-          {inzet.contract ? (
-            <>
-              <Link href={`/contracten/${inzet.contract.id}`} className="text-foreground hover:underline">
-                {inzet.contract.nummer}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-muted-foreground">Klant</dt>
+          <dd>
+            {inzet.klant ? (
+              <Link href={`/klanten/${inzet.klant.id}`} className="font-medium hover:underline">
+                {inzet.klant.naam}
               </Link>
-              {inzet.contract.parent ? (
-                <>
-                  {" "}
-                  onder{" "}
-                  <Link href={`/contracten/${inzet.contract.parent.id}`} className="hover:underline">
-                    {inzet.contract.parent.nummer}
-                  </Link>
-                </>
-              ) : inzet.contract.parentContractnummerTekst ? (
-                <> onder {inzet.contract.parentContractnummerTekst} (nog niet ingelezen)</>
-              ) : null}
-            </>
-          ) : (
-            (inzet.contractnummerTekst ?? "geen gekoppeld contract")
-          )}
-        </span>
+            ) : (
+              "—"
+            )}
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-muted-foreground">Contract</dt>
+          <dd>
+            {inzet.contract ? (
+              <>
+                <Link href={`/contracten/${inzet.contract.id}`} className="font-medium hover:underline">
+                  {inzet.contract.nummer}
+                </Link>
+                {inzet.contract.parent ? (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    onder{" "}
+                    <Link href={`/contracten/${inzet.contract.parent.id}`} className="hover:underline">
+                      {inzet.contract.parent.nummer}
+                    </Link>
+                  </span>
+                ) : inzet.contract.parentContractnummerTekst ? (
+                  <span className="text-muted-foreground"> onder {inzet.contract.parentContractnummerTekst} (nog niet ingelezen)</span>
+                ) : null}
+              </>
+            ) : (
+              (inzet.contractnummerTekst ?? "geen gekoppeld contract")
+            )}
+          </dd>
+        </div>
         {inzet.contract ? (
-          <span>
-            Opzegtermijn: {voorwaarden!.opzegtermijnDagen ? `${voorwaarden!.opzegtermijnDagen} dagen` : "onbekend"} · Indexatie: {label(INDEXATIE_LABELS, voorwaarden!.indexatie)}
-            {inzet.contract.parent ? " (via het bovenliggende contract waar niet zelf ingevuld)" : ""}
-          </span>
+          <>
+            <div>
+              <dt className="text-xs text-muted-foreground">Opzegtermijn</dt>
+              <dd>{voorwaarden!.opzegtermijnDagen ? `${voorwaarden!.opzegtermijnDagen} dagen` : "onbekend"}</dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-xs text-muted-foreground">Indexatie</dt>
+              <dd>
+                {label(INDEXATIE_LABELS, voorwaarden!.indexatie)}
+                {inzet.contract.parent ? <span className="block text-xs text-muted-foreground">via het bovenliggende contract waar niet zelf ingevuld</span> : null}
+              </dd>
+            </div>
+          </>
         ) : null}
-      </p>
+      </dl>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
