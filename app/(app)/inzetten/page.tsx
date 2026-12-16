@@ -5,7 +5,7 @@ import { InzetFaseCel } from "@/components/app/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import {
   aantalNaTeLopen,
   listTariefAfwijkingen,
@@ -107,6 +107,7 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
             </Link>
           )
         }
+        tabs={<WeergaveSchakelaar huidig={weergave} perInzet={perInzetHref} perMedewerker={perMedewerkerHref} />}
       />
 
       {nieuw ? (
@@ -135,8 +136,8 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
         </p>
       ) : null}
 
-      <form className="mb-4 flex flex-wrap items-end gap-3" method="get">
-        <WeergaveSchakelaar huidig={weergave} perInzet={perInzetHref} perMedewerker={perMedewerkerHref} />
+      {/* Werkbalk boven de lijst: zoeken en filters in één wit vlak. */}
+      <form className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2.5" method="get" data-testid="werkbalk">
         {perMedewerker ? <input type="hidden" name="weergave" value="medewerker" /> : null}
         {typeof sp.sort === "string" ? (
           <>
@@ -144,17 +145,18 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
             <input type="hidden" name="dir" value={sort.dir} />
           </>
         ) : null}
-        <div className="w-72 max-w-full space-y-1">
-          <label className="block text-xs text-muted-foreground" htmlFor="q">
+        <div className="relative w-80 max-w-full">
+          <label className="sr-only" htmlFor="q">
             Zoeken
           </label>
-          <Input id="q" name="q" placeholder={perMedewerker ? "Naam, klant, project…" : "Naam, klant, project, contractnummer…"} defaultValue={filter.q ?? ""} className="w-full" />
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input id="q" name="q" placeholder={perMedewerker ? "Naam, klant, project…" : "Naam, klant, project, contractnummer…"} defaultValue={filter.q ?? ""} className="h-9 w-full pl-8" />
         </div>
-        <div className="space-y-1">
-          <label className="block text-xs text-muted-foreground" htmlFor="status">
+        <div className="flex h-9 max-w-full items-center gap-2 rounded-md border border-input bg-background pl-2.5 text-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+          <label className="text-xs text-muted-foreground" htmlFor="status">
             Status
           </label>
-          <select id="status" name="status" defaultValue={status} className="h-9 max-w-full rounded-md border bg-background px-2 text-sm">
+          <select id="status" name="status" defaultValue={status} className="h-full max-w-full rounded-r-md bg-transparent pr-2 text-sm outline-none">
             {Object.entries(INZET_FILTER_LABELS).map(([k, v]) => (
               <option key={k} value={k}>
                 {perMedewerker && k === "geen_inzet" ? "Geen inzet" : v}
@@ -165,11 +167,11 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
           </select>
         </div>
         {status !== "geen_inzet" ? (
-          <div className="max-w-full space-y-1">
-            <label className="block text-xs text-muted-foreground" htmlFor="klant">
+          <div className="flex h-9 max-w-full items-center gap-2 rounded-md border border-input bg-background pl-2.5 text-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+            <label className="text-xs text-muted-foreground" htmlFor="klant">
               Klant
             </label>
-            <select id="klant" name="klant" defaultValue={filter.klantId ?? ""} className="h-9 w-full max-w-full rounded-md border bg-background px-2 text-sm">
+            <select id="klant" name="klant" defaultValue={filter.klantId ?? ""} className="h-full w-full max-w-56 rounded-r-md bg-transparent pr-2 text-sm outline-none">
               <option value="">Alle klanten</option>
               {klanten.map((k) => (
                 <option key={k.id} value={k.id}>
@@ -179,15 +181,15 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
             </select>
           </div>
         ) : null}
-        <Button type="submit" variant="secondary">
+        <Button type="submit" variant="secondary" size="lg">
           Filter
         </Button>
         {filtersActief ? (
-          <Link href={basis} className={buttonVariants({ variant: "ghost" })}>
+          <Link href={basis} className={buttonVariants({ variant: "ghost", size: "lg" })}>
             Filters wissen
           </Link>
         ) : null}
-        <span className="text-sm text-muted-foreground">
+        <span className="ml-auto px-1 text-sm text-muted-foreground">
           {status === "tarief"
             ? aantal(afwijkingen.length, "inzet", "inzetten")
             : perMedewerker

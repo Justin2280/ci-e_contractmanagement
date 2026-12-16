@@ -2,12 +2,15 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { contractOntbreekt, FASE_LABELS, faseDetail, inzetFase, type FaseGegevens, type InzetFase } from "@/lib/inzetten/fase";
 
-/** Kleur per uitgerekende fase (A2); "Einde verstreken" vraagt om aandacht en valt op. */
+/**
+ * Kleur per uitgerekende fase (A2); "Einde verstreken" vraagt om aandacht en valt op. Gevulde labels: witte tekst op
+ * een donkere tint (contrast minstens 4,5 op 1).
+ */
 const INZET_FASE_KLASSE: Record<InzetFase, string> = {
-  loopt: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  gepland: "bg-sky-100 text-sky-900 border-sky-200",
-  einde_verstreken: "bg-red-100 text-red-900 border-red-300",
-  beeindigd: "bg-muted text-muted-foreground",
+  loopt: "border-transparent bg-emerald-700 text-white",
+  gepland: "border-transparent bg-sky-700 text-white",
+  einde_verstreken: "border-transparent bg-red-700 text-white",
+  beeindigd: "border-transparent bg-zinc-500 text-white",
 };
 
 export function InzetFaseBadge({ fase }: { fase: InzetFase }) {
@@ -21,7 +24,7 @@ export function InzetFaseBadge({ fase }: { fase: InzetFase }) {
 /** Klein label naast de fase als er geen contract aan de inzet gekoppeld is. */
 export function ContractOntbreektLabel() {
   return (
-    <Badge variant="outline" className="border-dashed border-violet-300 font-normal text-violet-900">
+    <Badge variant="outline" className="border-dashed border-violet-400 bg-card font-normal text-violet-900">
       Contract ontbreekt
     </Badge>
   );
@@ -44,20 +47,20 @@ export function InzetFaseCel({ inzet, today, detail = false }: { inzet: FaseGege
 }
 
 const ACTIE_STATUS: Record<string, { label: string; className: string }> = {
-  open: { label: "Open", className: "bg-amber-100 text-amber-900 border-amber-200" },
-  conceptmail_klaar: { label: "Concept klaar", className: "bg-sky-100 text-sky-900 border-sky-200" },
-  verstuurd: { label: "Verstuurd", className: "bg-violet-100 text-violet-900 border-violet-200" },
-  afgerond: { label: "Afgerond", className: "bg-emerald-100 text-emerald-800 border-emerald-200" },
-  genegeerd: { label: "Genegeerd", className: "bg-muted text-muted-foreground" },
+  open: { label: "Open", className: "border-transparent bg-amber-400 text-amber-950" },
+  conceptmail_klaar: { label: "Concept klaar", className: "border-transparent bg-sky-700 text-white" },
+  verstuurd: { label: "Verstuurd", className: "border-transparent bg-violet-700 text-white" },
+  afgerond: { label: "Afgerond", className: "border-transparent bg-emerald-700 text-white" },
+  genegeerd: { label: "Genegeerd", className: "border-transparent bg-zinc-500 text-white" },
 };
 
 const MAIL_STATUS: Record<string, { label: string; className: string }> = {
-  nieuw: { label: "Nieuw", className: "bg-muted" },
-  verwerken: { label: "Verwerken…", className: "bg-sky-100 text-sky-900" },
-  te_beoordelen: { label: "Te beoordelen", className: "bg-amber-100 text-amber-900 border-amber-200" },
-  verwerkt: { label: "Verwerkt", className: "bg-emerald-100 text-emerald-800 border-emerald-200" },
-  genegeerd: { label: "Genegeerd", className: "bg-muted text-muted-foreground" },
-  fout: { label: "Fout", className: "bg-red-100 text-red-900 border-red-200" },
+  nieuw: { label: "Nieuw", className: "border-transparent bg-zinc-700 text-white" },
+  verwerken: { label: "Verwerken…", className: "border-transparent bg-sky-700 text-white" },
+  te_beoordelen: { label: "Te beoordelen", className: "border-transparent bg-amber-400 text-amber-950" },
+  verwerkt: { label: "Verwerkt", className: "border-transparent bg-emerald-700 text-white" },
+  genegeerd: { label: "Genegeerd", className: "border-transparent bg-zinc-500 text-white" },
+  fout: { label: "Fout", className: "border-transparent bg-red-700 text-white" },
 };
 
 export function ActieStatusBadge({ status }: { status: string }) {
