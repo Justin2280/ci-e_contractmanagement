@@ -6,6 +6,7 @@ import { fmtDateShort } from "@/lib/format";
 import { useRouter } from "next/navigation";
 import type { ReviewProposal } from "@/lib/review/proposal";
 import type { ApprovePayload } from "@/lib/review/approve";
+import { tariefVoorInzet, toeslagNaam } from "@/lib/inzetten/toeslag";
 import { approveExtractionAction } from "../actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,7 +34,19 @@ type PersoonState = ApprovePayload["personen"][number];
 const NIEUW = "__nieuw__";
 const normalizeNummer = (n: string | null | undefined) => String(n ?? "").toUpperCase().replace(/\s+/g, "").replace(/[–—]/g, "-");
 type TariefState = ApprovePayload["contractTarieven"][number];
-type InzetTariefState = NonNullable<ApprovePayload["inzetTarieven"]>[number] & { label: string; huidigTarief: number | null; tariefIndex: number | null; startdatum: string | null };
+type InzetTariefState = NonNullable<ApprovePayload["inzetTarieven"]>[number] & {
+  label: string;
+  huidigTarief: number | null;
+  tariefIndex: number | null;
+  startdatum: string | null;
+  /** De toeslag geldt niet voor deze inzet (geen apparatuur): het kale tarief. */
+  zonderToeslag: boolean;
+  /** De opslag die nu op de inzet staat, voor als de tabel geen toeslag noemt. */
+  inzetOpslag: number | null;
+  inzetOpslagToelichting: string | null;
+  /** De toeslag die in `bedrag` zit; null bij een handmatig bedrag (dan blijft de opslag op de inzet zoals hij is). */
+  toeslag: number | null;
+};
 
 export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { emailId: string; proposal: ReviewProposal; options: Options; alreadyApproved: boolean }) {
   const e = proposal.extractie;
@@ -72,13 +85,22 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
   });
   const [alternatievenTekst, setAlternatievenTekst] = useState(e.contractnummerAlternatieven.join(", "));
   const tariefGeldigVanafDefault = e.tarieven.find((t) => t.geldigVanaf)?.geldigVanaf ?? e.startdatum ?? null;
-  const [tarieven, setTarieven] = useState<TariefState[]>(e.tarieven.map((t) => ({ functie: t.functie, bedrag: t.bedrag, geldigVanaf: t.geldigVanaf })));
+  const [tarieven, setTarieven] = useState<TariefState[]>(
+    e.tarieven.map((t) => ({ functie: t.functie, bedrag: t.bedrag, bedragInclToeslag: t.bedragInclToeslag ?? null, toeslagToelichting: t.toeslagToelichting ?? null, geldigVanaf: t.geldigVanaf })),
+  );
+  // Het contract noemt een tarief inclusief toeslag (bv. kolom "incl. ICT"): dan staan beide bedragen in de tabel.
+  const [toeslagKolom, setToeslagKolom] = useState(e.tarieven.some((t) => t.bedragInclToeslag != null));
+  const naamToeslag = toeslagNaam(tarieven.find((t) => t.toeslagToelichting)?.toeslagToelichting ?? (toeslagKolom ? "ICT" : null));
   const [inzetTarieven, setInzetTarieven] = useState<InzetTariefState[]>(
     proposal.inzetTariefVoorstellen.map((v) => ({
       inzetId: v.inzetId,
       label: v.label,
       huidigTarief: v.huidigTarief,
       tariefIndex: v.tariefIndex,
+      zonderToeslag: v.zonderToeslag,
+      inzetOpslag: v.opslag,
+      inzetOpslagToelichting: v.opslagToelichting,
+      toeslag: v.tariefIndex !== null && e.tarieven[v.tariefIndex] ? tariefVoorInzet(e.tarieven[v.tariefIndex], { zonderToeslag: v.zonderToeslag, opslag: v.opslag }).toeslag : null,
       bedrag: v.nieuwTarief ?? v.huidigTarief ?? 0,
       geldigVanaf: (v.tariefIndex !== null ? e.tarieven[v.tariefIndex]?.geldigVanaf : null) ?? tariefGeldigVanafDefault,
       functie: v.tariefIndex !== null ? (e.tarieven[v.tariefIndex]?.functie ?? v.functie) : v.functie,
@@ -87,6 +109,19 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       startdatum: v.startdatum,
     })),
   );
+  /** Het tarief dat een regel van de tabel voor deze inzet betekent: inclusief toeslag, tenzij "zonder toeslag". */
+  const voorInzet = (t: TariefState, it: Pick<InzetTariefState, "zonderToeslag" | "inzetOpslag">) => tariefVoorInzet(t, { zonderToeslag: it.zonderToeslag, opslag: it.inzetOpslag });
+  /** Een regel van de tabel wijzigen: de inzetten die dat tarief gebruiken volgen mee. */
+  const wijzigTabel = (i: number, patch: Partial<TariefState>) => {
+    const nieuw = { ...tarieven[i], ...patch };
+    setTarieven((l) => l.map((x, j) => (j === i ? nieuw : x)));
+    setInzetTarieven((l) => l.map((it) => (it.tariefIndex === i ? { ...it, bedrag: voorInzet(nieuw, it).bedrag, toeslag: voorInzet(nieuw, it).toeslag } : it)));
+  };
+  const verwijderUitTabel = (i: number) => {
+    setTarieven((l) => l.filter((_, j) => j !== i));
+    // De keuzes van de inzetten verwijzen naar een regelnummer: die schuiven mee.
+    setInzetTarieven((l) => l.map((it) => (it.tariefIndex === null ? it : it.tariefIndex === i ? { ...it, tariefIndex: null, toeslag: null } : it.tariefIndex > i ? { ...it, tariefIndex: it.tariefIndex - 1 } : it)));
+  };
   const [klant, setKlant] = useState<ApprovePayload["klant"]>({
     id: proposal.klantId,
     nieuweNaam: e.opdrachtgever?.naam ?? null,
@@ -206,14 +241,19 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       klant,
       project,
       contactpersonen: contacten.filter((c) => c.include).map((c) => ({ naam: c.naam, email: c.email, telefoon: c.telefoon, rol: c.rol })),
-      contractTarieven: tarieven.filter((t) => Number.isFinite(t.bedrag) && t.bedrag > 0),
+      contractTarieven: tarieven
+        .filter((t) => Number.isFinite(t.bedrag) && t.bedrag > 0)
+        .map((t) => (toeslagKolom && t.bedragInclToeslag != null && t.bedragInclToeslag > t.bedrag ? { ...t, toeslagToelichting: t.toeslagToelichting ?? "ICT" } : { ...t, bedragInclToeslag: null, toeslagToelichting: null })),
       // Een aangevinkte regel met een lager tarief is een bewuste keuze; de server past een verlaging alleen toe met dit akkoord (B-113).
-      inzetTarieven: inzetTarieven.map(({ inzetId, bedrag, geldigVanaf, functie, toepassen, huidigTarief }) => ({
+      inzetTarieven: inzetTarieven.map(({ inzetId, bedrag, geldigVanaf, functie, toepassen, huidigTarief, zonderToeslag, toeslag, inzetOpslagToelichting }) => ({
         inzetId,
         bedrag,
         geldigVanaf,
         functie,
         toepassen,
+        // Met of zonder toeslag, en welke toeslag in het bedrag zit; bij een handmatig bedrag blijft de opslag op de inzet zoals hij is.
+        zonderToeslag,
+        ...(toeslag === null ? {} : { opslag: toeslag, opslagToelichting: toeslag > 0 ? (tarieven.find((t) => t.toeslagToelichting)?.toeslagToelichting ?? inzetOpslagToelichting ?? "ICT") : null }),
         verlagingAkkoord: toepassen && ((huidigTarief !== null && bedrag < huidigTarief) || serverTekstTarief({ inzetId, bedrag, geldigVanaf }) !== null),
       })),
       personen: personen.map((p, i) => ({ ...p, medewerkerId: medewerkerKeuze[i] && medewerkerKeuze[i] !== NIEUW ? medewerkerKeuze[i] : null, verlagingAkkoord: isVerlaging(i) && verlagingAkkoord[i] })),
@@ -581,22 +621,46 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
           </div>
           <div className="md:col-span-2 text-sm">
             <div className="mb-1 flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">Tarieventabel per functie (wordt als contracttarieven vastgelegd; controleer bedragen uit een afbeelding)</span>
-              <Button type="button" variant="outline" size="sm" onClick={() => setTarieven((l) => [...l, { functie: null, bedrag: 0, geldigVanaf: tariefGeldigVanafDefault }])}>
-                Regel toevoegen
-              </Button>
+              <span className="text-xs text-muted-foreground">
+                Tarieventabel per functie (wordt als contracttarieven vastgelegd; controleer bedragen uit een afbeelding)
+                {toeslagKolom ? `. Het tarief incl. ${naamToeslag} geldt voor een inzet, tenzij die zonder toeslag is.` : ""}
+              </span>
+              <span className="flex gap-2">
+                {!toeslagKolom && tarieven.length ? (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setToeslagKolom(true)}>
+                    Tarief incl. toeslag toevoegen
+                  </Button>
+                ) : null}
+                <Button type="button" variant="outline" size="sm" onClick={() => setTarieven((l) => [...l, { functie: null, bedrag: 0, bedragInclToeslag: null, toeslagToelichting: null, geldigVanaf: tariefGeldigVanafDefault }])}>
+                  Regel toevoegen
+                </Button>
+              </span>
             </div>
             {tarieven.length ? (
               <div className="space-y-1">
                 {tarieven.map((t, i) => {
-                  const set = (patch: Partial<TariefState>) => setTarieven((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+                  const set = (patch: Partial<TariefState>) => wijzigTabel(i, patch);
                   return (
-                    <div key={i} className="flex flex-wrap items-center gap-2 rounded border px-2 py-1">
+                    <div key={i} className="flex flex-wrap items-center gap-2 rounded border px-2 py-1" data-testid="tabeltarief">
                       <Input className="h-8 min-w-40 flex-1" value={t.functie ?? ""} onChange={(ev) => set({ functie: str(ev.target.value) })} placeholder="functie" />
-                      <span className="text-muted-foreground">€</span>
-                      <BedragInvoer className="h-8 w-24" wrapperClassName="inline-block" waarde={t.bedrag || null} onChange={(n) => set({ bedrag: n ?? 0 })} ariaLabel="Bedrag" />
+                      {toeslagKolom ? (
+                        <>
+                          <span className="text-xs text-muted-foreground">incl. {naamToeslag} €</span>
+                          <BedragInvoer
+                            className="h-8 w-24"
+                            wrapperClassName="inline-block"
+                            waarde={t.bedragInclToeslag ?? null}
+                            onChange={(n) => set({ bedragInclToeslag: n })}
+                            ariaLabel="Tarief inclusief toeslag"
+                          />
+                          <span className="text-xs text-muted-foreground">zonder €</span>
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">€</span>
+                      )}
+                      <BedragInvoer className="h-8 w-24" wrapperClassName="inline-block" waarde={t.bedrag || null} onChange={(n) => set({ bedrag: n ?? 0 })} ariaLabel={toeslagKolom ? "Tarief zonder toeslag" : "Bedrag"} />
                       <Input type="date" className="h-8 w-40" value={t.geldigVanaf ?? ""} onChange={(ev) => set({ geldigVanaf: str(ev.target.value) })} />
-                      <Button type="button" variant="ghost" size="sm" onClick={() => setTarieven((l) => l.filter((_, j) => j !== i))}>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => verwijderUitTabel(i)}>
                         ✕
                       </Button>
                     </div>
@@ -618,7 +682,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
           <CardContent className="space-y-2 text-sm">
             <p className="text-xs text-muted-foreground">
               Lopende inzetten op dit contract en de onderliggende contracten. Het voorgestelde tarief is gekozen op functie of, als die ontbreekt, op het dichtstbijzijnde hogere
-              tarief. Aangevinkte inzetten krijgen het nieuwe tarief (met tariefhistorie); de openstaande indexatie-acties worden afgerond.
+              tarief, en is inclusief toeslag tenzij de inzet zonder toeslag is. Aangevinkte inzetten krijgen het nieuwe tarief (met tariefhistorie); de openstaande indexatie-acties worden afgerond.
             </p>
             {inzetTarieven.map((it, i) => {
               const set = (patch: Partial<InzetTariefState>) => setInzetTarieven((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -638,20 +702,53 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     onChange={(ev) => {
                       const idx = ev.target.value === "" ? null : Number(ev.target.value);
                       const t = idx !== null ? tarieven[idx] : null;
-                      set({ tariefIndex: idx, bedrag: t ? t.bedrag : it.bedrag, functie: t?.functie ?? it.functie, geldigVanaf: t?.geldigVanaf ?? it.geldigVanaf, toepassen: idx !== null ? true : it.toepassen });
+                      set({
+                        tariefIndex: idx,
+                        bedrag: t ? voorInzet(t, it).bedrag : it.bedrag,
+                        toeslag: t ? voorInzet(t, it).toeslag : null,
+                        functie: t?.functie ?? it.functie,
+                        geldigVanaf: t?.geldigVanaf ?? it.geldigVanaf,
+                        toepassen: idx !== null ? true : it.toepassen,
+                      });
                     }}
                     className="h-8 rounded-md border bg-background px-2 text-sm"
                   >
                     <option value="">Handmatig bedrag</option>
                     {tarieven.map((t, idx) => (
                       <option key={idx} value={idx}>
-                        {t.functie ?? "Tarief"} · {bedragNl(t.bedrag)}
+                        {t.functie ?? "Tarief"} · {bedragNl(voorInzet(t, it).bedrag)}
                       </option>
                     ))}
                   </select>
                   <span className="text-muted-foreground">€</span>
-                  <BedragInvoer className="h-8 w-24" wrapperClassName="inline-block" waarde={it.bedrag || null} onChange={(n) => set({ bedrag: n ?? 0, tariefIndex: null })} ariaLabel="Nieuw tarief" />
+                  <BedragInvoer className="h-8 w-24" wrapperClassName="inline-block" waarde={it.bedrag || null} onChange={(n) => set({ bedrag: n ?? 0, tariefIndex: null, toeslag: null })} ariaLabel="Nieuw tarief" />
                   <Input type="date" className="h-8 w-40" value={it.geldigVanaf ?? ""} onChange={(ev) => set({ geldigVanaf: str(ev.target.value) })} />
+                  {toeslagKolom || (it.inzetOpslag ?? 0) > 0 || it.zonderToeslag ? (
+                    <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground" data-testid="toeslag-regel">
+                      <label className="flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={it.zonderToeslag}
+                          onChange={(ev) => {
+                            const zonder = ev.target.checked;
+                            const t = it.tariefIndex !== null ? tarieven[it.tariefIndex] : null;
+                            const v = t ? voorInzet(t, { zonderToeslag: zonder, inzetOpslag: it.inzetOpslag }) : null;
+                            set({ zonderToeslag: zonder, ...(v ? { bedrag: v.bedrag, toeslag: v.toeslag } : {}) });
+                          }}
+                        />
+                        zonder {toeslagNaam(tarieven.find((t) => t.toeslagToelichting)?.toeslagToelichting ?? it.inzetOpslagToelichting ?? "ICT")} (geen apparatuur)
+                      </label>
+                      <span>
+                        {it.zonderToeslag
+                          ? "Het kale tarief."
+                          : it.toeslag
+                            ? `Inclusief ${bedragNl(it.toeslag)} toeslag.`
+                            : it.toeslag === null
+                              ? "Handmatig bedrag: vul het tarief in zoals het gefactureerd wordt."
+                              : "Geen toeslag bekend voor dit tarief."}
+                      </span>
+                    </div>
+                  ) : null}
                   {it.huidigTarief !== null && it.bedrag < it.huidigTarief ? (
                     <div className="w-full text-xs font-medium text-amber-800">
                       Let op: lager dan het huidige tarief ({bedragNl(it.huidigTarief)} → {bedragNl(it.bedrag)}); niet vanzelf aangevinkt. Vink alleen aan als dat klopt.

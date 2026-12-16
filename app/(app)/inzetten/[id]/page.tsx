@@ -15,6 +15,8 @@ import { TariefBlok } from "./tarief-blok";
 import { TariefHistorie } from "./tarief-historie";
 import { Looptijd } from "./looptijd";
 import { tijdlijnVan } from "@/lib/inzetten/looptijd";
+import { toeslagVanInzet } from "@/lib/inzetten/toeslag-db";
+import { db } from "@/lib/db";
 import { todayIso } from "@/lib/format";
 import { contractOntbreekt, faseUitleg, heeftEindbesluit, inzetFase } from "@/lib/inzetten/fase";
 
@@ -23,7 +25,7 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
   const today = todayIso();
   // Eerst het tarief: een inzet zonder historie krijgt daarbij zijn beginregel (verandert het tarief niet).
   const tarief = await tariefOverzicht(id, today);
-  const [inzet, users, klanten, projecten] = await Promise.all([getInzet(id), listUsers(), listKlanten(), listProjecten()]);
+  const [inzet, users, klanten, projecten, toeslag] = await Promise.all([getInzet(id), listUsers(), listKlanten(), listProjecten(), toeslagVanInzet(db, id)]);
   const voorwaarden = inzet?.contract ? effectiveContract(inzet.contract) : null;
   if (!inzet || !tarief) notFound();
   // A2: de status wordt uitgerekend uit de datums en een eventueel vastgelegd einde.
@@ -113,7 +115,7 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
             <CardTitle>Gegevens</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <TariefBlok inzetId={inzet.id} wie={`${inzet.medewerker.naam} bij ${inzet.klant?.naam ?? "?"}`} today={today} overzicht={tarief} />
+            <TariefBlok inzetId={inzet.id} wie={`${inzet.medewerker.naam} bij ${inzet.klant?.naam ?? "?"}`} today={today} overzicht={tarief} toeslag={toeslag} />
             <div className="border-t" />
             <InzetForm
               inzet={inzet}

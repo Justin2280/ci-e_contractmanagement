@@ -1,0 +1,105 @@
+{
+  "contractnummer": "VHB-RAM-2022-005",
+  "contractnummerAlternatieven": [
+    "InfraNL-RAM-2022-005"
+  ],
+  "parentContractnummer": null,
+  "soort": "tarievenbrief",
+  "titel": "Raamovereenkomst VHB-RAM-2022-005: verlenging 2027 en tarieven 2027",
+  "opdrachtgever": {
+    "naam": "Van Hattum en Blankevoort B.V.",
+    "kvk": null,
+    "adres": "Woerden"
+  },
+  "intermediair": null,
+  "eindklant": null,
+  "project": null,
+  "personen": [],
+  "tarieven": [
+    {
+      "functie": "Modelleur",
+      "bedrag": 95.5,
+      "bedragInclToeslag": 99.1,
+      "toeslagToelichting": "ICT",
+      "geldigVanaf": "2027-01-01",
+      "toelichting": "tarief 2027"
+    },
+    {
+      "functie": "BIM Coördinator",
+      "bedrag": 111.0,
+      "bedragInclToeslag": 114.6,
+      "toeslagToelichting": "ICT",
+      "geldigVanaf": "2027-01-01",
+      "toelichting": "tarief 2027"
+    },
+    {
+      "functie": "Constructeur",
+      "bedrag": 119.0,
+      "bedragInclToeslag": 122.6,
+      "toeslagToelichting": "ICT",
+      "geldigVanaf": "2027-01-01",
+      "toelichting": "tarief 2027"
+    },
+    {
+      "functie": "Hoofdconstructeur",
+      "bedrag": 135.5,
+      "bedragInclToeslag": 139.1,
+      "toeslagToelichting": "ICT",
+      "geldigVanaf": "2027-01-01",
+      "toelichting": "tarief 2027"
+    },
+    {
+      "functie": "Ontwerpleider",
+      "bedrag": 135.5,
+      "bedragInclToeslag": 139.1,
+      "toeslagToelichting": "ICT",
+      "geldigVanaf": "2027-01-01",
+      "toelichting": "tarief 2027"
+    }
+  ],
+  "startdatum": "2027-01-01",
+  "einddatum": "2027-12-31",
+  "einddatumType": "vast",
+  "opzegtermijn": null,
+  "verlengingAfspraak": "Raamovereenkomst wordt verlengd tot en met 31 december 2027",
+  "indexatie": {
+    "soort": "jaarlijks_cbs",
+    "moment": "01-01",
+    "toelichting": "Jaarlijkse indexatie per 1 januari op basis van CBS-index 2021=100, categorie 7112 (ingenieurs en technisch ontwerp), twee kwartalen vertraagd; afronden op hele of halve euro's"
+  },
+  "betalingstermijnDagen": null,
+  "facturatie": null,
+  "contactpersonen": [
+    {
+      "naam": "Nancy Hage",
+      "email": "nhage@vhbinfra.nl",
+      "telefoon": null,
+      "rol": "inkoop",
+      "organisatie": "Van Hattum en Blankevoort"
+    }
+  ],
+  "getekendOp": "2026-12-14",
+  "samenvatting": "Brief van Van Hattum en Blankevoort (14-12-2026) waarmee raamovereenkomst VHB-RAM-2022-005 wordt verlengd tot en met 31-12-2027 en de uurtarieven per functie voor 2027 worden vastgesteld, met per functie het tarief zonder en inclusief ICT-toeslag.",
+  "onzekerheden": [
+    "Tarieventabel is uit een afbeelding gelezen; bedragen controleren",
+    "Brief noemt geen ingangsdatum van de tarieven; 1 januari 2027 aangenomen"
+  ],
+  "bronverwijzingen": [
+    {
+      "veld": "contractnummer",
+      "pagina": 1,
+      "citaat": "Ons kenmerk: VHB-RAM-2022-005 (InfraNL-RAM-2022-005)"
+    },
+    {
+      "veld": "einddatum",
+      "pagina": 1,
+      "citaat": "verlengd tot en met 31 december 2026"
+    },
+    {
+      "veld": "tarieven",
+      "pagina": 1,
+      "citaat": "Tarieven 2026 (tabel)"
+    }
+  ],
+  "mutaties": []
+}

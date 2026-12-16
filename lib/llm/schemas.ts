@@ -47,7 +47,11 @@ export const ExtractedPersoonSchema = z.object({
 
 export const ExtractedTariefSchema = z.object({
   functie: z.string().nullable(),
+  /** Het kale tarief (zonder toeslag). */
   bedrag: z.number(),
+  /** Het tarief inclusief toeslag (bv. kolom "incl. ICT"), als het document een aparte toeslag noemt; anders null. */
+  bedragInclToeslag: z.number().nullable().default(null),
+  toeslagToelichting: z.string().nullable().default(null),
   geldigVanaf: isoDate.nullable(),
   toelichting: z.string().nullable(),
 });
@@ -163,7 +167,13 @@ export const ExtractedPersoonWireSchema = z.object({
 
 export const ExtractedTariefWireSchema = z.object({
   functie: wireText("Functie waarvoor het tarief geldt"),
-  bedrag: z.number(),
+  bedrag: z.number().describe("Uurtarief zonder toeslag (het kale tarief)"),
+  bedragInclToeslag: z
+    .number()
+    .nullable()
+    .default(null)
+    .describe("Uurtarief inclusief toeslag, als het document een aparte toeslag noemt (bv. kolom 'incl. ICT', of tarief + ICT-toeslag per uur); anders null"),
+  toeslagToelichting: wireText("Waar de toeslag voor is, bv. 'ICT'; leeg als er geen toeslag is").default(""),
   geldigVanaf: wireDate("Ingangsdatum"),
   toelichting: wireText("Toelichting"),
 });
@@ -296,6 +306,9 @@ export function fromWire(wire: ContractExtractionWire): ContractExtraction {
     tarieven: wire.tarieven.map((t, i) => ({
       functie: text(t.functie),
       bedrag: t.bedrag,
+      // Een "inclusief"-bedrag dat niet hoger is dan het kale tarief is geen toeslag (leesfout of dezelfde kolom twee keer).
+      bedragInclToeslag: t.bedragInclToeslag !== null && t.bedragInclToeslag > t.bedrag ? t.bedragInclToeslag : null,
+      toeslagToelichting: t.bedragInclToeslag !== null && t.bedragInclToeslag > t.bedrag ? text(t.toeslagToelichting) : null,
       geldigVanaf: date(`tarieven[${i}].geldigVanaf`, t.geldigVanaf),
       toelichting: text(t.toelichting),
     })),

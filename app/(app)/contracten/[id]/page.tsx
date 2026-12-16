@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { toeslagNaam } from "@/lib/inzetten/toeslag";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
 import { InzetFaseBadge } from "@/components/app/status-badge";
@@ -180,7 +181,16 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
                   <span>
                     {t.functie ?? "Tarief"} <span className="text-xs text-muted-foreground">vanaf {fmtDateShort(t.geldigVanaf)}</span>
                   </span>
-                  <span className="tabular-nums">{fmtMoney(t.bedrag)}</span>
+                  {/* Eén tarief: inclusief toeslag als het contract die noemt; het kale tarief staat er klein achter. */}
+                  <span className="tabular-nums">
+                    {fmtMoney(t.bedragInclToeslag ?? t.bedrag)}
+                    {t.bedragInclToeslag ? (
+                      <span className="text-xs text-muted-foreground">
+                        {" "}
+                        incl. {toeslagNaam(t.toeslagToelichting)} · zonder {fmtMoney(t.bedrag)}
+                      </span>
+                    ) : null}
+                  </span>
                 </div>
               ))}
             </CardContent>

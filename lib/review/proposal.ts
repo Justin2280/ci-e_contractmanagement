@@ -10,6 +10,7 @@ import { BESCHERMDE_CONTRACTVELDEN } from "@/lib/contracts/behoud-indexatie";
 import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { fmtDateShort, todayIso } from "@/lib/format";
 import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
+import { tariefVoorInzet } from "@/lib/inzetten/toeslag";
 
 export interface Kandidaat {
   id: string;
@@ -89,7 +90,13 @@ export interface InzetTariefVoorstel {
   startdatum: string | null;
   /** Index in `extractie.tarieven`, of null als er geen passend tarief is. */
   tariefIndex: number | null;
+  /** Het tarief dat voor deze inzet geldt: inclusief toeslag, tenzij de toeslag voor de inzet niet geldt. */
   nieuwTarief: number | null;
+  /** Op de inzet is vastgelegd dat de toeslag niet geldt (geen apparatuur). */
+  zonderToeslag: boolean;
+  /** De opslag die nu op de inzet staat, voor als de tabel zelf geen toeslag noemt. */
+  opslag: number | null;
+  opslagToelichting: string | null;
 }
 
 interface Context {
@@ -98,10 +105,15 @@ interface Context {
   contracten: Array<Pick<Contract, "id" | "nummer" | "klantId"> & Partial<Pick<Contract, "nummerAlternatieven" | "parentContractId">>>;
 }
 
-/** Kiest uit de tarieventabel het tarief dat bij een inzet past: op functie, anders het dichtstbijzijnde (hogere) tarief. */
-export function kiesTarief(
+/**
+ * Kiest uit de tarieventabel het tarief dat bij een inzet past: op functie, anders het dichtstbijzijnde (hogere) tarief.
+ * `bedragVan` geeft het bedrag waarmee het huidige tarief vergeleken wordt: het tarief zoals het voor deze inzet zou
+ * gelden (inclusief toeslag), omdat het tarief op de inzet dat ook is.
+ */
+export function kiesTarief<T extends { functie: string | null; bedrag: number }>(
   inzet: { functie: string | null; tarief: number | null },
-  tarieven: Array<{ functie: string | null; bedrag: number }>,
+  tarieven: T[],
+  bedragVan: (t: T) => number = (t) => t.bedrag,
 ): number | null {
   if (!tarieven.length) return null;
   if (inzet.functie) {
@@ -120,7 +132,7 @@ export function kiesTarief(
   let bestIdx: number | null = null;
   let bestDiff = Infinity;
   tarieven.forEach((t, idx) => {
-    const diff = t.bedrag - huidig;
+    const diff = bedragVan(t) - huidig;
     if (diff < 0 || diff > huidig * 0.15) return;
     if (diff < bestDiff) {
       bestDiff = diff;
@@ -352,7 +364,9 @@ export async function buildReviewProposal(email: EmailIn, ctx: Context): Promise
       .filter((i) => i.contractId && doelIds.has(i.contractId))
       .map((i) => {
         const huidig = i.tarief !== null ? Number(i.tarief) : null;
-        const idx = kiesTarief({ functie: i.functie, tarief: huidig }, extractie.tarieven);
+        // Standaard het tarief inclusief toeslag; alleen een inzet "zonder toeslag" krijgt het kale tarief.
+        const toeslag = { zonderToeslag: i.zonderToeslag, opslag: i.tariefOpslag !== null ? Number(i.tariefOpslag) : null };
+        const idx = kiesTarief({ functie: i.functie, tarief: huidig }, extractie.tarieven, (t) => tariefVoorInzet(t, toeslag).bedrag);
         return {
           inzetId: i.id,
           label: `${i.medewerker.naam} · ${i.klant?.naam ?? "?"} · ${i.project?.naam ?? "-"} · ${i.contract?.nummer ?? "-"}`,
@@ -360,7 +374,10 @@ export async function buildReviewProposal(email: EmailIn, ctx: Context): Promise
           huidigTarief: huidig,
           startdatum: i.startdatum,
           tariefIndex: idx,
-          nieuwTarief: idx !== null ? extractie.tarieven[idx].bedrag : null,
+          nieuwTarief: idx !== null ? tariefVoorInzet(extractie.tarieven[idx], toeslag).bedrag : null,
+          zonderToeslag: toeslag.zonderToeslag,
+          opslag: toeslag.opslag,
+          opslagToelichting: i.tariefOpslagToelichting,
         };
       });
   }

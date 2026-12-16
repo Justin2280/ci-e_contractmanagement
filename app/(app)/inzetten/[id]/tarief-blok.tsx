@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -10,8 +11,71 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { fmtDateShort, fmtMoney, parseBedrag } from "@/lib/format";
 import { tariefOpDatum } from "@/lib/inzetten/tarief-stand";
 import type { TariefOverzicht, TariefRegel } from "@/lib/queries/inzetten";
-import { wijzigTarief } from "../actions";
+import type { ToeslagStand } from "@/lib/inzetten/toeslag-db";
+import { wijzigTarief, zetToeslag } from "../actions";
 import { TariefNalopenKnoppen } from "../tarief-nalopen-knoppen";
+
+/**
+ * Vinkje "Zonder ICT-toeslag (geen apparatuur)". Het tarief op de inzet is één bedrag: standaard inclusief toeslag, met
+ * het vinkje aan het kale tarief. Omzetten toont eerst wat er met het tarief gebeurt en legt het dan vast via de
+ * tariefhistorie.
+ */
+function ToeslagKeuze({ inzetId, today, toeslag, tarief }: { inzetId: string; today: string; toeslag: ToeslagStand; tarief: string | null }) {
+  const router = useRouter();
+  const [keuze, setKeuze] = useState<boolean | null>(null);
+  const [per, setPer] = useState(today);
+  const [bezig, start] = useTransition();
+  const bekend = toeslag.bedrag !== null;
+  const nieuw = bekend && tarief !== null && keuze !== null ? Number(tarief) + (keuze ? -toeslag.bedrag! : toeslag.bedrag!) : null;
+  const leg = () =>
+    start(async () => {
+      const r = await zetToeslag({ inzetId, zonder: keuze!, per });
+      if (r.ok) {
+        toast.success(r.message);
+        setKeuze(null);
+        router.refresh();
+      } else toast.error(r.message);
+    });
+  return (
+    <div className="space-y-2 text-sm" data-testid="toeslag-keuze">
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={keuze ?? toeslag.zonder} disabled={!bekend || bezig} onChange={(e) => setKeuze(e.target.checked === toeslag.zonder ? null : e.target.checked)} />
+        <span>
+          Zonder {toeslag.naam} <span className="text-muted-foreground">(geen apparatuur van CI-Engineers)</span>
+        </span>
+      </label>
+      {!bekend ? (
+        <p className="text-xs text-muted-foreground">De hoogte van de toeslag is niet bekend. Wijzig het tarief met ‘Tarief wijzigen’ als de toeslag weer geldt.</p>
+      ) : keuze === null ? (
+        <p className="text-xs text-muted-foreground">
+          {toeslag.zonder ? `Het tarief is zonder ${toeslag.naam} (${fmtMoney(toeslag.bedrag!)} per uur).` : `Het tarief is inclusief ${fmtMoney(toeslag.bedrag!)} ${toeslag.naam}.`}
+        </p>
+      ) : (
+        <div className="space-y-2 rounded-md border border-sky-200 bg-sky-50/60 p-3" data-testid="toeslag-bevestigen">
+          <p>
+            {nieuw !== null
+              ? `Het tarief wordt ${fmtMoney(nieuw)} per uur (nu ${fmtMoney(tarief!)}): ${fmtMoney(toeslag.bedrag!)} ${toeslag.naam} ${keuze ? "eraf" : "erbij"}. Een tarief dat al gepland staat gaat mee.`
+              : `De inzet wordt ${keuze ? "zonder" : "met"} ${toeslag.naam}.`}
+          </p>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="space-y-1">
+              <Label htmlFor="toeslag-per" className="text-xs">
+                Per
+              </Label>
+              <Input id="toeslag-per" type="date" className="h-8 w-40" value={per} onChange={(e) => setPer(e.target.value)} />
+            </div>
+            <Button type="button" size="sm" disabled={bezig || !per} onClick={leg}>
+              {bezig ? "Bezig…" : "Vastleggen"}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" disabled={bezig} onClick={() => setKeuze(null)}>
+              Annuleren
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Redenen in gewone woorden; opgeslagen als indexatie / verlenging / handmatig. */
 export const TARIEF_REDEN_KEUZES = [
@@ -28,7 +92,7 @@ export const alsRijen = (regels: TariefRegel[]) => regels.map((r, i) => ({ ...r,
  * waarschuwing als het tarief niet klopt met de historie, en de knop "Tarief wijzigen". Het formulier heeft geen
  * tariefveld meer: dit is de enige weg om het tarief te wijzigen.
  */
-export function TariefBlok({ inzetId, wie, today, overzicht }: { inzetId: string; wie: string; today: string; overzicht: TariefOverzicht }) {
+export function TariefBlok({ inzetId, wie, today, overzicht, toeslag }: { inzetId: string; wie: string; today: string; overzicht: TariefOverzicht; toeslag?: ToeslagStand | null }) {
   const [open, setOpen] = useState(false);
   const { kopie, regels, afwijking } = overzicht;
   const gepland = regels.filter((r) => r.stand === "gepland");
@@ -53,6 +117,7 @@ export function TariefBlok({ inzetId, wie, today, overzicht }: { inzetId: string
           Tarief wijzigen
         </Button>
       </div>
+      {toeslag && (toeslag.bedrag !== null || toeslag.zonder) ? <ToeslagKeuze inzetId={inzetId} today={today} toeslag={toeslag} tarief={kopie.bedrag} /> : null}
       {gepland.map((g) => (
         <p key={g.id} className="text-sm text-sky-900" data-testid="tarief-gepland">
           Gepland: vanaf {fmtDateShort(g.geldigVanaf)}: {fmtMoney(g.bedrag)}
