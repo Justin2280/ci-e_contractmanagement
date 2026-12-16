@@ -20,11 +20,11 @@ vi.mock("@/lib/format", async (orig) => ({ ...(await orig<typeof import("@/lib/f
 const { db } = await import("@/lib/db");
 const { runMigrations } = await import("@/lib/db/migrate");
 const S = await import("@/lib/db/schema");
-const { ContractExtractionSchema, ExtractedTariefWireSchema } = await import("@/lib/llm/schemas");
+const { ContractExtractionSchema, ContractExtractionWireSchema, ExtractedTariefWireSchema, fromWire } = await import("@/lib/llm/schemas");
 const { buildReviewProposal, kiesTarief } = await import("@/lib/review/proposal");
 const { approveExtraction } = await import("@/lib/review/approve");
 const { VerlagingNietBevestigd } = await import("@/lib/review/verlaging");
-const { tariefVoorInzet, toeslagNaam, toeslagUitTabel } = await import("@/lib/inzetten/toeslag");
+const { tariefVoorInzet, toeslagNaam, toeslagUitTabel, voegToeslagregelsSamen } = await import("@/lib/inzetten/toeslag");
 const { toeslagVanInzet } = await import("@/lib/inzetten/toeslag-db");
 const A = await import("@/app/(app)/inzetten/actions");
 import type { ApprovePayload } from "@/lib/review/approve";
@@ -327,5 +327,132 @@ describe("inzetpagina: vinkje 'Zonder ICT-toeslag (geen apparatuur)'", () => {
     expect(r.message).toContain("niet bekend");
     expect(await inzetNu(i.id)).toMatchObject({ tarief: "100.00", zonderToeslag: false });
     expect((await A.zetToeslag({ inzetId: i.id, zonder: true, per: "2026-02-30" })).message).toMatch(/geldige datum/);
+  });
+});
+
+describe("twee regels per functie (kaal en inclusief) worden één regel", () => {
+  /** De lezing zoals de oude versie hem op 16 december in productie neerzette: tien regels, per functie twee bedragen. */
+  const dubbel = () => {
+    const paren: Array<[string, number, number]> = [
+      ["Modelleur", 95.5, 99.1],
+      ["BIM Coördinator", 111, 114.6],
+      ["Constructeur", 119, 122.6],
+      ["Hoofdconstructeur", 135.5, 139.1],
+      ["Ontwerpleider", 135.5, 139.1],
+    ];
+    return paren.flatMap(([functie, kaal, incl]) => [kaal, incl].map((bedrag) => ({ functie, bedrag, bedragInclToeslag: null, toeslagToelichting: null, geldigVanaf: "2027-01-01", toelichting: null })));
+  };
+  const kort = (rijen: Array<{ functie: string | null; bedrag: number; bedragInclToeslag?: number | null; toeslagToelichting?: string | null }>) => rijen.map((t) => [t.functie, t.bedrag, t.bedragInclToeslag ?? null, t.toeslagToelichting ?? null]);
+
+  it("tien regels worden vijf: het laagste bedrag is kaal, het hoogste inclusief toeslag", () => {
+    expect(kort(voegToeslagregelsSamen(dubbel()))).toEqual([
+      ["Modelleur", 95.5, 99.1, "ICT"],
+      ["BIM Coördinator", 111, 114.6, "ICT"],
+      ["Constructeur", 119, 122.6, "ICT"],
+      ["Hoofdconstructeur", 135.5, 139.1, "ICT"],
+      ["Ontwerpleider", 135.5, 139.1, "ICT"],
+    ]);
+  });
+
+  it("ook als de tweede regel 'incl. hard- en software' of 'incl. ICT' in de naam heeft, en bij één paar met zo'n naam", () => {
+    const rijen = [
+      { functie: "Modelleur", bedrag: 95.5, geldigVanaf: "2027-01-01" },
+      { functie: "Modelleur incl. hard- en software", bedrag: 99.1, geldigVanaf: "2027-01-01" },
+      { functie: "Constructeur (incl. ICT)", bedrag: 122.6, geldigVanaf: "2027-01-01" },
+      { functie: "Constructeur", bedrag: 119, geldigVanaf: "2027-01-01" },
+    ];
+    expect(kort(voegToeslagregelsSamen(rijen))).toEqual([
+      ["Modelleur", 95.5, 99.1, "ICT"],
+      ["Constructeur", 119, 122.6, "ICT"],
+    ]);
+    expect(kort(voegToeslagregelsSamen(rijen.slice(0, 2)))).toEqual([["Modelleur", 95.5, 99.1, "ICT"]]);
+  });
+
+  it("bij twijfel blijft de tabel zoals hij is", () => {
+    const zelfde = (rijen: Array<{ functie: string | null; bedrag: number; geldigVanaf: string | null; bedragInclToeslag?: number | null }>) => expect(voegToeslagregelsSamen(rijen)).toEqual(rijen);
+    // Eén paar zonder aanwijzing in de naam: kan ook een echte dubbele functie zijn.
+    zelfde([
+      { functie: "Modelleur", bedrag: 95.5, geldigVanaf: "2027-01-01" },
+      { functie: "Modelleur", bedrag: 99.1, geldigVanaf: "2027-01-01" },
+      { functie: "Constructeur", bedrag: 119, geldigVanaf: "2027-01-01" },
+    ]);
+    // De verschillen zijn niet gelijk.
+    zelfde([
+      { functie: "Modelleur", bedrag: 95.5, geldigVanaf: "2027-01-01" },
+      { functie: "Modelleur", bedrag: 99.1, geldigVanaf: "2027-01-01" },
+      { functie: "Constructeur", bedrag: 119, geldigVanaf: "2027-01-01" },
+      { functie: "Constructeur", bedrag: 130, geldigVanaf: "2027-01-01" },
+    ]);
+    // Drie regels voor één functie.
+    zelfde([...dubbel(), { functie: "Modelleur", bedrag: 101, geldigVanaf: "2027-01-01" }]);
+    // Twee ingangsdata: dat is een tariefverloop, geen toeslag.
+    zelfde([
+      { functie: "Modelleur", bedrag: 95.5, geldigVanaf: "2026-01-01" },
+      { functie: "Modelleur", bedrag: 99.1, geldigVanaf: "2027-01-01" },
+      { functie: "Constructeur", bedrag: 119, geldigVanaf: "2026-01-01" },
+      { functie: "Constructeur", bedrag: 122.6, geldigVanaf: "2027-01-01" },
+    ]);
+    // De tabel noemt de toeslag al zoals het hoort.
+    zelfde(ContractExtractionSchema.parse(brief2027).tarieven);
+  });
+
+  it("het taalmodel geeft tien regels terug: na omzetten zijn het er vijf", () => {
+    const wire = { ...(brief2027 as Record<string, unknown>), tarieven: dubbel().map((t) => ({ ...t, toeslagToelichting: "", toelichting: "" })) };
+    const e = fromWire(ContractExtractionWireSchema.parse(wire));
+    expect(e.tarieven).toHaveLength(5);
+    expect(e.tarieven[0]).toMatchObject({ functie: "Modelleur", bedrag: 95.5, bedragInclToeslag: 99.1, toeslagToelichting: "ICT" });
+  });
+
+  it("een al opgeslagen lezing met tien regels geeft in het beoordelingsscherm vijf regels en het voorstel inclusief toeslag", async () => {
+    const kaal = await inzet("Kaal Modelleur", { functie: "Modelleur", tarief: "91.50" }, [["91.50", "2026-11-02", "initieel"]]);
+    const m = await mail({ ...(brief2027 as Record<string, unknown>), tarieven: dubbel() });
+    const p = await buildReviewProposal(m, await ctx());
+    expect(p.extractie.tarieven).toHaveLength(5);
+    expect(p.extractie.tarieven[2]).toMatchObject({ functie: "Constructeur", bedrag: 119, bedragInclToeslag: 122.6 });
+    expect(voorstelVan(p, kaal)).toMatchObject({ huidigTarief: 91.5, nieuwTarief: 99.1 });
+  });
+});
+
+describe("het huidige tarief stond zonder toeslag in het systeem: bij goedkeuren ook dat tarief verbeteren", () => {
+  it("de regel die nu geldt gaat met de toeslag omhoog, daarna komt het tarief 2027 erbij; inzetten zonder toeslag of met een opslag doen niet mee", async () => {
+    const kaal = await inzet("Huidig Kaal", { functie: "Modelleur", tarief: "91.50" }, [["91.50", "2026-11-02", "initieel"]]);
+    const zonderApparatuur = await inzet("Huidig Zonder", { functie: "Modelleur", tarief: "91.50", zonderToeslag: true }, [["91.50", "2026-11-02", "initieel"]]);
+    const alIncl = await inzet("Huidig Incl", { functie: "Modelleur", tarief: "95.10", tariefOpslag: "3.60", tariefOpslagToelichting: "ICT" }, [["95.10", "2026-11-02", "initieel"]]);
+    const mee = new Set([kaal, zonderApparatuur, alIncl]);
+    const m = await mail(brief2027);
+    const p = await buildReviewProposal(m, await ctx());
+    const basis = payload(m.id, p, (id) => ({ toepassen: mee.has(id) }));
+    const metCorrectie = { ...basis, inzetTarieven: basis.inzetTarieven!.map((t) => (mee.has(t.inzetId) ? { ...t, huidigToeslag: 3.6 } : t)) };
+    const r = await approveExtraction(metCorrectie, userId, { today: VANDAAG });
+
+    expect(await historie(kaal)).toEqual([
+      ["2026-11-02", "95.10"],
+      ["2027-01-01", "99.10"],
+    ]);
+    expect(await inzetNu(kaal)).toMatchObject({ tarief: "95.10", tariefGeldigVanaf: "2026-11-02", zonderToeslag: false, tariefOpslag: "3.60", tariefOpslagToelichting: "ICT" });
+    expect(r.tariefMeldingen.join(" | ").replace(/\s/g, " ")).toContain("Huidig Kaal: het huidige tarief is verbeterd naar € 95,10 (was € 91,50, vanaf 2026-11-02)");
+    // Zonder apparatuur: het kale tarief blijft, en 2027 is het kale tarief.
+    expect(await historie(zonderApparatuur)).toEqual([
+      ["2026-11-02", "91.50"],
+      ["2027-01-01", "95.50"],
+    ]);
+    // Had al een opslag: het huidige tarief is al inclusief en blijft staan.
+    expect(await historie(alIncl)).toEqual([
+      ["2026-11-02", "95.10"],
+      ["2027-01-01", "99.10"],
+    ]);
+    const log = await db.query.auditLog.findMany({ where: eq(S.auditLog.actie, "extractie.goedgekeurd") });
+    expect(JSON.stringify(log[log.length - 1].details)).toContain(`"huidigVerbeterd"`);
+  });
+
+  it("een onmogelijke toeslag over het huidige tarief wordt geweigerd", async () => {
+    const kaal = await inzet("Huidig Onzin", { functie: "Modelleur", tarief: "91.50" }, [["91.50", "2026-11-02", "initieel"]]);
+    const m = await mail(brief2027);
+    const p = await buildReviewProposal(m, await ctx());
+    const basis = payload(m.id, p, (id) => ({ toepassen: id === kaal }));
+    const fout = await approveExtraction({ ...basis, inzetTarieven: basis.inzetTarieven!.map((t) => (t.inzetId === kaal ? { ...t, huidigToeslag: 60 } : t)) }, userId, { today: VANDAAG }).catch((e) => e);
+    expect(fout).toBeInstanceOf(Error);
+    expect(fout.message).toMatch(/toeslag over het huidige tarief/);
+    expect(await historie(kaal)).toEqual([["2026-11-02", "91.50"]]);
   });
 });

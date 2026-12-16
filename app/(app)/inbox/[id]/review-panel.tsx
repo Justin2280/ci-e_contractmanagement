@@ -6,8 +6,8 @@ import { fmtDateShort } from "@/lib/format";
 import { useRouter } from "next/navigation";
 import type { ReviewProposal } from "@/lib/review/proposal";
 import type { ApprovePayload } from "@/lib/review/approve";
-import { tariefVoorInzet, toeslagNaam } from "@/lib/inzetten/toeslag";
-import { MAX_UURTARIEF, vinkNaBedrag } from "@/lib/review/tarief-vink";
+import { tariefVoorInzet, toeslagNaam, toeslagUitTabel } from "@/lib/inzetten/toeslag";
+import { MAX_TOESLAG, MAX_UURTARIEF, vinkNaBedrag } from "@/lib/review/tarief-vink";
 import { approveExtractionAction } from "../actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -113,6 +113,21 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       startdatum: v.startdatum,
     })),
   );
+  // Het huidige tarief staat zonder toeslag in het systeem terwijl de toeslag wel geldt: bij goedkeuren ook de regel
+  // die nu geldt verbeteren. Een keuze van de beoordelaar; standaard uit.
+  const [huidigMee, setHuidigMee] = useState(false);
+  const [huidigToeslag, setHuidigToeslag] = useState<number | null>(e.tarieven.map((t) => toeslagUitTabel(t)).find((n) => n > 0) ?? null);
+  /** Kan het huidige tarief van deze inzet de toeslag krijgen? Niet bij "zonder toeslag" en niet als er al een opslag op staat. */
+  const kanHuidig = (it: Pick<InzetTariefState, "huidigTarief" | "zonderToeslag" | "inzetOpslag">) => it.huidigTarief !== null && !it.zonderToeslag && !((it.inzetOpslag ?? 0) > 0);
+  /** Het huidige tarief zoals het na goedkeuren is: met de toeslag erbij als dat is aangevinkt. Daarmee wordt een verlaging bepaald. */
+  const huidigNa = (it: Pick<InzetTariefState, "huidigTarief" | "zonderToeslag" | "inzetOpslag">, mee = huidigMee, bedrag = huidigToeslag) =>
+    it.huidigTarief !== null && mee && (bedrag ?? 0) > 0 && kanHuidig(it) ? Math.round((it.huidigTarief + bedrag!) * 100) / 100 : it.huidigTarief;
+  const zetHuidig = (mee: boolean, bedrag: number | null) => {
+    setHuidigMee(mee);
+    setHuidigToeslag(bedrag);
+    // Het huidige tarief verandert: bepaal opnieuw of een regel een verlaging is.
+    setInzetTarieven((l) => l.map((it) => (it.tariefIndex === null ? it : { ...it, ...vinkNaBedrag({ ...it, huidigTarief: huidigNa(it, mee, bedrag) }, it.bedrag) })));
+  };
   /** Het tarief dat een regel van de tabel voor deze inzet betekent: inclusief toeslag, tenzij "zonder toeslag". */
   const voorInzet = (t: TariefState, it: Pick<InzetTariefState, "zonderToeslag" | "inzetOpslag">) => tariefVoorInzet(t, { zonderToeslag: it.zonderToeslag, opslag: it.inzetOpslag });
   /** Een regel van de tabel wijzigen: de inzetten die dat tarief gebruiken volgen mee. */
@@ -124,7 +139,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       l.map((it) => {
         if (it.tariefIndex !== i) return it;
         const v = voorInzet(nieuw, it);
-        return { ...it, bedrag: v.bedrag, toeslag: v.toeslag, ...vinkNaBedrag(it, v.bedrag) };
+        return { ...it, bedrag: v.bedrag, toeslag: v.toeslag, ...vinkNaBedrag({ ...it, huidigTarief: huidigNa(it) }, v.bedrag) };
       }),
     );
   };
@@ -250,6 +265,10 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
       setResult({ ok: false, message: `${teHoog ? `Het tarief bij ${teHoog.functie ?? "de tarieventabel"}` : "Een van de nieuwe tarieven"} kan niet kloppen: het is hoger dan ${bedragNl(MAX_UURTARIEF)} per uur.` });
       return;
     }
+    if (huidigMee && !((huidigToeslag ?? 0) > 0 && huidigToeslag! <= MAX_TOESLAG)) {
+      setResult({ ok: false, message: `Vul de toeslag over het huidige tarief in (hoogstens ${bedragNl(MAX_TOESLAG)} per uur), of zet het vinkje daarvoor uit.` });
+      return;
+    }
     const payload: ApprovePayload = {
       emailId,
       contract: {
@@ -267,7 +286,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
         .filter((t) => Number.isFinite(t.bedrag) && t.bedrag > 0)
         .map((t) => (toeslagKolom && t.bedragInclToeslag != null && t.bedragInclToeslag > t.bedrag ? { ...t, toeslagToelichting: t.toeslagToelichting ?? "ICT" } : { ...t, bedragInclToeslag: null, toeslagToelichting: null })),
       // Een aangevinkte regel met een lager tarief is een bewuste keuze; de server past een verlaging alleen toe met dit akkoord (B-113).
-      inzetTarieven: inzetTarieven.map(({ inzetId, bedrag, geldigVanaf, functie, toepassen, huidigTarief, zonderToeslag, toeslag, inzetOpslagToelichting }) => ({
+      inzetTarieven: inzetTarieven.map(({ inzetId, bedrag, geldigVanaf, functie, toepassen, huidigTarief, zonderToeslag, toeslag, inzetOpslag, inzetOpslagToelichting }) => ({
         inzetId,
         bedrag,
         geldigVanaf,
@@ -276,7 +295,9 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
         // Met of zonder toeslag, en welke toeslag in het bedrag zit; bij een handmatig bedrag blijft de opslag op de inzet zoals hij is.
         zonderToeslag,
         ...(toeslag === null ? {} : { opslag: toeslag, opslagToelichting: toeslag > 0 ? (tarieven.find((t) => t.toeslagToelichting)?.toeslagToelichting ?? inzetOpslagToelichting ?? "ICT") : null }),
-        verlagingAkkoord: toepassen && ((huidigTarief !== null && bedrag < huidigTarief) || serverTekstTarief({ inzetId, bedrag, geldigVanaf }) !== null),
+        // Ook het huidige tarief verbeteren met de toeslag (alleen waar dat kan; de server controleert het opnieuw).
+        ...(huidigMee && kanHuidig({ huidigTarief, zonderToeslag, inzetOpslag }) ? { huidigToeslag } : {}),
+        verlagingAkkoord: toepassen && ((huidigTarief !== null && bedrag < (huidigNa({ huidigTarief, zonderToeslag, inzetOpslag }) ?? 0)) || serverTekstTarief({ inzetId, bedrag, geldigVanaf }) !== null),
       })),
       personen: personen.map((p, i) => ({ ...p, medewerkerId: medewerkerKeuze[i] && medewerkerKeuze[i] !== NIEUW ? medewerkerKeuze[i] : null, verlagingAkkoord: isVerlaging(i) && verlagingAkkoord[i] })),
     };
@@ -708,6 +729,25 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               Lopende inzetten op dit contract en de onderliggende contracten. Het voorgestelde tarief is gekozen op functie of, als die ontbreekt, op het dichtstbijzijnde hogere
               tarief, en is inclusief toeslag tenzij de inzet zonder toeslag is. Aangevinkte inzetten krijgen het nieuwe tarief (met tariefhistorie); de openstaande indexatie-acties worden afgerond.
             </p>
+            {(toeslagKolom || huidigMee) && inzetTarieven.some((it) => kanHuidig(it)) ? (
+              <div className="rounded border border-dashed px-2 py-2 text-xs" data-testid="huidig-toeslag">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={huidigMee} onChange={(ev) => zetHuidig(ev.target.checked, huidigToeslag)} />
+                    <span>De huidige tarieven staan zonder {naamToeslag} in het systeem: verbeter ook het huidige tarief met</span>
+                  </label>
+                  <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                    <span className="text-muted-foreground">€</span>
+                    <BedragInvoer className="h-7 w-20" wrapperClassName="inline-block" waarde={huidigToeslag} onChange={(n) => zetHuidig(huidigMee, n)} ariaLabel="Toeslag over het huidige tarief" />
+                    <span>per uur</span>
+                  </span>
+                </div>
+                <p className="mt-1 text-muted-foreground">
+                  Geldt voor aangevinkte inzetten die niet zonder toeslag zijn en waar nog geen opslag op staat: de tariefregel die nu geldt wordt verbeterd. Het document noemt alleen de
+                  toeslag van het nieuwe jaar; controleer het bedrag voor het huidige jaar.
+                </p>
+              </div>
+            ) : null}
             {inzetTarieven.map((it, i) => {
               const set = (patch: Partial<InzetTariefState>) => setInzetTarieven((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
               return (
@@ -719,6 +759,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     <div className="font-medium">{it.label}</div>
                     <div className="text-xs text-muted-foreground">
                       {it.functie ? `${it.functie} · ` : ""}huidig tarief: {it.huidigTarief !== null ? bedragNl(it.huidigTarief) : "onbekend"}
+                      {it.huidigTarief !== null && huidigNa(it) !== it.huidigTarief ? <span data-testid="huidig-wordt"> → wordt {bedragNl(huidigNa(it)!)} (toeslag erbij)</span> : null}
                     </div>
                   </div>
                   <select
@@ -734,7 +775,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                         functie: t?.functie ?? it.functie,
                         geldigVanaf: t?.geldigVanaf ?? it.geldigVanaf,
                         // Een gekozen tarief wordt toegepast, behalve als het lager is dan het huidige: dat vink je zelf aan.
-                        ...(idx !== null ? vinkNaBedrag({ toepassen: true, huidigTarief: it.huidigTarief }, bedrag) : {}),
+                        ...(idx !== null ? vinkNaBedrag({ toepassen: true, huidigTarief: huidigNa(it) }, bedrag) : {}),
                       });
                     }}
                     className="h-8 rounded-md border bg-background px-2 text-sm"
@@ -761,7 +802,9 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                             const zonder = ev.target.checked;
                             const t = it.tariefIndex !== null ? tarieven[it.tariefIndex] : null;
                             const v = t ? voorInzet(t, { zonderToeslag: zonder, inzetOpslag: it.inzetOpslag }) : null;
-                            set({ zonderToeslag: zonder, ...(v ? { bedrag: v.bedrag, toeslag: v.toeslag, ...vinkNaBedrag(it, v.bedrag) } : {}) });
+                            // "Zonder toeslag" bepaalt ook of het huidige tarief de toeslag krijgt.
+                            const huidig = huidigNa({ ...it, zonderToeslag: zonder });
+                            set({ zonderToeslag: zonder, ...(v ? { bedrag: v.bedrag, toeslag: v.toeslag, ...vinkNaBedrag({ ...it, huidigTarief: huidig }, v.bedrag) } : {}) });
                           }}
                         />
                         zonder {toeslagNaam(tarieven.find((t) => t.toeslagToelichting)?.toeslagToelichting ?? it.inzetOpslagToelichting ?? "ICT")} (geen apparatuur)
@@ -777,9 +820,9 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                       </span>
                     </div>
                   ) : null}
-                  {it.huidigTarief !== null && it.bedrag < it.huidigTarief ? (
+                  {it.huidigTarief !== null && it.bedrag < huidigNa(it)! ? (
                     <div className="w-full text-xs font-medium text-amber-800">
-                      Let op: lager dan het huidige tarief ({bedragNl(it.huidigTarief)} → {bedragNl(it.bedrag)}); niet vanzelf aangevinkt. Vink alleen aan als dat klopt.
+                      Let op: lager dan het huidige tarief ({bedragNl(huidigNa(it)!)} → {bedragNl(it.bedrag)}); niet vanzelf aangevinkt. Vink alleen aan als dat klopt.
                     </div>
                   ) : serverTekstTarief(it) ? (
                     <div className="w-full text-xs font-medium text-amber-800" data-testid="verlaging-server">

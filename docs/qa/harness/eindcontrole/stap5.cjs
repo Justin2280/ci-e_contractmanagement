@@ -127,6 +127,60 @@ const { start } = require("./lib.cjs");
   console.log("[I10] 390 px: paginabreedte inzetpagina", await p.evaluate(() => document.documentElement.scrollWidth));
   await p.locator("[data-testid=toeslag-keuze]").scrollIntoViewIfNeeded();
   await p.screenshot({ path: shots + "/i10-toeslag-390.png", fullPage: false });
+  await p.setViewportSize({ width: 1440, height: 900 });
+
+  // I11. De opgeslagen lezing met tien regels (elke functie twee keer) wordt getoond als vijf regels met twee bedragen.
+  await go(`/inbox/${d.mail2Id}`);
+  const tabel2 = await p.locator("[data-testid=tabeltarief]").evaluateAll((els) =>
+    els.map((e) => {
+      const v = (sel) => e.querySelector(sel)?.value ?? "—";
+      return `${e.querySelector("input")?.value}: incl. ${v("input[aria-label='Tarief inclusief toeslag']")} | zonder ${v("input[aria-label='Tarief zonder toeslag']")}`;
+    }),
+  );
+  console.log(`[I11] opgeslagen lezing met tien regels: ${tabel2.length} regels in het beoordelingsscherm:`);
+  for (const t of tabel2) console.log("      " + t);
+  console.log("[I11] voorstel per inzet (huidige tarieven staan kaal in het systeem):");
+  for (const naam of ["Piet Productie", "Carla Constructie", "Zoe Zonder"]) console.log("      " + (await regelVan(naam)));
+
+  // I12. Ook het huidige tarief verbeteren: standaard uit, bedrag vooringevuld met de toeslag uit de tabel.
+  const blok = p.locator("[data-testid=huidig-toeslag]");
+  const huidigVink = blok.locator("input[type=checkbox]");
+  const huidigBedrag = blok.locator("input[aria-label='Toeslag over het huidige tarief']");
+  const wordt = async (naam) => {
+    const r = rij(naam);
+    const regel = plat((await r.innerText()).split("\n").find((l) => /huidig tarief/.test(l)) || "");
+    return `${naam}: ${regel}`;
+  };
+  console.log("[I12] keuze 'huidige tarief ook verbeteren':", plat(await blok.locator("label").innerText()), "| aangevinkt =", await huidigVink.isChecked(), "| bedrag", await huidigBedrag.inputValue());
+  await huidigVink.check();
+  await p.waitForTimeout(300);
+  for (const naam of ["Piet Productie", "Carla Constructie", "Zoe Zonder"]) console.log("      na aanvinken · " + (await wordt(naam)));
+  // Een onmogelijk bedrag wordt geweigerd.
+  await huidigBedrag.fill("60,00");
+  await huidigBedrag.blur();
+  await p.getByRole("button", { name: /^Goedkeuren/ }).click();
+  await p.waitForTimeout(1500);
+  console.log("[I12] toeslag 60,00 + Goedkeuren: " + plat(((await tekst()).split("\n").find((l) => /Vul de toeslag|Goedgekeurd|mislukt/i.test(l)) || "(geen melding)")).slice(0, 200));
+  await huidigBedrag.fill("3,60");
+  await huidigBedrag.blur();
+  await p.waitForTimeout(300);
+  await blok.scrollIntoViewIfNeeded();
+  await p.screenshot({ path: shots + "/i12-huidig-tarief-verbeteren.png", fullPage: false });
+
+  // I13. Goedkeuren: het huidige tarief is verbeterd en het tarief 2027 staat gepland.
+  await p.getByRole("button", { name: /^Goedkeuren/ }).click();
+  await wacht(6000);
+  console.log("[I13] melding na goedkeuren:", plat(((await tekst()).split("\n").find((l) => /Goedgekeurd|mislukt|gaat omlaag/i.test(l)) || "(geen melding)")).slice(0, 700));
+  for (const [naam, id] of [["Piet", d.piet], ["Carla", d.carla], ["Zoe", d.zoe]]) {
+    console.log(`[I13] ${naam}: ` + (await inzetStand(id)));
+    console.log(`      tariefhistorie: ` + plat(await historie()));
+  }
+  await go(`/inzetten/${d.piet}`);
+  await p.locator("[data-testid=tariefregel]").first().scrollIntoViewIfNeeded();
+  await p.screenshot({ path: shots + "/i13-piet-historie.png", fullPage: true });
+  await go(`/contracten/${d.raam2Id}`);
+  console.log("[I13] contractpagina VHB-RAM-2024-011, tarieven 2027:", (await p.locator("[data-testid=contracttarief]").allInnerTexts()).map(plat).join(" | ").slice(0, 700));
+
   const bekend = fouten.filter((f) => /changing the default value state of an uncontrolled FieldControl/.test(f));
   const echt = fouten.filter((f) => !bekend.includes(f));
   console.log("consolefouten:", echt.length, JSON.stringify(echt.slice(0, 5)), bekend.length ? `| bekende waarschuwing in ontwikkelmodus: ${bekend.length}×` : "");
