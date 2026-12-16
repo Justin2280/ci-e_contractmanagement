@@ -35,8 +35,8 @@ Oranje staat nergens als tekst op wit en er staat geen witte tekst op oranje (co
 | B3 | Paginakop met tabs (`components/app/page-header.tsx`, `tekst-tabs.tsx`) | klaar |
 | B4 | Voorbeeld lijst: Inzetten (werkbalk, tabel, gevulde statuslabels; `components/ui/table.tsx`, `components/app/status-badge.tsx`) | klaar |
 | B5 | Voorbeeld detailpagina: één inzet (strook met medewerker, klant, contract, opzegtermijn, indexatie) | klaar |
-| B6 | Controles: typecheck, lint, tests, build, rooktest 19 van 19, volledige eindcontrole, schermafbeeldingen 1440 en 390 px | klaar op de branch vanaf `main` (`c212645`): 86 testbestanden, 595 tests, typecheck, lint en build schoon; eindcontrole exit 0 met 0 consolefouten, zie `rapporten/eindcontrole-2026-12-16-vormgeving.log` |
-| B7 | Eigen branch `claude/vormgeving-condor` (keuze van Justin, los van PR #30), concept-PR, schermafbeeldingen en preview-link naar Justin. Na het mergen van PR #30: `main` in deze branch mergen en de controles opnieuw draaien | bezig |
+| B6 | Controles: typecheck, lint, tests, build, rooktest 19 van 19, volledige eindcontrole, schermafbeeldingen 1440 en 390 px | klaar, opnieuw gedraaid na het binnenhalen van `main` met PR #30 (`22e24aa`): 86 testbestanden, 604 tests, typecheck, lint en build schoon; rooktest 19 van 19; eindcontrole exit 0 met 0 consolefouten, zie `rapporten/eindcontrole-2026-12-16-vormgeving.log` |
+| B7 | Eigen branch `claude/vormgeving-condor` (keuze van Justin, los van PR #30), concept-PR, schermafbeeldingen en preview-link naar Justin. PR #30 is gemerged en `main` is binnengehaald | klaar: concept-PR #31 met preview; wacht op de reactie van Justin |
 | B8 | Na de reactie van Justin: de overige schermen (werkbalk en vlakken op Contracten, Klanten, Inbox, Acties, Facturatie, Klanttevredenheid, Instellingen) | open |
 
 ## Bekend, voor stap B8
