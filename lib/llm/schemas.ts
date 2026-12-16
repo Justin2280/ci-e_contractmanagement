@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { voegToeslagregelsSamen } from "@/lib/inzetten/toeslag";
 
 /**
  * Structured-output schemas for the LLM steps. Keep fields nullable rather
@@ -303,7 +304,9 @@ export function fromWire(wire: ContractExtractionWire): ContractExtraction {
       einddatumType: p.einddatumType,
       inzetOmvang: text(p.inzetOmvang),
     })),
-    tarieven: wire.tarieven.map((t, i) => ({
+    // Twee regels per functie (kaal en inclusief toeslag) worden één regel met twee bedragen.
+    tarieven: voegToeslagregelsSamen(
+      wire.tarieven.map((t, i) => ({
       functie: text(t.functie),
       bedrag: t.bedrag,
       // Een "inclusief"-bedrag dat niet hoger is dan het kale tarief is geen toeslag (leesfout of dezelfde kolom twee keer).
@@ -311,7 +314,8 @@ export function fromWire(wire: ContractExtractionWire): ContractExtraction {
       toeslagToelichting: t.bedragInclToeslag !== null && t.bedragInclToeslag > t.bedrag ? text(t.toeslagToelichting) : null,
       geldigVanaf: date(`tarieven[${i}].geldigVanaf`, t.geldigVanaf),
       toelichting: text(t.toelichting),
-    })),
+      })),
+    ),
     startdatum: date("startdatum", wire.startdatum),
     einddatum: date("einddatum", wire.einddatum),
     einddatumType: wire.einddatumType,

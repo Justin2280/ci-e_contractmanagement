@@ -36,7 +36,8 @@ start_server
 OUD="$W/oude-toelichting.json" node "$HIER/stap4.cjs"
 pkill -f "next dev -p $PORT" || true; sleep 3
 DATABASE_URL="pglite://$W/db" pnpm exec tsx "$HIER/oude-toelichting.ts" lees "$W/oude-toelichting.json"
-# Stap 5: ICT-toeslag (standaard het tarief inclusief toeslag). Eerst (server uit) de brief "tarieven 2027" en twee
+# Stap 5: ICT-toeslag (standaard het tarief inclusief toeslag; dubbele regels worden één regel; het huidige tarief kan
+# mee verbeterd worden). Eerst (server uit) de brief "tarieven 2027", de lezing met tien regels en de
 # inzetten onder het raamcontract klaarzetten.
 DATABASE_URL="pglite://$W/db" pnpm exec tsx "$HIER/ict-toeslag.ts" "$W/ict-toeslag.json"
 start_server
