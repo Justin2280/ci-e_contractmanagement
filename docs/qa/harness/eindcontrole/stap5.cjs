@@ -8,7 +8,6 @@ const { start } = require("./lib.cjs");
   require("fs").mkdirSync(shots, { recursive: true });
   const d = JSON.parse(require("fs").readFileSync(process.env.ICT, "utf8"));
   const wacht = async (ms = 2500) => { await p.waitForTimeout(ms); await stil(); };
-  const nl = (iso) => iso.split("-").reverse().join("-");
   const plat = (t) => t.replace(/ /g, " ").replace(/\s+/g, " ").trim();
   const rij = (naam) => p.locator("main div.rounded.border", { hasText: naam }).filter({ has: p.locator("input[aria-label='Nieuw tarief']") }).last();
   const regelVan = async (naam) => {
