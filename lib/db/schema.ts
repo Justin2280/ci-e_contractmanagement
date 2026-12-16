@@ -392,6 +392,11 @@ export const inzetten = pgTable(
     /** Toeslag bovenop het uurtarief (bv. ICT-opslag), al inbegrepen in `tarief`. */
     tariefOpslag: numeric("tarief_opslag", { precision: 8, scale: 2 }),
     tariefOpslagToelichting: text("tarief_opslag_toelichting"),
+    /**
+     * De toeslag uit het contract (bv. ICT-toeslag) geldt niet voor deze inzet: geen apparatuur van CI-Engineers. Het
+     * tarief op de inzet is dan het kale tarief. Standaard geldt de toeslag wel (tarief inclusief toeslag).
+     */
+    zonderToeslag: boolean("zonder_toeslag").notNull().default(false),
     status: inzetStatus("status").notNull().default("actief"),
     actiehouderUserId: uuid("actiehouder_user_id").references(() => users.id, {
       onDelete: "set null",
@@ -423,6 +428,12 @@ export const tarieven = pgTable("tarieven", {
   }),
   functie: text("functie"),
   bedrag: numeric("bedrag", { precision: 8, scale: 2 }).notNull(),
+  /**
+   * Alleen bij een contracttarief (tarieventabel per functie): het tarief inclusief toeslag (bv. ICT-toeslag), als het
+   * contract die apart noemt. `bedrag` is dan het kale tarief. Leeg = het contract kent geen aparte toeslag.
+   */
+  bedragInclToeslag: numeric("bedrag_incl_toeslag", { precision: 8, scale: 2 }),
+  toeslagToelichting: text("toeslag_toelichting"),
   geldigVanaf: date("geldig_vanaf").notNull(),
   reden: tariefReden("reden").notNull().default("initieel"),
   bron: text("bron"),

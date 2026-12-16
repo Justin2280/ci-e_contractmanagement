@@ -3,7 +3,8 @@
 #   docs/qa/harness/eindcontrole/run.sh <werkmap> [poort]
 # Stappen: testdatabase + server → stap 1 (uitnodiging tot en met "verstuurd") → server uit, antwoord van de klant en
 # de flow-mail nabootsen (simuleer-tevredenheid.ts) → server aan → stap 2 (de rest van de app) → stap 3 (uitgerekende
-# statussen en Inzetten per medewerker) → stap 4 (aantal dagen bij acties, tijdlijn van de looptijd).
+# statussen en Inzetten per medewerker) → stap 4 (aantal dagen bij acties, tijdlijn van de looptijd) → stap 5
+# (ICT-toeslag: tarief inclusief toeslag, vinkje "zonder toeslag").
 set -euo pipefail
 W="${1:?werkmap}"; PORT="${2:-3210}"
 HIER="$(cd "$(dirname "$0")" && pwd)"
@@ -35,4 +36,10 @@ start_server
 OUD="$W/oude-toelichting.json" node "$HIER/stap4.cjs"
 pkill -f "next dev -p $PORT" || true; sleep 3
 DATABASE_URL="pglite://$W/db" pnpm exec tsx "$HIER/oude-toelichting.ts" lees "$W/oude-toelichting.json"
+# Stap 5: ICT-toeslag (standaard het tarief inclusief toeslag). Eerst (server uit) de brief "tarieven 2027" en twee
+# inzetten onder het raamcontract klaarzetten.
+DATABASE_URL="pglite://$W/db" pnpm exec tsx "$HIER/ict-toeslag.ts" "$W/ict-toeslag.json"
+start_server
+ICT="$W/ict-toeslag.json" node "$HIER/stap5.cjs"
+pkill -f "next dev -p $PORT" || true
 echo "--- eindcontrole klaar; screenshots in $W/shots"

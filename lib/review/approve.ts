@@ -6,6 +6,7 @@ import { claimMailVoorVerwerken } from "./mail-status";
 import { beginregelVolgtStart, controleVan, herberekenHuidigTarief, legTariefVast, verlagingDoorHistorie, zorgVoorBeginregel, type TariefVastgelegd } from "@/lib/inzetten/tarieven";
 import { metVerlagingBij, VerlagingNietBevestigd, verlagingTekst } from "./verlaging";
 import { fmtMoney } from "@/lib/format";
+import { MAX_UURTARIEF } from "@/lib/review/tarief-vink";
 import { legLooptijdVast } from "@/lib/inzetten/looptijd";
 import { db } from "@/lib/db";
 import {
@@ -90,7 +91,16 @@ export const ApprovePayloadSchema = z.object({
     nieuw: z.boolean().optional(),
   }),
   contactpersonen: z.array(z.object({ naam: z.string(), email: z.string().nullable(), telefoon: z.string().nullable(), rol: z.string().nullable() })),
-  contractTarieven: z.array(z.object({ functie: z.string().nullable(), bedrag: z.number(), geldigVanaf: optDate })),
+  /** `bedrag` is het kale tarief; `bedragInclToeslag` het tarief inclusief toeslag als het contract die apart noemt. */
+  contractTarieven: z.array(
+    z.object({
+      functie: z.string().nullable(),
+      bedrag: z.number(),
+      bedragInclToeslag: z.number().nullable().optional(),
+      toeslagToelichting: z.string().nullable().optional(),
+      geldigVanaf: optDate,
+    }),
+  ),
   /** Tarievenbrief: nieuwe tarieven voor lopende inzetten op het contract en zijn kinderen. */
   inzetTarieven: z
     .array(
@@ -102,6 +112,11 @@ export const ApprovePayloadSchema = z.object({
         toepassen: z.boolean(),
         /** De beoordelaar heeft bevestigd dat dit tarief lager mag zijn dan het huidige (B-113; de server weigert het anders). */
         verlagingAkkoord: z.boolean().optional(),
+        /** De toeslag geldt niet voor deze inzet (geen apparatuur): `bedrag` is dan het kale tarief. Weggelaten = laten zoals het is. */
+        zonderToeslag: z.boolean().optional(),
+        /** De toeslag die in `bedrag` zit (0 of null = geen). Weggelaten = de opslag op de inzet laten zoals hij is. */
+        opslag: z.number().nullable().optional(),
+        opslagToelichting: z.string().nullable().optional(),
       }),
     )
     .optional(),
@@ -144,6 +159,16 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
   const eindVoorStart = (x: { startdatum: string | null; einddatum: string | null; einddatumType: string }) =>
     x.einddatumType === "vast" && Boolean(x.einddatum && x.startdatum && x.einddatum < x.startdatum);
   if (eindVoorStart(p.contract)) throw new Error("De einddatum van het contract ligt vóór de startdatum; pas een van beide aan.");
+  // Tarieventabel: een tarief inclusief toeslag heeft het kale tarief nodig (anders is de toeslag niet te bepalen), en
+  // een onmogelijk hoog bedrag is een tikfout.
+  for (const t of p.contractTarieven) {
+    const wie = t.functie ?? "een regel van de tarieventabel";
+    if (t.bedragInclToeslag != null && t.bedragInclToeslag > 0 && !(t.bedrag > 0)) {
+      throw new Error(`Vul bij ${wie} ook het tarief zonder toeslag in, of haal het tarief inclusief toeslag weg.`);
+    }
+    if (t.bedrag > MAX_UURTARIEF || (t.bedragInclToeslag ?? 0) > MAX_UURTARIEF) throw new Error(`Het tarief bij ${wie} kan niet kloppen: het is hoger dan ${fmtMoney(MAX_UURTARIEF)} per uur.`);
+  }
+  if ((p.inzetTarieven ?? []).some((t) => t.toepassen && t.bedrag > MAX_UURTARIEF)) throw new Error(`Een van de nieuwe tarieven kan niet kloppen: het is hoger dan ${fmtMoney(MAX_UURTARIEF)} per uur.`);
   for (const persoon of p.personen) {
     if (!persoon.overslaan && !persoon.uitDienst && eindVoorStart(persoon)) throw new Error(`De einddatum van ${persoon.naam} ligt vóór de startdatum; pas een van beide aan.`);
   }
@@ -300,6 +325,9 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
         contractId,
         functie: t.functie,
         bedrag: t.bedrag.toFixed(2),
+        // Alleen een echt hoger bedrag is een toeslag.
+        bedragInclToeslag: t.bedragInclToeslag != null && t.bedragInclToeslag > t.bedrag ? t.bedragInclToeslag.toFixed(2) : null,
+        toeslagToelichting: t.bedragInclToeslag != null && t.bedragInclToeslag > t.bedrag ? (t.toeslagToelichting ?? null) : null,
         geldigVanaf: t.geldigVanaf ?? p.contract.startdatum ?? today,
         reden: p.contract.soort === "tarievenbrief" || p.contract.soort === "verlenging" ? "indexatie" : "initieel",
         bron: `E-mail ${p.emailId}`,
@@ -467,6 +495,17 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
       const bij = { soort: "inzetTarief", inzetId: inzet.id } as const;
       if (inzet.tarief && t.bedrag < Number(inzet.tarief) && !t.verlagingAkkoord) throw new VerlagingNietBevestigd(verlagingTekst(naam, inzet.tarief, t.bedrag.toFixed(2)), bij);
       if (!inzet.functie && t.functie) await tx.update(inzetten).set({ functie: t.functie }).where(eq(inzetten.id, inzet.id));
+      // Met of zonder toeslag, en de toeslag die in het tarief zit: zoals de beoordelaar het in de regel heeft gezet.
+      const toeslag: Partial<typeof inzetten.$inferInsert> = {};
+      if (t.zonderToeslag !== undefined) toeslag.zonderToeslag = t.zonderToeslag;
+      if (t.zonderToeslag === true) {
+        toeslag.tariefOpslag = null;
+        toeslag.tariefOpslagToelichting = null;
+      } else if (t.opslag !== undefined) {
+        toeslag.tariefOpslag = t.opslag && t.opslag > 0 ? t.opslag.toFixed(2) : null;
+        toeslag.tariefOpslagToelichting = t.opslag && t.opslag > 0 ? (t.opslagToelichting ?? inzet.tariefOpslagToelichting ?? null) : null;
+      }
+      if (Object.keys(toeslag).length) await tx.update(inzetten).set(toeslag).where(eq(inzetten.id, inzet.id));
       // Via de historie (B-069/B-113): toekomst = gepland, vóór een latere regel = alleen historie, vóór de start = begrensd.
       // Ook lager dan een al gepland tarief op die datum: `legTariefVast` weigert het zonder akkoord.
       const r = await metVerlagingBij(naam, bij, () =>

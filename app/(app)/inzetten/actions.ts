@@ -15,6 +15,7 @@ import { besluitEindeInzet, EindeBesluitSchema } from "@/lib/inzetten/einde";
 import { verwijderInzet } from "@/lib/inzetten/verwijder";
 import { matchMedewerker, vindOfMaakMedewerker } from "@/lib/review/medewerker";
 import { legLooptijdVast } from "@/lib/inzetten/looptijd";
+import { zetZonderToeslag } from "@/lib/inzetten/toeslag-db";
 import { beginregelVolgtStart, legTariefVast, loopTariefNa, TariefVerlagingFout, trekTariefregelIn, verbeterTariefregel } from "@/lib/inzetten/tarieven";
 import { bedragVeld, formulierMelding, waardenUit, type VeldLabels } from "@/lib/formulier-meldingen";
 
@@ -524,6 +525,46 @@ export async function trekTariefIn(input: { inzetId: string; regelId: string }):
     return { ok: true, message: `Ingetrokken: ${fmtMoney(r.ingetrokken.bedrag)} vanaf ${fmtDateShort(r.ingetrokken.geldigVanaf)} gaat niet in.` };
   } catch (err) {
     return { ok: false, message: gebruikersFout(err, "Intrekken mislukt") };
+  }
+}
+
+/**
+ * Vinkje "Zonder ICT-toeslag (geen apparatuur)" op de inzetpagina. Het tarief gaat per de gekozen datum met de toeslag
+ * omlaag of weer omhoog, via de tariefhistorie; al geplande tarieven gaan mee. Met audit-log.
+ */
+export async function zetToeslag(input: { inzetId: string; zonder: boolean; per: string }): Promise<{ ok: boolean; message: string }> {
+  const user = await requireUser();
+  if (!z.string().uuid().safeParse(input?.inzetId).success || typeof input?.zonder !== "boolean") return { ok: false, message: "Onbekende inzet." };
+  if (typeof input.per !== "string" || !bestaandeDatum(input.per)) return { ok: false, message: "Vul een geldige datum in." };
+  // Niet vooruit: de inzet zou dan al "zonder toeslag" heten terwijl het tarief nog het tarief met toeslag is.
+  if (input.per > todayIso()) return { ok: false, message: "Kies vandaag of een eerdere datum. Gaat het pas later in, leg het dan op die dag vast." };
+  const door = user.naam ?? user.email;
+  try {
+    const r = await db.transaction(async (tx) => {
+      const res = await zetZonderToeslag(tx, { inzetId: input.inzetId, zonder: input.zonder, per: input.per, today: todayIso(), door });
+      if (res.gewijzigd) {
+        await tx.insert(auditLog).values({
+          userId: user.id,
+          actie: "tarief.toeslag",
+          entiteit: "inzet",
+          entiteitId: input.inzetId,
+          details: { zonderToeslag: input.zonder, toeslag: res.toeslag.toFixed(2), van: res.van, naar: res.naar, per: res.per, gepland: res.gepland },
+        });
+      }
+      return res;
+    });
+    tariefPaden(input.inzetId);
+    if (!r.gewijzigd) return { ok: true, message: "Dat stond al zo; er is niets gewijzigd." };
+    const delen = [
+      r.naar === null
+        ? `Vastgelegd: ${input.zonder ? "zonder" : "met"} ${r.naam}.`
+        : `Vastgelegd: ${input.zonder ? "zonder" : "met"} ${r.naam}. Het tarief is ${fmtMoney(r.naar)} per uur vanaf ${fmtDateShort(r.per)} (was ${fmtMoney(r.van!)}).`,
+      ...r.gepland.map((g) => `Het tarief per ${fmtDateShort(g.geldigVanaf)} is meegegaan naar ${fmtMoney(g.naar)}.`),
+      r.afwijking ? "Let op: het tarief op de inzet klopte al niet met de historie en is niet aangepast. Kies bij het tarief welke klopt." : null,
+    ];
+    return { ok: true, message: delen.filter(Boolean).join(" ") };
+  } catch (err) {
+    return { ok: false, message: gebruikersFout(err, "Toeslag wijzigen mislukt") };
   }
 }
 

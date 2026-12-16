@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { toeslagNaam } from "@/lib/inzetten/toeslag";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
 import { InzetFaseBadge } from "@/components/app/status-badge";
@@ -176,11 +177,19 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
             <CardContent>
               {c.tarieven.length === 0 ? <p className="text-sm text-muted-foreground">Geen contracttarieven vastgelegd.</p> : null}
               {c.tarieven.map((t) => (
-                <div key={t.id} className="flex justify-between text-sm">
-                  <span>
-                    {t.functie ?? "Tarief"} <span className="text-xs text-muted-foreground">vanaf {fmtDateShort(t.geldigVanaf)}</span>
-                  </span>
-                  <span className="tabular-nums">{fmtMoney(t.bedrag)}</span>
+                <div key={t.id} className="py-0.5 text-sm" data-testid="contracttarief">
+                  <div className="flex justify-between gap-3">
+                    <span>
+                      {t.functie ?? "Tarief"} <span className="text-xs text-muted-foreground">vanaf {fmtDateShort(t.geldigVanaf)}</span>
+                    </span>
+                    <span className="whitespace-nowrap tabular-nums">{fmtMoney(t.bedragInclToeslag ?? t.bedrag)}</span>
+                  </div>
+                  {/* Eén tarief: inclusief toeslag als het contract die noemt; het kale tarief staat er klein onder. */}
+                  {t.bedragInclToeslag ? (
+                    <p className="text-right text-xs text-muted-foreground">
+                      incl. {toeslagNaam(t.toeslagToelichting)} · zonder {fmtMoney(t.bedrag)}
+                    </p>
+                  ) : null}
                 </div>
               ))}
             </CardContent>
