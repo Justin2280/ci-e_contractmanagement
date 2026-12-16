@@ -10,7 +10,7 @@ import { BESCHERMDE_CONTRACTVELDEN } from "@/lib/contracts/behoud-indexatie";
 import { zonderEindbesluit } from "@/lib/inzetten/fase-sql";
 import { fmtDateShort, todayIso } from "@/lib/format";
 import { EINDDATUM_TYPE_LABELS } from "@/lib/labels";
-import { tariefVoorInzet } from "@/lib/inzetten/toeslag";
+import { tariefVoorInzet, voegToeslagregelsSamen } from "@/lib/inzetten/toeslag";
 
 export interface Kandidaat {
   id: string;
@@ -224,6 +224,9 @@ export async function buildReviewProposal(email: EmailIn, ctx: Context): Promise
         soort: (email.extractieJson as Partial<ContractExtraction>)?.soort ?? "overig",
         samenvatting: (email.extractieJson as Partial<ContractExtraction>)?.samenvatting ?? "",
       } as ContractExtraction);
+
+  // Een eerder opgeslagen lezing kan per functie twee regels hebben (kaal en inclusief toeslag): maak er één regel van.
+  extractie.tarieven = voegToeslagregelsSamen(extractie.tarieven);
 
   // Klant
   const klantNaam = extractie.opdrachtgever?.naam ?? extractie.intermediair ?? null;

@@ -15,3 +15,6 @@ export function vinkNaBedrag(regel: { toepassen: boolean; autoUit?: boolean; hui
 
 /** Hoger kan een uurtarief niet zijn; een groter getal is een tikfout (en past niet in de database). */
 export const MAX_UURTARIEF = 9999.99;
+
+/** Een toeslag per uur (ICT) is een paar euro; een groter bedrag is een tikfout. */
+export const MAX_TOESLAG = 50;

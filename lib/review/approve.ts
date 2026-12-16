@@ -1,12 +1,12 @@
 import { beschermBestaandContract } from "@/lib/contracts/behoud-indexatie";
 import { verhuisContractNaarKlant } from "@/lib/contracts/verhuis";
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import { z } from "zod";
 import { claimMailVoorVerwerken } from "./mail-status";
-import { beginregelVolgtStart, controleVan, herberekenHuidigTarief, legTariefVast, verlagingDoorHistorie, zorgVoorBeginregel, type TariefVastgelegd } from "@/lib/inzetten/tarieven";
+import { beginregelVolgtStart, controleVan, herberekenHuidigTarief, legTariefVast, standUitHistorie, verbeterTariefregel, verlagingDoorHistorie, zorgVoorBeginregel, type TariefVastgelegd } from "@/lib/inzetten/tarieven";
 import { metVerlagingBij, VerlagingNietBevestigd, verlagingTekst } from "./verlaging";
 import { fmtMoney } from "@/lib/format";
-import { MAX_UURTARIEF } from "@/lib/review/tarief-vink";
+import { MAX_TOESLAG, MAX_UURTARIEF } from "@/lib/review/tarief-vink";
 import { legLooptijdVast } from "@/lib/inzetten/looptijd";
 import { db } from "@/lib/db";
 import {
@@ -117,6 +117,11 @@ export const ApprovePayloadSchema = z.object({
         /** De toeslag die in `bedrag` zit (0 of null = geen). Weggelaten = de opslag op de inzet laten zoals hij is. */
         opslag: z.number().nullable().optional(),
         opslagToelichting: z.string().nullable().optional(),
+        /**
+         * Het huidige tarief staat zonder toeslag in het systeem terwijl de toeslag wel geldt: verbeter ook de regel die nu
+         * geldt met dit bedrag per uur. Niet voor een inzet zonder toeslag of een inzet waar al een opslag op staat.
+         */
+        huidigToeslag: z.number().nullable().optional(),
       }),
     )
     .optional(),
@@ -167,6 +172,9 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
       throw new Error(`Vul bij ${wie} ook het tarief zonder toeslag in, of haal het tarief inclusief toeslag weg.`);
     }
     if (t.bedrag > MAX_UURTARIEF || (t.bedragInclToeslag ?? 0) > MAX_UURTARIEF) throw new Error(`Het tarief bij ${wie} kan niet kloppen: het is hoger dan ${fmtMoney(MAX_UURTARIEF)} per uur.`);
+  }
+  if ((p.inzetTarieven ?? []).some((t) => t.toepassen && t.huidigToeslag != null && (t.huidigToeslag < 0 || t.huidigToeslag > MAX_TOESLAG))) {
+    throw new Error(`De toeslag over het huidige tarief kan niet kloppen: vul een bedrag in tussen ${fmtMoney(0)} en ${fmtMoney(MAX_TOESLAG)} per uur.`);
   }
   if ((p.inzetTarieven ?? []).some((t) => t.toepassen && t.bedrag > MAX_UURTARIEF)) throw new Error(`Een van de nieuwe tarieven kan niet kloppen: het is hoger dan ${fmtMoney(MAX_UURTARIEF)} per uur.`);
   for (const persoon of p.personen) {
@@ -484,15 +492,31 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
 
     // Tarievenbrief: nieuwe tarieven op lopende inzetten (van dit contract en zijn kinderen)
     const geindexeerd: string[] = [];
+    const huidigVerbeterd: Array<{ inzetId: string; van: string; naar: string; vanaf: string }> = [];
     for (const t of p.inzetTarieven ?? []) {
       if (!t.toepassen) continue;
-      const inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, t.inzetId) });
+      let inzet = await tx.query.inzetten.findFirst({ where: eq(inzetten.id, t.inzetId) });
       if (!inzet) continue;
       const geldigVanaf = t.geldigVanaf ?? p.contract.startdatum ?? today;
       const med = await tx.query.medewerkers.findFirst({ where: eq(medewerkers.id, inzet.medewerkerId), columns: { naam: true } });
       // Lager dan het huidige tarief alleen met het vinkje van de beoordelaar; de server weigert het anders (B-113).
       const naam = med?.naam ?? "inzet";
       const bij = { soort: "inzetTarief", inzetId: inzet.id } as const;
+      // Het huidige tarief stond zonder toeslag in het systeem: verbeter de regel die nu geldt (keuze van de beoordelaar).
+      const huidigMee = Boolean(t.huidigToeslag && t.huidigToeslag > 0 && t.zonderToeslag !== true && !inzet.zonderToeslag && inzet.tarief && !(Number(inzet.tariefOpslag ?? 0) > 0));
+      let huidigGedaan = false;
+      if (huidigMee) {
+        await zorgVoorBeginregel(tx, inzet.id, today);
+        const rijen = await tx.query.tarieven.findMany({ where: eq(tarieven.inzetId, inzet.id), orderBy: [asc(tarieven.geldigVanaf), asc(tarieven.createdAt)] });
+        const { stand } = standUitHistorie(rijen, inzet.startdatum, today);
+        if (stand) {
+          const r = await verbeterTariefregel(tx, { regelId: stand.id, inzetId: inzet.id, bedrag: Number(stand.bedrag) + t.huidigToeslag!, geldigVanaf: stand.geldigVanaf, today, verlagingAkkoord: false, door: "de beoordelaar (toeslag over het huidige tarief)" });
+          huidigVerbeterd.push({ inzetId: inzet.id, van: r.van.bedrag, naar: r.naar.bedrag, vanaf: r.naar.geldigVanaf });
+          tariefMeldingen.push(`${naam}: het huidige tarief is verbeterd naar ${fmtMoney(r.naar.bedrag)} (was ${fmtMoney(r.van.bedrag)}, vanaf ${r.naar.geldigVanaf})`);
+          inzet = (await tx.query.inzetten.findFirst({ where: eq(inzetten.id, t.inzetId) }))!;
+          huidigGedaan = true;
+        }
+      }
       if (inzet.tarief && t.bedrag < Number(inzet.tarief) && !t.verlagingAkkoord) throw new VerlagingNietBevestigd(verlagingTekst(naam, inzet.tarief, t.bedrag.toFixed(2)), bij);
       if (!inzet.functie && t.functie) await tx.update(inzetten).set({ functie: t.functie }).where(eq(inzetten.id, inzet.id));
       // Met of zonder toeslag, en de toeslag die in het tarief zit: zoals de beoordelaar het in de regel heeft gezet.
@@ -501,6 +525,11 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
       if (t.zonderToeslag === true) {
         toeslag.tariefOpslag = null;
         toeslag.tariefOpslagToelichting = null;
+      } else if (huidigGedaan) {
+        // De toeslag die nu bij het huidige tarief is opgeteld komt als opslag op de inzet, ook als de tabel voor het
+        // nieuwe jaar een ander bedrag of geen toeslag noemt. Daardoor telt een volgende brief hem niet nog eens op.
+        toeslag.tariefOpslag = t.huidigToeslag!.toFixed(2);
+        toeslag.tariefOpslagToelichting = t.opslagToelichting ?? inzet.tariefOpslagToelichting ?? "ICT";
       } else if (t.opslag !== undefined) {
         toeslag.tariefOpslag = t.opslag && t.opslag > 0 ? t.opslag.toFixed(2) : null;
         toeslag.tariefOpslagToelichting = t.opslag && t.opslag > 0 ? (t.opslagToelichting ?? inzet.tariefOpslagToelichting ?? null) : null;
@@ -545,7 +574,7 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
         );
     }
 
-    await tx.insert(auditLog).values({ userId, actie: "extractie.goedgekeurd", entiteit: "contract", entiteitId: contractId, details: { emailId: p.emailId, inzetIds, geindexeerd } });
+    await tx.insert(auditLog).values({ userId, actie: "extractie.goedgekeurd", entiteit: "contract", entiteitId: contractId, details: { emailId: p.emailId, inzetIds, geindexeerd, ...(huidigVerbeterd.length ? { huidigVerbeterd } : {}) } });
     return { contractId, inzetIds, geindexeerd, tariefMeldingen };
   });
 }
