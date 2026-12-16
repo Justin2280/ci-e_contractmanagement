@@ -743,8 +743,8 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   </span>
                 </div>
                 <p className="mt-1 text-muted-foreground">
-                  Geldt voor aangevinkte inzetten die niet zonder toeslag zijn en waar nog geen opslag op staat: de tariefregel die nu geldt wordt verbeterd. Het document noemt alleen de
-                  toeslag van het nieuwe jaar; controleer het bedrag voor het huidige jaar.
+                  Geldt voor aangevinkte inzetten die niet zonder toeslag zijn en waar nog geen opslag op staat: de tariefregel die nu geldt wordt verbeterd, en dit bedrag komt als
+                  ‘Waarvan opslag’ op de inzet. Het document noemt alleen de toeslag van het nieuwe jaar; controleer het bedrag voor het huidige jaar.
                 </p>
               </div>
             ) : null}
@@ -759,7 +759,13 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     <div className="font-medium">{it.label}</div>
                     <div className="text-xs text-muted-foreground">
                       {it.functie ? `${it.functie} · ` : ""}huidig tarief: {it.huidigTarief !== null ? bedragNl(it.huidigTarief) : "onbekend"}
-                      {it.huidigTarief !== null && huidigNa(it) !== it.huidigTarief ? <span data-testid="huidig-wordt"> → wordt {bedragNl(huidigNa(it)!)} (toeslag erbij)</span> : null}
+                      {it.huidigTarief !== null && huidigNa(it) !== it.huidigTarief ? (
+                        it.toepassen ? (
+                          <span data-testid="huidig-wordt"> → wordt {bedragNl(huidigNa(it)!)} (toeslag erbij)</span>
+                        ) : (
+                          <span data-testid="huidig-blijft"> · blijft zo zolang deze inzet niet is aangevinkt (aangevinkt wordt het {bedragNl(huidigNa(it)!)})</span>
+                        )
+                      ) : null}
                     </div>
                   </div>
                   <select

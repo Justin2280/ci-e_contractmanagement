@@ -75,8 +75,11 @@ interface Tabelregel {
   geldigVanaf?: string | null;
 }
 
-/** "Modelleur incl. hard- en software", "Constructeur (incl. ICT)", "Modelleur excl. ICT": de toevoeging over de toeslag. */
-const TOESLAG_IN_NAAM = /[\s,;:(\-–]*\b(incl|inc|inclusief|excl|exclusief|zonder|met)\b\.?\s*(ict|hard)[^)]*\)?\s*$/i;
+/**
+ * "Modelleur incl. hard- en software", "Constructeur (incl. ICT)", "Modelleur excl. ICT-toeslag": de toevoeging over
+ * de toeslag. Niet "Specialist met ICT-ervaring": dat is een andere functie.
+ */
+const TOESLAG_IN_NAAM = /[\s,;:(\-–]*\b(?:incl|inc|inclusief|excl|exclusief|zonder|met)\b\.?\s*(?:ict|hardware|hard-?\s*(?:en|&)\s*software)(?:[\s-]*(?:toeslag|opslag|kosten))?\s*\)?\s*$/i;
 
 /**
  * Een tarieventabel met een kolom "incl. ICT" komt soms terug als twee regels per functie (kaal en inclusief) in plaats
@@ -84,9 +87,11 @@ const TOESLAG_IN_NAAM = /[\s,;:(\-–]*\b(incl|inc|inclusief|excl|exclusief|zond
  * contracttarieven. Deze functie maakt er weer één regel per functie van: het laagste bedrag is het kale tarief, het
  * hoogste het tarief inclusief toeslag.
  *
- * Alleen als het zeker een toeslag is: per functie en ingangsdatum precies twee regels, en óf minstens twee paren met
- * precies hetzelfde verschil, óf een naam die de toeslag noemt ("incl. ICT", "incl. hard- en software"). Bij twijfel
- * (drie regels, ongelijke verschillen, de tabel noemt de toeslag al) blijft de tabel zoals hij is.
+ * Alleen als het zeker een toeslag is: per functie en ingangsdatum precies twee regels met overal precies hetzelfde
+ * verschil, en óf bij elk paar een naam die de toeslag noemt ("incl. ICT", "incl. hard- en software"), óf minstens
+ * drie paren met een verschil van hoogstens een tiende van het tarief. Twee functies met elk twee niveaus en toevallig
+ * hetzelfde verschil zijn dus geen toeslag. Bij twijfel (drie regels, ongelijke verschillen, de tabel noemt de toeslag
+ * al) blijft de tabel zoals hij is; de beoordelaar kan het tarief inclusief toeslag dan zelf invullen.
  */
 export function voegToeslagregelsSamen<T extends Tabelregel>(rijen: T[]): T[] {
   if (rijen.some((r) => r.bedragInclToeslag != null)) return rijen;
@@ -102,7 +107,8 @@ export function voegToeslagregelsSamen<T extends Tabelregel>(rijen: T[]): T[] {
   // Een toeslag is een klein deel van het tarief; een groter verschil is iets anders (bv. junior en senior).
   const aannemelijk = paren.every((g) => verschil(g) > 0 && verschil(g) < kaalVan(g).bedrag * 0.25);
   const naamNoemtToeslag = paren.every((g) => g.some((r) => TOESLAG_IN_NAAM.test(r.functie ?? "")));
-  if (!aannemelijk || verschillen.size !== 1 || !(paren.length >= 2 || naamNoemtToeslag)) return rijen;
+  const klein = paren.every((g) => verschil(g) <= kaalVan(g).bedrag * 0.1);
+  if (!aannemelijk || verschillen.size !== 1 || !(naamNoemtToeslag || (paren.length >= 3 && klein))) return rijen;
 
   const gehad = new Set<string>();
   const uit: T[] = [];

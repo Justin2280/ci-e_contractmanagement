@@ -155,6 +155,10 @@ const { start } = require("./lib.cjs");
   await huidigVink.check();
   await p.waitForTimeout(300);
   for (const naam of ["Piet Productie", "Carla Constructie", "Zoe Zonder"]) console.log("      na aanvinken · " + (await wordt(naam)));
+  // Een uitgevinkte inzet krijgt de verbetering niet: dat staat er dan ook.
+  await rij("Carla Constructie").locator("input[type=checkbox]").first().uncheck();
+  console.log("      Carla uitgevinkt · " + (await wordt("Carla Constructie")));
+  await rij("Carla Constructie").locator("input[type=checkbox]").first().check();
   // Een onmogelijk bedrag wordt geweigerd.
   await huidigBedrag.fill("60,00");
   await huidigBedrag.blur();

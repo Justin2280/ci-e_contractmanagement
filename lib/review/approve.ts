@@ -504,6 +504,7 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
       const bij = { soort: "inzetTarief", inzetId: inzet.id } as const;
       // Het huidige tarief stond zonder toeslag in het systeem: verbeter de regel die nu geldt (keuze van de beoordelaar).
       const huidigMee = Boolean(t.huidigToeslag && t.huidigToeslag > 0 && t.zonderToeslag !== true && !inzet.zonderToeslag && inzet.tarief && !(Number(inzet.tariefOpslag ?? 0) > 0));
+      let huidigGedaan = false;
       if (huidigMee) {
         await zorgVoorBeginregel(tx, inzet.id, today);
         const rijen = await tx.query.tarieven.findMany({ where: eq(tarieven.inzetId, inzet.id), orderBy: [asc(tarieven.geldigVanaf), asc(tarieven.createdAt)] });
@@ -513,6 +514,7 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
           huidigVerbeterd.push({ inzetId: inzet.id, van: r.van.bedrag, naar: r.naar.bedrag, vanaf: r.naar.geldigVanaf });
           tariefMeldingen.push(`${naam}: het huidige tarief is verbeterd naar ${fmtMoney(r.naar.bedrag)} (was ${fmtMoney(r.van.bedrag)}, vanaf ${r.naar.geldigVanaf})`);
           inzet = (await tx.query.inzetten.findFirst({ where: eq(inzetten.id, t.inzetId) }))!;
+          huidigGedaan = true;
         }
       }
       if (inzet.tarief && t.bedrag < Number(inzet.tarief) && !t.verlagingAkkoord) throw new VerlagingNietBevestigd(verlagingTekst(naam, inzet.tarief, t.bedrag.toFixed(2)), bij);
@@ -523,13 +525,14 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
       if (t.zonderToeslag === true) {
         toeslag.tariefOpslag = null;
         toeslag.tariefOpslagToelichting = null;
+      } else if (huidigGedaan) {
+        // De toeslag die nu bij het huidige tarief is opgeteld komt als opslag op de inzet, ook als de tabel voor het
+        // nieuwe jaar een ander bedrag of geen toeslag noemt. Daardoor telt een volgende brief hem niet nog eens op.
+        toeslag.tariefOpslag = t.huidigToeslag!.toFixed(2);
+        toeslag.tariefOpslagToelichting = t.opslagToelichting ?? inzet.tariefOpslagToelichting ?? "ICT";
       } else if (t.opslag !== undefined) {
         toeslag.tariefOpslag = t.opslag && t.opslag > 0 ? t.opslag.toFixed(2) : null;
         toeslag.tariefOpslagToelichting = t.opslag && t.opslag > 0 ? (t.opslagToelichting ?? inzet.tariefOpslagToelichting ?? null) : null;
-      } else if (huidigMee) {
-        // Handmatig bedrag voor 2027: de toeslag die nu in het huidige tarief zit komt wel op de inzet te staan.
-        toeslag.tariefOpslag = t.huidigToeslag!.toFixed(2);
-        toeslag.tariefOpslagToelichting = t.opslagToelichting ?? inzet.tariefOpslagToelichting ?? "ICT";
       }
       if (Object.keys(toeslag).length) await tx.update(inzetten).set(toeslag).where(eq(inzetten.id, inzet.id));
       // Via de historie (B-069/B-113): toekomst = gepland, vóór een latere regel = alleen historie, vóór de start = begrensd.
