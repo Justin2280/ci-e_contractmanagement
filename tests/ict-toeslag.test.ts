@@ -28,6 +28,7 @@ const { tariefVoorInzet, toeslagNaam, toeslagUitTabel } = await import("@/lib/in
 const { toeslagVanInzet } = await import("@/lib/inzetten/toeslag-db");
 const A = await import("@/app/(app)/inzetten/actions");
 import type { ApprovePayload } from "@/lib/review/approve";
+import { vinkNaBedrag } from "@/lib/review/tarief-vink";
 import type { ReviewProposal } from "@/lib/review/proposal";
 
 const fixture = (naam: string) => JSON.parse(fs.readFileSync(path.join(process.cwd(), "tests", "fixtures", naam), "utf8"));
@@ -133,6 +134,23 @@ describe("rekenregel: één tarief, standaard inclusief toeslag", () => {
     expect(toeslagUitTabel(modelleur)).toBe(3.6);
   });
 
+  it("zonder kaal tarief is er geen toeslag te bepalen: het hele bedrag is dan niet 'de toeslag'", () => {
+    expect(toeslagUitTabel({ bedrag: 0, bedragInclToeslag: 99.1 })).toBe(0);
+    expect(tariefVoorInzet({ bedrag: 0, bedragInclToeslag: 99.1 }, { zonderToeslag: false, opslag: null })).toEqual({ bedrag: 0, toeslag: 0, bron: "geen" });
+  });
+
+  it("vinkje 'toepassen' na een wijziging in de tabel of van 'zonder toeslag': een verlaging vinkt de regel uit", () => {
+    const aan = { toepassen: true, autoUit: false, huidigTarief: 95.1 };
+    // Het bedrag zakt onder het huidige tarief: uitgevinkt, zodat de beoordelaar het zelf moet aanvinken.
+    expect(vinkNaBedrag(aan, 93.6)).toEqual({ toepassen: false, autoUit: true });
+    // De tabel wordt hersteld: de regel die vanzelf was uitgevinkt gaat weer aan.
+    expect(vinkNaBedrag({ ...aan, toepassen: false, autoUit: true }, 99.1)).toEqual({ toepassen: true, autoUit: false });
+    // Een regel die de beoordelaar zelf uitvinkte blijft uit, ook als het bedrag stijgt.
+    expect(vinkNaBedrag({ ...aan, toepassen: false }, 99.1)).toEqual({ toepassen: false, autoUit: false });
+    // Geen huidig tarief bekend: er is geen verlaging.
+    expect(vinkNaBedrag({ toepassen: true, autoUit: false, huidigTarief: null }, 10)).toEqual({ toepassen: true, autoUit: false });
+  });
+
   it("de tabel noemt geen toeslag maar op de inzet staat een opslag: die komt erbij (toeslag erbij, tenzij anders vermeld)", () => {
     expect(tariefVoorInzet({ bedrag: 95.5 }, { zonderToeslag: false, opslag: 3.6 })).toEqual({ bedrag: 99.1, toeslag: 3.6, bron: "inzet" });
     expect(tariefVoorInzet({ bedrag: 95.5 }, { zonderToeslag: false, opslag: null })).toEqual({ bedrag: 95.5, toeslag: 0, bron: "geen" });
@@ -216,6 +234,19 @@ describe("tarievenbrief in de Inbox: het voorstel per inzet is inclusief toeslag
     expect((await inzetNu(frans)).tarief).toBe("95.10");
   });
 
+  it("goedkeuren weigert een tabelregel met alleen het tarief inclusief toeslag, en een onmogelijk hoog bedrag", async () => {
+    const m = await mail(brief2027);
+    const p = await buildReviewProposal(m, await ctx());
+    const basis = payload(m.id, p, () => ({ toepassen: false }));
+    const zonderKaal = { ...basis, contractTarieven: basis.contractTarieven.map((t, i) => (i === 0 ? { ...t, bedrag: 0 } : t)) };
+    const fout = await approveExtraction(zonderKaal, userId, { today: VANDAAG }).catch((e) => e);
+    expect(fout).toBeInstanceOf(Error);
+    expect(fout.message).toMatch(/Modelleur.*tarief zonder toeslag/);
+    const teHoog = { ...basis, contractTarieven: basis.contractTarieven.map((t, i) => (i === 0 ? { ...t, bedragInclToeslag: 99999999 } : t)) };
+    const fout2 = await approveExtraction(teHoog, userId, { today: VANDAAG }).catch((e) => e);
+    expect(fout2.message).toMatch(/Modelleur.*kan niet kloppen/);
+  });
+
   it("goedkeuren: contracttarieven met beide bedragen, de inzetten krijgen het gekozen tarief, en vlag en opslag op de inzet kloppen", async () => {
     const m = await mail(brief2027);
     const p = await buildReviewProposal(m, await ctx());
@@ -270,12 +301,17 @@ describe("inzetpagina: vinkje 'Zonder ICT-toeslag (geen apparatuur)'", () => {
     expect(await toeslagVanInzet(db, id)).toMatchObject({ zonder: true, bedrag: 3.6 });
     expect((await A.zetToeslag({ inzetId: id, zonder: true, per: VANDAAG })).message).toContain("stond al zo");
 
-    expect((await A.zetToeslag({ inzetId: id, zonder: false, per: "2026-12-20" })).ok).toBe(true);
-    expect(await inzetNu(id)).toMatchObject({ zonderToeslag: false, tariefOpslag: "3.60" });
+    // Een datum in de toekomst kan niet: de inzet zou dan 'met toeslag' heten terwijl het tarief nog het kale is.
+    const later = await A.zetToeslag({ inzetId: id, zonder: false, per: "2026-12-20" });
+    expect(later.ok).toBe(false);
+    expect(later.message).toMatch(/vandaag of een eerdere datum/);
+    expect(await inzetNu(id)).toMatchObject({ tarief: "91.50", zonderToeslag: true });
+
+    expect((await A.zetToeslag({ inzetId: id, zonder: false, per: VANDAAG })).ok).toBe(true);
+    expect(await inzetNu(id)).toMatchObject({ tarief: "95.10", zonderToeslag: false, tariefOpslag: "3.60" });
     expect(await historie(id)).toEqual([
       ["2026-11-02", "95.10"],
-      [VANDAAG, "91.50"],
-      ["2026-12-20", "95.10"],
+      [VANDAAG, "95.10"],
       ["2027-01-01", "99.10"],
     ]);
     const log = await db.query.auditLog.findMany({ where: eq(S.auditLog.entiteitId, id) });

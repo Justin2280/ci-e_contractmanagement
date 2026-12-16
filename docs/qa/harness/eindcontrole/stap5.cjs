@@ -32,6 +32,26 @@ const { start } = require("./lib.cjs");
   console.log("[I2] voorstel per inzet:");
   for (const naam of ["Tom Toeslag", "Kees Kaal"]) console.log("     " + (await regelVan(naam)));
 
+  // I2b. Een wijziging in de tabel waardoor een tarief onder het huidige zakt, vinkt die inzet uit; herstellen vinkt hem weer aan.
+  const modelleur = p.locator("[data-testid=tabeltarief]").first();
+  const zet = async (label, waarde) => {
+    const v = modelleur.locator(`input[aria-label='${label}']`);
+    await v.fill(waarde);
+    await v.blur();
+    await p.waitForTimeout(300);
+  };
+  await zet("Tarief zonder toeslag", "90,00");
+  await zet("Tarief inclusief toeslag", "93,60");
+  console.log("[I2b] tabel Modelleur naar 93,60 (lager dan Tom nu betaalt): " + (await regelVan("Tom Toeslag")));
+  console.log("      waarschuwing: " + plat((await rij("Tom Toeslag").innerText()).split("\n").find((l) => /Let op/.test(l)) || "(geen)"));
+  await zet("Tarief zonder toeslag", "");
+  await p.getByRole("button", { name: /^Goedkeuren/ }).click();
+  await p.waitForTimeout(1500);
+  console.log("[I2b] kaal tarief leeg + Goedkeuren: " + plat(((await tekst()).split("\n").find((l) => /Vul bij|Goedgekeurd|mislukt/i.test(l)) || "(geen melding)")).slice(0, 200));
+  await zet("Tarief zonder toeslag", "95,50");
+  await zet("Tarief inclusief toeslag", "99,10");
+  console.log("[I2b] tabel hersteld: " + (await regelVan("Tom Toeslag")));
+
   // I3. Kees werkt zonder apparatuur: vinkje aan, het kale tarief komt in de regel.
   await rij("Kees Kaal").locator("[data-testid=toeslag-regel] input[type=checkbox]").check();
   console.log("[I3] na 'zonder ICT-toeslag' bij Kees: " + (await regelVan("Kees Kaal")));
@@ -77,7 +97,14 @@ const { start } = require("./lib.cjs");
   const vink = p.locator("[data-testid=toeslag-keuze] input[type=checkbox]");
   await vink.check();
   console.log("[I7] bevestiging vóór vastleggen:", plat(await p.locator("[data-testid=toeslag-bevestigen] p").first().innerText()), "| per", await p.locator("#toeslag-per").inputValue());
-  await p.locator("[data-testid=toeslag-bevestigen]").getByRole("button", { name: "Vastleggen" }).click();
+  // Een datum in de toekomst kan niet; een datum in het verleden geeft een waarschuwing over terugwerkende kracht.
+  const vast = p.locator("[data-testid=toeslag-bevestigen]").getByRole("button", { name: "Vastleggen" });
+  await p.locator("#toeslag-per").fill("2027-02-01");
+  console.log("[I7] per 01-02-2027 (toekomst): knop Vastleggen uitgeschakeld =", await vast.isDisabled(), "|", plat(await p.locator("[data-testid=toeslag-bevestigen] p").nth(1).innerText()));
+  await p.locator("#toeslag-per").fill("2026-12-01");
+  console.log("[I7] per 01-12-2026 (verleden):", plat(await p.locator("[data-testid=toeslag-terugwerkend]").innerText()));
+  await p.locator("#toeslag-per").fill(d.today);
+  await vast.click();
   console.log("[I7] melding:", await melding());
   await wacht(5000);
   console.log("[I7] Tom zonder toeslag: " + (await inzetStand(d.tom)));

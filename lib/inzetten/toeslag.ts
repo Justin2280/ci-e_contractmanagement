@@ -21,9 +21,9 @@ export interface ToeslagVanInzet {
 
 const cent = (n: number) => Math.round(n * 100) / 100;
 
-/** De toeslag die een tabeltarief noemt (inclusief min kaal), of 0. */
+/** De toeslag die een tabeltarief noemt (inclusief min kaal), of 0. Zonder kaal tarief is er geen toeslag te bepalen. */
 export function toeslagUitTabel(t: TabelTarief): number {
-  return t.bedragInclToeslag != null && t.bedragInclToeslag > t.bedrag ? cent(t.bedragInclToeslag - t.bedrag) : 0;
+  return t.bedrag > 0 && t.bedragInclToeslag != null && t.bedragInclToeslag > t.bedrag ? cent(t.bedragInclToeslag - t.bedrag) : 0;
 }
 
 /**

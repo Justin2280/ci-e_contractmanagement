@@ -6,6 +6,7 @@ import { claimMailVoorVerwerken } from "./mail-status";
 import { beginregelVolgtStart, controleVan, herberekenHuidigTarief, legTariefVast, verlagingDoorHistorie, zorgVoorBeginregel, type TariefVastgelegd } from "@/lib/inzetten/tarieven";
 import { metVerlagingBij, VerlagingNietBevestigd, verlagingTekst } from "./verlaging";
 import { fmtMoney } from "@/lib/format";
+import { MAX_UURTARIEF } from "@/lib/review/tarief-vink";
 import { legLooptijdVast } from "@/lib/inzetten/looptijd";
 import { db } from "@/lib/db";
 import {
@@ -158,6 +159,16 @@ export async function approveExtraction(payload: ApprovePayload, userId: string,
   const eindVoorStart = (x: { startdatum: string | null; einddatum: string | null; einddatumType: string }) =>
     x.einddatumType === "vast" && Boolean(x.einddatum && x.startdatum && x.einddatum < x.startdatum);
   if (eindVoorStart(p.contract)) throw new Error("De einddatum van het contract ligt vóór de startdatum; pas een van beide aan.");
+  // Tarieventabel: een tarief inclusief toeslag heeft het kale tarief nodig (anders is de toeslag niet te bepalen), en
+  // een onmogelijk hoog bedrag is een tikfout.
+  for (const t of p.contractTarieven) {
+    const wie = t.functie ?? "een regel van de tarieventabel";
+    if (t.bedragInclToeslag != null && t.bedragInclToeslag > 0 && !(t.bedrag > 0)) {
+      throw new Error(`Vul bij ${wie} ook het tarief zonder toeslag in, of haal het tarief inclusief toeslag weg.`);
+    }
+    if (t.bedrag > MAX_UURTARIEF || (t.bedragInclToeslag ?? 0) > MAX_UURTARIEF) throw new Error(`Het tarief bij ${wie} kan niet kloppen: het is hoger dan ${fmtMoney(MAX_UURTARIEF)} per uur.`);
+  }
+  if ((p.inzetTarieven ?? []).some((t) => t.toepassen && t.bedrag > MAX_UURTARIEF)) throw new Error(`Een van de nieuwe tarieven kan niet kloppen: het is hoger dan ${fmtMoney(MAX_UURTARIEF)} per uur.`);
   for (const persoon of p.personen) {
     if (!persoon.overslaan && !persoon.uitDienst && eindVoorStart(persoon)) throw new Error(`De einddatum van ${persoon.naam} ligt vóór de startdatum; pas een van beide aan.`);
   }

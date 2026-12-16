@@ -57,14 +57,21 @@ function ToeslagKeuze({ inzetId, today, toeslag, tarief }: { inzetId: string; to
               ? `Het tarief wordt ${fmtMoney(nieuw)} per uur (nu ${fmtMoney(tarief!)}): ${fmtMoney(toeslag.bedrag!)} ${toeslag.naam} ${keuze ? "eraf" : "erbij"}. Een tarief dat al gepland staat gaat mee.`
               : `De inzet wordt ${keuze ? "zonder" : "met"} ${toeslag.naam}.`}
           </p>
+          {per && per < today ? (
+            <p className="text-xs text-amber-800" data-testid="toeslag-terugwerkend">
+              Let op: dit past het tarief met terugwerkende kracht aan, vanaf {fmtDateShort(per)} (of vanaf de start van de inzet als die later is).
+            </p>
+          ) : per > today ? (
+            <p className="text-xs text-amber-800">Kies vandaag of een eerdere datum. Gaat het pas later in, leg het dan op die dag vast.</p>
+          ) : null}
           <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1">
               <Label htmlFor="toeslag-per" className="text-xs">
                 Per
               </Label>
-              <Input id="toeslag-per" type="date" className="h-8 w-40" value={per} onChange={(e) => setPer(e.target.value)} />
+              <Input id="toeslag-per" type="date" className="h-8 w-40" max={today} value={per} onChange={(e) => setPer(e.target.value)} />
             </div>
-            <Button type="button" size="sm" disabled={bezig || !per} onClick={leg}>
+            <Button type="button" size="sm" disabled={bezig || !per || per > today} onClick={leg}>
               {bezig ? "Bezig…" : "Vastleggen"}
             </Button>
             <Button type="button" size="sm" variant="ghost" disabled={bezig} onClick={() => setKeuze(null)}>

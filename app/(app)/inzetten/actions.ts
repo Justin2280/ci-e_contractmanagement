@@ -536,6 +536,8 @@ export async function zetToeslag(input: { inzetId: string; zonder: boolean; per:
   const user = await requireUser();
   if (!z.string().uuid().safeParse(input?.inzetId).success || typeof input?.zonder !== "boolean") return { ok: false, message: "Onbekende inzet." };
   if (typeof input.per !== "string" || !bestaandeDatum(input.per)) return { ok: false, message: "Vul een geldige datum in." };
+  // Niet vooruit: de inzet zou dan al "zonder toeslag" heten terwijl het tarief nog het tarief met toeslag is.
+  if (input.per > todayIso()) return { ok: false, message: "Kies vandaag of een eerdere datum. Gaat het pas later in, leg het dan op die dag vast." };
   const door = user.naam ?? user.email;
   try {
     const r = await db.transaction(async (tx) => {
