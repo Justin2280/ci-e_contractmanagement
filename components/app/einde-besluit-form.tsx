@@ -24,7 +24,7 @@ export function EindeBesluitForm({
   const [state, action, pending] = useActionState<ActionState, FormData>(besluitEinde, null);
   const [besluit, setBesluit] = useState<Besluit>(einddatum ? "beeindigen_einddatum" : "verlengen");
   const [type, setType] = useState("vast");
-  const select = "h-8 rounded-md border bg-background px-2 text-xs";
+  const select = "h-8 rounded-md border border-input bg-background px-2 text-xs";
 
   return (
     <form action={action} className={compact ? "space-y-2 text-xs" : "space-y-3 text-sm"}>

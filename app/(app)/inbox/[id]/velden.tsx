@@ -74,7 +74,7 @@ export function MaandDagKeuze({ waarde, veld, onChange }: { waarde: string | nul
     <div className="space-y-1">
       <div className="flex gap-2">
         <Input type="number" min={1} max={31} className="w-20" value={dag} onChange={(ev) => wijzig(ev.target.value, maand)} placeholder="dag" aria-label={`${veld}: dag`} />
-        <select value={maand} onChange={(ev) => wijzig(dag, ev.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm" aria-label={`${veld}: maand`}>
+        <select value={maand} onChange={(ev) => wijzig(dag, ev.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-sm" aria-label={`${veld}: maand`}>
           <option value="">—</option>
           {MAANDNAMEN.map((n, i) => (
             <option key={n} value={String(i + 1)}>

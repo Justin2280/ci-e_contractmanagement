@@ -15,7 +15,7 @@ interface Option {
   label: string;
 }
 
-const selectClass = "h-9 w-full rounded-md border bg-background px-2 text-sm";
+const selectClass = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 
 type Props = {
   inzet: {
@@ -135,7 +135,7 @@ function InzetVelden({
         </Field>
         <Field label="Einddatum" htmlFor="einddatumType">
           <div className="flex gap-2">
-            <select id="einddatumType" name="einddatumType" aria-label="Soort einddatum" defaultValue={v.tekst("einddatumType", inzet.einddatumType)} className="h-9 w-40 shrink-0 rounded-md border bg-background px-2 text-sm">
+            <select id="einddatumType" name="einddatumType" aria-label="Soort einddatum" defaultValue={v.tekst("einddatumType", inzet.einddatumType)} className="h-9 w-40 shrink-0 rounded-md border border-input bg-background px-2 text-sm">
               {Object.entries(EINDDATUM_TYPE_LABELS).map(([k, l]) => (
                 <option key={k} value={k}>
                   {k === "vast" ? "Vaste datum" : l}

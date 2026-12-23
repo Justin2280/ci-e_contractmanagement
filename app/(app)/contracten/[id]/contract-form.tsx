@@ -111,7 +111,7 @@ function ContractVelden({ contract, klanten, projecten, contracten, state }: Pro
         </F>
         <F label="Einde" htmlFor="c-eindtype">
           <div className="flex gap-2">
-            <select id="c-eindtype" name="einddatumType" aria-label="Soort einddatum" defaultValue={v("einddatumType")} className="h-9 w-40 shrink-0 rounded-md border bg-background px-2 text-sm">
+            <select id="c-eindtype" name="einddatumType" aria-label="Soort einddatum" defaultValue={v("einddatumType")} className="h-9 w-40 shrink-0 rounded-md border border-input bg-background px-2 text-sm">
               {Object.entries(EINDDATUM_TYPE_LABELS).map(([k, l]) => (
                 <option key={k} value={k}>
                   {k === "vast" ? "Vaste datum" : l}
@@ -215,7 +215,7 @@ function SelectField({
   allowEmpty?: boolean;
 }) {
   return (
-    <select id={id} name={name} defaultValue={defaultValue} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+    <select id={id} name={name} defaultValue={defaultValue} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
       {allowEmpty ? <option value="">—</option> : null}
       {options.map(([k, l]) => (
         <option key={k} value={k}>

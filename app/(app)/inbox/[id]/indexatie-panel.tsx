@@ -50,7 +50,7 @@ export function IndexatiePanel({
   );
   const str = (v: string) => (v.trim() === "" ? null : v);
   const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
-  const select = "h-8 w-full rounded-md border bg-background px-2 text-xs";
+  const select = "h-8 w-full rounded-md border border-input bg-background px-2 text-xs";
   const pct = num(percentage);
 
   async function haalCbs() {

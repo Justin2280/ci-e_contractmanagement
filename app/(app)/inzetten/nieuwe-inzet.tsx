@@ -14,7 +14,7 @@ interface Option {
   label: string;
 }
 
-const selectClass = "h-9 w-full rounded-md border bg-background px-2 text-sm";
+const selectClass = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
 
 /** Klein formulier "Nieuwe inzet" (R11): zonder mail of Excel een inzet vastleggen. Opent via de knop op Inzetten (?nieuw=1). */
 export function NieuweInzet({
@@ -128,7 +128,7 @@ function NieuweInzetVelden({ state, medewerkers, klanten, projecten }: VeldenPro
             Einde
           </Label>
           <div className="flex flex-wrap gap-2">
-            <select id="ni-einde" name="einddatumType" defaultValue={einde} onChange={(e) => setEinde(e.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm">
+            <select id="ni-einde" name="einddatumType" defaultValue={einde} onChange={(e) => setEinde(e.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-sm">
               <option value="einde_opdracht">Tot einde opdracht</option>
               <option value="ntb">Nog niet bekend (n.t.b.)</option>
               <option value="vast">Vaste einddatum</option>

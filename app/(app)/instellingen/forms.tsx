@@ -109,7 +109,7 @@ export function TevredenheidForm({ settings, isAdmin }: { settings: Settings; is
           <select
             name="tevredenheidJaarlijksMaand"
             defaultValue={jaarlijks ? String(Number(jaarlijks.slice(0, 2))) : v.tekst("tevredenheidJaarlijksMaand", "1")}
-            className="h-9 rounded-md border bg-background px-2 text-sm"
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
             aria-label="Maand"
           >
             {MAANDEN.map((m, i) => (
@@ -199,7 +199,7 @@ export function VoorbeeldForm() {
       <div className="text-sm font-medium">Voorbeeld toevoegen</div>
       <div className="flex gap-2">
         <Input name="titel" placeholder="Titel / onderwerp" />
-        <select name="soort" className="h-9 rounded-md border bg-background px-2 text-sm" defaultValue="algemeen">
+        <select name="soort" className="h-9 rounded-md border border-input bg-background px-2 text-sm" defaultValue="algemeen">
           <option value="algemeen">Algemeen</option>
           <option value="verlenging">Verlenging</option>
           <option value="indexatie">Indexatie</option>
@@ -250,7 +250,7 @@ export function SentImport({ enabled }: { enabled: boolean }) {
               <select
                 value={selected[it.id] ?? ""}
                 onChange={(e) => setSelected((s) => ({ ...s, [it.id]: e.target.value }))}
-                className="h-7 rounded-md border bg-background px-1"
+                className="h-7 rounded-md border border-input bg-background px-1"
               >
                 <option value="">Niet</option>
                 <option value="algemeen">Algemeen</option>
@@ -303,7 +303,7 @@ export function UserForm({ user, canEdit }: { user: { id: string; naam: string |
         <Input name="mailboxUpn" defaultValue={user.mailboxUpn ?? ""} disabled={!canEdit} />
       </F>
       <F label="Rol">
-        <select name="role" defaultValue={user.role} disabled={!canEdit} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+        <select name="role" defaultValue={user.role} disabled={!canEdit} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
           <option value="admin">Beheerder</option>
           <option value="gebruiker">Gebruiker</option>
         </select>

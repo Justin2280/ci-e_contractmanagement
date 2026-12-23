@@ -51,7 +51,7 @@ function KlantVelden({ klant, state }: { klant: Klant; state: ActionState }) {
         <Input id="k-naam" name="naam" defaultValue={v.tekst("naam", klant.naam)} required />
       </F>
       <F label="Soort" htmlFor="k-soort">
-        <select id="k-soort" name="soort" defaultValue={v.tekst("soort", klant.soort)} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+        <select id="k-soort" name="soort" defaultValue={v.tekst("soort", klant.soort)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
           {Object.entries(KLANT_SOORT_LABELS).map(([k, l]) => (
             <option key={k} value={k}>
               {l}

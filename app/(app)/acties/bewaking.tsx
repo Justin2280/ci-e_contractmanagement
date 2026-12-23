@@ -53,11 +53,11 @@ export function Bewaking({ monitor }: { monitor: MonitorRij[] }) {
                           </summary>
                           <form action={updateIndexatieAfspraak} className="mt-2 flex flex-wrap items-center gap-1">
                             <input type="hidden" name="contractId" value={r.contractId} />
-                            <select name="wijze" defaultValue={r.wijze} aria-label="Wanneer indexeren" className="h-8 rounded-md border bg-background px-2 text-xs">
+                            <select name="wijze" defaultValue={r.wijze} aria-label="Wanneer indexeren" className="h-8 rounded-md border border-input bg-background px-2 text-xs">
                               <option value="vooraf">Vooraf aanvragen</option>
                               <option value="achteraf_correctie">Achteraf verrekenen (met terugwerkende kracht)</option>
                             </select>
-                            <select name="kwartaal" defaultValue={String(r.kwartaal)} aria-label="CBS-kwartaal" className="h-8 rounded-md border bg-background px-2 text-xs">
+                            <select name="kwartaal" defaultValue={String(r.kwartaal)} aria-label="CBS-kwartaal" className="h-8 rounded-md border border-input bg-background px-2 text-xs">
                               {[1, 2, 3, 4].map((k) => (
                                 <option key={k} value={k}>
                                   {k}e kwartaal

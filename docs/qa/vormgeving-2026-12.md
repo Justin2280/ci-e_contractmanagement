@@ -37,7 +37,20 @@ Oranje staat nergens als tekst op wit en er staat geen witte tekst op oranje (co
 | B5 | Voorbeeld detailpagina: één inzet (strook met medewerker, klant, contract, opzegtermijn, indexatie) | klaar |
 | B6 | Controles: typecheck, lint, tests, build, rooktest 19 van 19, volledige eindcontrole, schermafbeeldingen 1440 en 390 px | klaar, opnieuw gedraaid na het binnenhalen van `main` met PR #30 (`22e24aa`): 86 testbestanden, 604 tests, typecheck, lint en build schoon; rooktest 19 van 19; eindcontrole exit 0 met 0 consolefouten, zie `rapporten/eindcontrole-2026-12-16-vormgeving.log` |
 | B7 | Eigen branch `claude/vormgeving-condor` (keuze van Justin, los van PR #30), concept-PR, schermafbeeldingen en preview-link naar Justin. PR #30 is gemerged en `main` is binnengehaald | klaar: concept-PR #31 met preview; wacht op de reactie van Justin |
-| B8 | Na de reactie van Justin: de overige schermen (werkbalk en vlakken op Contracten, Klanten, Inbox, Acties, Facturatie, Klanttevredenheid, Instellingen) | open |
+| B8 | Justin (23 december): "Overige schermen ook". Zelfde branch en PR, in golven hieronder | bezig |
+
+### B8 in golven
+
+Vaste regel: geen wijziging in gegevens, regels, teksten, knoppen of volgorde. Dat wordt gemeten: van 47 pagina's is vóór de start een afdruk gemaakt (teksten, links, knoppen, velden, testids) die na elke golf vergeleken wordt.
+
+| Golf | Wat | Status |
+|---|---|---|
+| 1 | Gedeelde bouwstenen: `components/app/werkbalk.tsx` (Werkbalk, ZoekVeld, KeuzeVeld, WerkbalkTelling), `kenmerken.tsx` (strook op detailpagina's), `sectie-kop.tsx`, `StatusLabel` en `EnqueteStatusBadge` in `status-badge.tsx`, contractstatus als gevuld label, tabellen in een kaart lopen tot de rand, keuzevelden dezelfde rand als invoervelden. Inzetten staat op deze bouwstenen | klaar |
+| 2a | Contracten, Klanten, medewerkerpagina (lijst en detail) | open |
+| 2b | Inbox en de beoordeelschermen | open |
+| 2c | Dashboard, Acties, conceptmail | open |
+| 2d | Facturatie, Klanttevredenheid, Instellingen, inlogscherm | open |
+| 3 | Controles: vergelijking met de nulmeting, typecheck, lint, tests, build, rooktest, eindcontrole, schermafbeeldingen, onafhankelijke hertest | open |
 
 ## Bekend, voor stap B8
 

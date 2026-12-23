@@ -46,7 +46,7 @@ export function Toewijzen({ ids, userId, users }: { ids: string[]; userId: strin
             setMelding({ ok: Boolean(r?.ok), tekst: r?.ok ? "Opgeslagen" : (r?.message ?? "Opslaan mislukt") });
           });
         }}
-        className="h-8 max-w-40 rounded-md border bg-background px-2 text-xs"
+        className="h-8 max-w-40 rounded-md border border-input bg-background px-2 text-xs"
       >
         {waarde === "verschillend" ? (
           <option value="verschillend" disabled>
@@ -149,7 +149,7 @@ export function NieuweActieForm({ users }: { users: Array<{ id: string; label: s
       className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6"
     >
       <Input name="titel" placeholder="Wat moet er gebeuren?" aria-label="Titel" required className="sm:col-span-2 lg:col-span-2" />
-      <select name="soort" aria-label="Soort" defaultValue="handmatig" className="h-9 rounded-md border bg-background px-2 text-sm">
+      <select name="soort" aria-label="Soort" defaultValue="handmatig" className="h-9 rounded-md border border-input bg-background px-2 text-sm">
         {SOORT_OPTIES.map((s) => (
           <option key={s.value} value={s.value}>
             {s.label}
@@ -157,7 +157,7 @@ export function NieuweActieForm({ users }: { users: Array<{ id: string; label: s
         ))}
       </select>
       <Input name="vervaldatum" type="date" aria-label="Uiterlijk" title="Uiterlijk (mag leeg)" />
-      <select name="toegewezenUserId" aria-label="Toegewezen aan" className="h-9 rounded-md border bg-background px-2 text-sm" defaultValue="">
+      <select name="toegewezenUserId" aria-label="Toegewezen aan" className="h-9 rounded-md border border-input bg-background px-2 text-sm" defaultValue="">
         <option value="">Niemand</option>
         {users.map((u) => (
           <option key={u.id} value={u.id}>

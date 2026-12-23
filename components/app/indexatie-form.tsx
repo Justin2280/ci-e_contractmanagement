@@ -86,7 +86,7 @@ export function IndexatieForm({
         </label>
         <label className="space-y-1">
           <span className="block text-xs text-muted-foreground">Afronding</span>
-          <select value={afronding} onChange={(e) => setAfronding(e.target.value as Afronding)} className="h-8 rounded-md border bg-background px-2 text-sm">
+          <select value={afronding} onChange={(e) => setAfronding(e.target.value as Afronding)} className="h-8 rounded-md border border-input bg-background px-2 text-sm">
             {Object.entries(AFRONDING_LABELS).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}

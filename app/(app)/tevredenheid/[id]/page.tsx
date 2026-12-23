@@ -86,7 +86,7 @@ export default async function ReactiePage({ params }: PageProps<"/tevredenheid/[
             {!r.enquete && openUitnodigingen.length ? (
               <form action={koppelAanUitnodiging} className="space-y-1 pt-2">
                 <input type="hidden" name="reactieId" value={r.id} />
-                <select name="enqueteId" required defaultValue="" className="h-8 w-full rounded-md border bg-background px-2 text-xs">
+                <select name="enqueteId" required defaultValue="" className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs">
                   <option value="" disabled>
                     Kies de uitnodiging…
                   </option>

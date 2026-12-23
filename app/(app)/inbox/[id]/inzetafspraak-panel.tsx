@@ -84,7 +84,7 @@ export function InzetafspraakPanel({
   const isVerlaging = (idx: number) => !personen[idx].overslaan && (lagerDanHuidig(idx) || serverTekst(idx) !== null);
   const verlagingenOpen = personen.filter((_, i) => isVerlaging(i) && !verlagingAkkoord[i]).length;
   const str = (v: string) => (v.trim() === "" ? null : v);
-  const select = "h-8 w-full rounded-md border bg-background px-2 text-xs";
+  const select = "h-8 w-full rounded-md border border-input bg-background px-2 text-xs";
 
   function submit() {
     const payload: ApplyInzetafspraakPayload = {

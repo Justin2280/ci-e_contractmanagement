@@ -394,7 +394,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-2">
           <F label={`Klant (herkend: ${e.opdrachtgever?.naam ?? "onbekend"})`}>
-            <select value={klant.id ?? ""} onChange={(ev) => setK({ id: str(ev.target.value) })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+            <select value={klant.id ?? ""} onChange={(ev) => setK({ id: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
               <option value="">Nieuwe klant aanmaken: {klant.nieuweNaam ?? "(naam invullen)"}</option>
               {proposal.klantKandidaten.map((k) => (
                 <option key={k.id} value={k.id}>
@@ -433,7 +433,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               <select
                 value={project.nieuw ? NIEUW : (project.id ?? "")}
                 onChange={(ev) => setP(ev.target.value === NIEUW ? { id: null, nieuw: true } : { id: proposal.projectVoorstel!.id, nieuw: false })}
-                className="mb-1 h-9 w-full rounded-md border bg-background px-2 text-sm"
+                className="mb-1 h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
               >
                 <option value={proposal.projectVoorstel.id}>Bestaand project: {proposal.projectVoorstel.naam}</option>
                 <option value={NIEUW}>Nieuw project: {project.naam ?? "(naam invullen)"}</option>
@@ -492,7 +492,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </div>
           ) : null}
           <F label="Bestaand contract bijwerken of nieuw">
-            <select value={contract.bestaandContractId ?? ""} onChange={(ev) => setC({ bestaandContractId: str(ev.target.value) })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+            <select value={contract.bestaandContractId ?? ""} onChange={(ev) => setC({ bestaandContractId: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
               <option value="">Nieuw contract</option>
               {options.contracten.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -512,7 +512,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             />
           </F>
           <F label="Soort">
-            <select value={contract.soort} onChange={(ev) => setC({ soort: ev.target.value as ApprovePayload["contract"]["soort"] })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+            <select value={contract.soort} onChange={(ev) => setC({ soort: ev.target.value as ApprovePayload["contract"]["soort"] })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
               {Object.entries(CONTRACT_SOORT_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -521,7 +521,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </select>
           </F>
           <F label="Valt onder raam-/regiecontract">
-            <select value={contract.parentContractId ?? ""} onChange={(ev) => setC({ parentContractId: str(ev.target.value) })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+            <select value={contract.parentContractId ?? ""} onChange={(ev) => setC({ parentContractId: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
               <option value="">— (geen of nog niet bekend)</option>
               {proposal.parentKandidaten.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -549,7 +549,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             <Input value={contract.titel ?? ""} onChange={(ev) => setC({ titel: str(ev.target.value) })} />
           </F>
           <F label="PDF-document">
-            <select value={contract.pdfBijlageId ?? ""} onChange={(ev) => setC({ pdfBijlageId: str(ev.target.value) })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+            <select value={contract.pdfBijlageId ?? ""} onChange={(ev) => setC({ pdfBijlageId: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
               <option value="">—</option>
               {options.bijlagen.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -565,7 +565,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             <Input type="date" value={contract.getekendOp ?? ""} onChange={(ev) => setC({ getekendOp: str(ev.target.value) })} />
           </F>
           <F label="Soort einddatum">
-            <select value={contract.einddatumType} onChange={(ev) => setC({ einddatumType: ev.target.value as ApprovePayload["contract"]["einddatumType"] })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+            <select value={contract.einddatumType} onChange={(ev) => setC({ einddatumType: ev.target.value as ApprovePayload["contract"]["einddatumType"] })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
               {Object.entries(EINDDATUM_TYPE_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -592,7 +592,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </div>
           </F>
           <F label="Indexatie">
-            <select value={contract.indexatie} onChange={(ev) => setC({ indexatie: ev.target.value as ApprovePayload["contract"]["indexatie"] })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+            <select value={contract.indexatie} onChange={(ev) => setC({ indexatie: ev.target.value as ApprovePayload["contract"]["indexatie"] })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
               {Object.entries(INDEXATIE_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -628,7 +628,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               <select
                 value={contract.indexatieWijze ?? "vooraf"}
                 onChange={(ev) => setC({ indexatieWijze: ev.target.value as "vooraf" | "achteraf_correctie" })}
-                className="h-9 w-full rounded-md border bg-background px-2 text-sm"
+                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
               >
                 {Object.entries(INDEXATIE_WIJZE_LABELS).map(([k, v]) => (
                   <option key={k} value={k}>
@@ -639,7 +639,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               <select
                 value={contract.indexatieKwartaal ?? ""}
                 onChange={(ev) => setC({ indexatieKwartaal: ev.target.value ? Number(ev.target.value) : null })}
-                className="h-9 w-40 rounded-md border bg-background px-2 text-sm"
+                className="h-9 w-40 rounded-md border border-input bg-background px-2 text-sm"
                 title="CBS-kwartaal volgens de clausule"
               >
                 <option value="">CBS-kwartaal: uit clausule</option>
@@ -784,7 +784,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                         ...(idx !== null ? vinkNaBedrag({ toepassen: true, huidigTarief: huidigNa(it) }, bedrag) : {}),
                       });
                     }}
-                    className="h-8 rounded-md border bg-background px-2 text-sm"
+                    className="h-8 rounded-md border border-input bg-background px-2 text-sm"
                   >
                     <option value="">Handmatig bedrag</option>
                     {tarieven.map((t, idx) => (
@@ -899,7 +899,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                         setMedewerkerKeuze((l) => l.map((x, i) => (i === idx ? v : x)));
                         set({ medewerkerId: v && v !== NIEUW ? v : null, bestaandeInzetId: null });
                       }}
-                      className={`h-9 w-full rounded-md border bg-background px-2 text-sm ${medewerkerKeuze[idx] === "" ? "border-amber-500" : ""}`}
+                      className={`h-9 w-full rounded-md border border-input bg-background px-2 text-sm ${medewerkerKeuze[idx] === "" ? "border-amber-500" : ""}`}
                     >
                       {medewerkerKeuze[idx] === "" ? <option value="">Kies medewerker…</option> : null}
                       <option value={NIEUW}>Nieuwe medewerker: {p.naam}</option>
@@ -918,7 +918,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     </select>
                   </F>
                   <F label="Bestaande inzet bijwerken?">
-                    <select value={p.bestaandeInzetId ?? ""} onChange={(ev) => set({ bestaandeInzetId: str(ev.target.value) })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+                    <select value={p.bestaandeInzetId ?? ""} onChange={(ev) => set({ bestaandeInzetId: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
                       <option value="">Nieuwe inzet aanmaken</option>
                       {(medewerkerKeuze[idx] && medewerkerKeuze[idx] === voorstel.voorgesteldeMedewerkerId ? voorstel.bestaandeInzetten : []).map((i) => (
                         <option key={i.id} value={i.id}>
@@ -929,7 +929,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     </select>
                   </F>
                   <F label="Actiehouder">
-                    <select value={p.actiehouderUserId ?? ""} onChange={(ev) => set({ actiehouderUserId: str(ev.target.value) })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+                    <select value={p.actiehouderUserId ?? ""} onChange={(ev) => set({ actiehouderUserId: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
                       <option value="">—</option>
                       {options.users.map((u) => (
                         <option key={u.id} value={u.id}>
@@ -990,7 +990,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     <Input type="date" value={p.startdatum ?? ""} onChange={(ev) => set({ startdatum: str(ev.target.value) })} />
                   </F>
                   <F label="Soort einde">
-                    <select value={p.einddatumType} onChange={(ev) => set({ einddatumType: ev.target.value as PersoonState["einddatumType"] })} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+                    <select value={p.einddatumType} onChange={(ev) => set({ einddatumType: ev.target.value as PersoonState["einddatumType"] })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
                       {Object.entries(EINDDATUM_TYPE_LABELS).map(([k, v]) => (
                         <option key={k} value={k}>
                           {v}
