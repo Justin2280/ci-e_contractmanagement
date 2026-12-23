@@ -73,7 +73,7 @@ function NieuweInzetVelden({ state, medewerkers, klanten, projecten }: VeldenPro
   const bestaat = medewerkers.some((m) => m.toLowerCase() === naam.trim().toLowerCase());
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
         <div className="space-y-1">
           <Label htmlFor="ni-medewerker" className="text-xs text-muted-foreground">
             Medewerker
@@ -139,7 +139,7 @@ function NieuweInzetVelden({ state, medewerkers, klanten, projecten }: VeldenPro
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
         <div className="space-y-1">
           <Label htmlFor="ni-project" className="text-xs text-muted-foreground">
             Project <span className="font-normal">(optioneel)</span>

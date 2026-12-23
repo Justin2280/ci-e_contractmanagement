@@ -144,6 +144,8 @@
   }
   html {
     @apply font-sans;
+    /* De vaste balk bovenaan (h-14) mag niet over een veld of regel vallen waar de browser naartoe springt. */
+    scroll-padding-top: 4.5rem;
   }
   /* Vinkjes en keuzerondjes in de hoofdkleur in plaats van het blauw van de browser. */
   input[type="checkbox"],

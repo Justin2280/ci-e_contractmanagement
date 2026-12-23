@@ -45,7 +45,7 @@ const MAIL_SOORTEN = [
 /** Een kaart met regels: de regels lopen tot de rand, met een dunne lijn ertussen. */
 const KAART = "gap-0 rounded-lg py-0";
 /** Eén regel in zo'n kaart; de scrollmarge houdt hem (met de kaartkop erboven) onder de vaste kop vandaan. */
-const REGEL = "scroll-mt-48 px-4 py-3 sm:scroll-mt-36";
+const REGEL = "scroll-mt-30 px-4 py-3 sm:scroll-mt-18";
 const LEEG = "rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground";
 /** Link als knopje; cn() laat de rand van de variant winnen van de doorzichtige basisrand. */
 const KNOP = buttonVariants({ variant: "outline", size: "sm" });
@@ -353,7 +353,7 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
             );
           })}
 
-          <section id="klanttevredenheid" className="scroll-mt-20 space-y-3">
+          <section id="klanttevredenheid" className="scroll-mt-2 space-y-3">
             <SectieKop titel="Klanttevredenheid">
               {openTevredenheid.length} · Uitnodigingen om te versturen.{" "}
               <Link href="/tevredenheid" className="font-medium whitespace-nowrap text-foreground underline-offset-4 hover:underline">
@@ -408,7 +408,7 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
           </Card>
           {/* Klanttevredenheid apart, net als bij Open (besluit Justin, 2 december). */}
           {tevredenheid.length ? (
-            <section id="klanttevredenheid" className="scroll-mt-20 space-y-3">
+            <section id="klanttevredenheid" className="scroll-mt-2 space-y-3">
               <SectieKop titel="Klanttevredenheid">
                 {tevredenheid.length} ·{" "}
                 <Link href="/tevredenheid" className="font-medium whitespace-nowrap text-foreground underline-offset-4 hover:underline">

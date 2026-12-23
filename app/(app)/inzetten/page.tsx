@@ -304,7 +304,7 @@ function TariefAfwijkingenLijst({ lijst }: { lijst: Awaited<ReturnType<typeof li
               </Link>
               {a.beeindigd ? <span className="text-xs text-muted-foreground">beëindigd</span> : null}
             </div>
-            <dl className="grid gap-2 sm:grid-cols-2">
+            <dl className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
               <div>
                 <dt className="text-xs text-muted-foreground">Tarief op de inzet</dt>
                 <dd className="tabular-nums">

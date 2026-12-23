@@ -127,7 +127,7 @@ export function Opmerking({ id, waarde }: { id: string; waarde: string }) {
   // "opslaan…" en "opgeslagen" staan rechts in het veld, een foutmelding eronder.
   const bezigOfKlaar = pending || status === "opgeslagen";
   return (
-    <div className="relative min-w-40 md:max-lg:min-w-28">
+    <div className="relative min-w-40 lg:max-xl:min-w-36">
       <Input
         value={tekst}
         onChange={(e) => {

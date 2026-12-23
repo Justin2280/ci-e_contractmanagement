@@ -112,7 +112,7 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
         ) : null}
       </Kenmerken>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle>Gegevens</CardTitle>

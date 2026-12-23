@@ -14,10 +14,10 @@ import { IedereenGefactureerdKnop, Opmerking, Vinkje } from "./forms";
 import { cn } from "@/lib/utils";
 
 /** Op smal scherm is een regel een raster: medewerker | urenbon | gefactureerd, en daaronder de opmerking over de hele breedte. */
-const SMAL_RIJ = "max-md:grid max-md:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem]";
+const SMAL_RIJ = "max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_4.5rem_4.5rem]";
 
 /** Een th in dat raster is geen tabelcel meer: zo staat de tekst toch in het midden van de kopregel. */
-const SMAL_KOP = "max-md:flex max-md:items-center";
+const SMAL_KOP = "max-lg:flex max-lg:items-center";
 
 /** Vorige of volgende periode bestaat niet: zelfde plek en maat als de knop, maar grijs. */
 const BLADEREN_UIT = cn(buttonVariants({ variant: "ghost", size: "lg" }), "pointer-events-none text-muted-foreground/60");
@@ -129,23 +129,23 @@ export async function PeriodeWeergave({ id, periodes }: { id: string; periodes: 
 
       <div className="overflow-x-auto rounded-lg border">
         {/* Smal scherm: elke regel als raster met de opmerking op een eigen regel onder de vinkjes, zodat alles in beeld is. */}
-        <Table className="max-md:block">
-          <TableHeader className="max-md:block">
+        <Table className="max-lg:block">
+          <TableHeader className="max-lg:block">
             <TableRow className={SMAL_RIJ}>
               <TableHead className={SMAL_KOP}>Medewerker</TableHead>
-              <TableHead className="hidden md:table-cell">Klant / project</TableHead>
-              <TableHead className={cn(SMAL_KOP, "text-center max-md:justify-center max-md:px-1")}>
-                <span className="md:hidden">Urenbon</span>
-                <span className="hidden md:inline">Urenbon ontvangen</span>
+              <TableHead className="hidden lg:table-cell">Klant / project</TableHead>
+              <TableHead className={cn(SMAL_KOP, "text-center max-lg:justify-center max-lg:px-1")}>
+                <span className="lg:hidden">Urenbon</span>
+                <span className="hidden lg:inline">Urenbon ontvangen</span>
               </TableHead>
-              <TableHead className={cn(SMAL_KOP, "text-center max-md:justify-center max-md:px-1")}>
-                <span className="md:hidden">Gefact.</span>
-                <span className="hidden md:inline">Gefactureerd</span>
+              <TableHead className={cn(SMAL_KOP, "text-center max-lg:justify-center max-lg:px-1")}>
+                <span className="lg:hidden">Gefact.</span>
+                <span className="hidden lg:inline">Gefactureerd</span>
               </TableHead>
-              <TableHead className="hidden md:table-cell xl:w-88">Opmerking</TableHead>
+              <TableHead className="hidden lg:table-cell xl:w-88">Opmerking</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody className="max-md:block">
+          <TableBody className="max-lg:block">
             {regels.map((r) => {
               const klant = r.inzet.klant;
               const eisen = [klant?.portal ? (/^portal/i.test(klant.portal) ? klant.portal : `Portal: ${klant.portal}`) : null, klant?.factuurEisen?.trim() || null].filter(Boolean).join(" · ");
@@ -162,28 +162,28 @@ export async function PeriodeWeergave({ id, periodes }: { id: string; periodes: 
               );
               return (
                 <TableRow key={r.id} className={cn(SMAL_RIJ, r.gefactureerd ? "bg-emerald-50/50" : !r.urenbonOntvangen ? "bg-amber-50/40" : "")}>
-                  <TableCell className="whitespace-normal font-medium xl:whitespace-nowrap">
+                  <TableCell className="whitespace-normal font-medium lg:min-w-36 xl:whitespace-nowrap">
                     <Link href={`/inzetten/${r.inzetId}`} className="hover:underline">
                       {r.inzet.medewerker.naam}
                     </Link>
-                    <div className="whitespace-normal text-sm font-normal md:hidden">{klantProject}</div>
+                    <div className="whitespace-normal text-sm font-normal lg:hidden">{klantProject}</div>
                   </TableCell>
-                  <TableCell className="hidden whitespace-normal text-sm md:table-cell">{klantProject}</TableCell>
-                  <TableCell className="text-center max-md:px-1 max-md:pt-1.5">
+                  <TableCell className="hidden whitespace-normal text-sm lg:table-cell">{klantProject}</TableCell>
+                  <TableCell className="text-center max-lg:px-1 max-lg:pt-1.5">
                     <Vinkje id={r.id} veld="urenbonOntvangen" waarde={r.urenbonOntvangen} label={`Urenbon ontvangen van ${r.inzet.medewerker.naam}`} />
                   </TableCell>
-                  <TableCell className="text-center max-md:px-1 max-md:pt-1.5">
+                  <TableCell className="text-center max-lg:px-1 max-lg:pt-1.5">
                     <Vinkje id={r.id} veld="gefactureerd" waarde={r.gefactureerd} label={`${r.inzet.medewerker.naam} gefactureerd`} />
                   </TableCell>
-                  <TableCell className="max-md:col-span-3 max-md:pt-0">
+                  <TableCell className="max-lg:col-span-3 max-lg:pt-0">
                     <Opmerking id={r.id} waarde={r.opmerking ?? ""} />
                   </TableCell>
                 </TableRow>
               );
             })}
             {regels.length === 0 ? (
-              <TableRow className="max-md:block">
-                <TableCell colSpan={5} className="py-6 text-center whitespace-normal max-md:block text-muted-foreground">
+              <TableRow className="max-lg:block">
+                <TableCell colSpan={5} className="py-6 text-center whitespace-normal max-lg:block text-muted-foreground">
                   Nog niemand aan het werk in deze periode.
                 </TableCell>
               </TableRow>

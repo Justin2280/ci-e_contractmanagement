@@ -215,7 +215,7 @@ function TariefWijzigenVenster({ open, setOpen, inzetId, today, overzicht }: { o
         </DialogHeader>
         <form onSubmit={verstuur} className="space-y-3" noValidate>
           <input type="hidden" name="inzetId" value={inzetId} />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="tw-bedrag" className="text-xs text-muted-foreground">
                 Nieuw tarief (€ per uur)
