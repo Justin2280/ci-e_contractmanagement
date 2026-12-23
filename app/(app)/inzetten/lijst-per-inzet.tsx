@@ -177,7 +177,7 @@ export function LijstPerInzet({
             </li>
           ))}
         </ul>
-        {rows.length === 0 ? <div className="rounded-lg border py-8 text-center text-muted-foreground">{leeg}</div> : null}
+        {rows.length === 0 ? <div className="rounded-lg border bg-card py-8 text-center text-muted-foreground">{leeg}</div> : null}
       </div>
     </>
   );

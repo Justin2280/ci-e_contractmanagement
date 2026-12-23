@@ -18,6 +18,9 @@ import { cn } from "@/lib/utils";
 /** Zoveel regels per blok; de rest staat op de pagina erachter (het Dashboard is een startpunt, 3D-D5). */
 const KORT = 6;
 
+/** Eén regel in een blok: loopt tot de rand van de kaart, met een dunne lijn ertussen. */
+const REGEL = "px-4 py-2.5 text-sm transition-colors outline-none hover:bg-brand-soft/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset";
+
 export default async function DashboardPage() {
   const today = todayIso();
   const horizon = toIsoDate(addDays(parseISO(today), LOOPT_AF_DAGEN));
@@ -69,7 +72,7 @@ export default async function DashboardPage() {
         <Stat label={`Loopt af binnen ${LOOPT_AF_DAGEN} dagen`} value={t.looptAf90} href="/inzetten?sort=einde&dir=asc" />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-3">
         <Blok titel="Acties" aantal={t.openActies} meer={{ href: "/acties", tekst: `Alle ${t.openActies} acties` }} toonMeer={t.openActies > openActies.length}>
           {openActies.length === 0 ? <Leeg>Geen open acties.</Leeg> : null}
           {openActies.map((a) => {
@@ -78,12 +81,12 @@ export default async function DashboardPage() {
               <Link
                 key={a.id}
                 href={`/acties?focus=${a.id}#${a.id}`}
-                className={cn("block rounded-md border p-2 text-sm hover:bg-muted", late && "border-red-200 bg-red-50/40")}
+                className={cn(REGEL, "block", late && "bg-red-50/60")}
               >
                 <div className="truncate font-medium">{a.inzet ? `${a.inzet.medewerker.naam} · ${a.inzet.klant?.naam ?? "?"}` : a.titel}</div>
                 <div className="text-xs text-muted-foreground">
                   {ACTIE_SOORT_LABELS[a.soort] ?? a.soort} · {a.vervaldatum ? `uiterlijk ${fmtDateShort(a.vervaldatum)}` : "geen datum"}
-                  {late ? <span className="font-medium text-red-700"> · over tijd</span> : null}
+                  {late ? <span className="font-medium whitespace-nowrap text-red-700"> · over tijd</span> : null}
                   {a.toegewezen ? ` · ${a.toegewezen.naam ?? a.toegewezen.email}` : ""}
                 </div>
               </Link>
@@ -102,11 +105,11 @@ export default async function DashboardPage() {
           {tevredenheid.map((a) => {
             const ontvanger = tevredenheidOntvanger(a);
             return (
-              <Link key={a.id} href={`/acties/${a.id}/mail`} className="block rounded-md border p-2 text-sm hover:bg-muted">
+              <Link key={a.id} href={`/acties/${a.id}/mail`} className={cn(REGEL, "block", a.vervaldatum && a.vervaldatum < today && "bg-red-50/60")}>
                 <div className="truncate font-medium">{tevredenheidOnderwerp(a)}</div>
                 <div className="text-xs text-muted-foreground">
                   {ontvanger ? `aan ${ontvanger}` : <span className="text-amber-800">ontvanger nog onbekend</span>} · {a.vervaldatum ? fmtDateShort(a.vervaldatum) : "geen datum"}
-                  {a.vervaldatum && a.vervaldatum < today ? <span className="font-medium text-red-700"> · over tijd</span> : null}
+                  {a.vervaldatum && a.vervaldatum < today ? <span className="font-medium whitespace-nowrap text-red-700"> · over tijd</span> : null}
                 </div>
               </Link>
             );
@@ -121,7 +124,7 @@ export default async function DashboardPage() {
         >
           {verlopend.length === 0 ? <Leeg>Niets binnen {LOOPT_AF_DAGEN} dagen.</Leeg> : null}
           {verlopend.map((i) => (
-            <Link key={i.id} href={`/inzetten/${i.id}`} className="flex items-center justify-between gap-3 rounded-md border p-2 text-sm hover:bg-muted">
+            <Link key={i.id} href={`/inzetten/${i.id}`} className={cn(REGEL, "flex items-center justify-between gap-3")}>
               <div className="min-w-0">
                 <div className="truncate font-medium">
                   {i.medewerker.naam} · {i.klant?.naam ?? "?"}
@@ -155,24 +158,28 @@ function Blok({
   children: React.ReactNode;
 }) {
   return (
-    <Card size="sm">
-      <CardHeader>
+    <Card className="gap-0 py-0">
+      <CardHeader className="border-b py-3 [.border-b]:pb-3">
         <CardTitle className="flex items-baseline gap-2">
           {titel}
-          <span className="text-sm font-normal text-muted-foreground tabular-nums">{aantal}</span>
+          <span className="font-sans text-sm font-normal text-muted-foreground">{aantal}</span>
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-2">
-        {children}
-        {extra ? (
-          <Link href={extra.href} className="block pt-1 text-sm underline-offset-4 hover:underline">
-            {extra.tekst} →
-          </Link>
-        ) : null}
-        {toonMeer ? (
-          <Link href={meer.href} className="block pt-1 text-sm underline-offset-4 hover:underline">
-            {meer.tekst} →
-          </Link>
+      <CardContent className="px-0">
+        <div className="divide-y">{children}</div>
+        {extra || toonMeer ? (
+          <div className="flex flex-wrap gap-x-6 gap-y-1 border-t px-4 py-3 text-sm font-medium">
+            {extra ? (
+              <Link href={extra.href} className="underline-offset-4 hover:underline">
+                {extra.tekst} →
+              </Link>
+            ) : null}
+            {toonMeer ? (
+              <Link href={meer.href} className="underline-offset-4 hover:underline">
+                {meer.tekst} →
+              </Link>
+            ) : null}
+          </div>
         ) : null}
       </CardContent>
     </Card>
@@ -180,20 +187,20 @@ function Blok({
 }
 
 function Leeg({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm text-muted-foreground">{children}</p>;
+  return <p className="px-4 py-3 text-sm text-muted-foreground">{children}</p>;
 }
 
 function Stat({ label, value, sub, href, subHref, waarschuwing }: { label: string; value: number; sub?: string; href: string; subHref?: string; waarschuwing?: boolean }) {
   // Een eigen link voor de regel eronder (bv. "2 einde verstreken" naar dat filter): dan is de tegel geen link-in-link.
   if (sub && subHref) {
     return (
-      <Card size="sm" className="h-full transition-colors hover:bg-muted/50">
+      <Card className="h-full transition-colors hover:bg-brand-soft/70">
         <CardContent>
           <Link href={href} className="block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
             <div className="text-sm text-muted-foreground">{label}</div>
-            <div className="text-3xl font-semibold tabular-nums">{value}</div>
+            <div className="mt-1 font-heading text-3xl font-semibold">{value}</div>
           </Link>
-          <Link href={subHref} className={cn("text-xs underline-offset-4 hover:underline", waarschuwing ? "font-medium text-red-700" : "text-muted-foreground")}>
+          <Link href={subHref} className={cn("mt-1 inline-block text-xs underline-offset-4 hover:underline", waarschuwing ? "font-medium text-red-700" : "text-muted-foreground")}>
             {sub}
           </Link>
         </CardContent>
@@ -202,11 +209,11 @@ function Stat({ label, value, sub, href, subHref, waarschuwing }: { label: strin
   }
   return (
     <Link href={href} className="rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-      <Card size="sm" className="h-full transition-colors hover:bg-muted/50">
+      <Card className="h-full transition-colors hover:bg-brand-soft/70">
         <CardContent>
           <div className="text-sm text-muted-foreground">{label}</div>
-          <div className="text-3xl font-semibold tabular-nums">{value}</div>
-          {sub ? <div className={cn("text-xs", waarschuwing ? "font-medium text-red-700" : "text-muted-foreground")}>{sub}</div> : null}
+          <div className="mt-1 font-heading text-3xl font-semibold">{value}</div>
+          {sub ? <div className={cn("mt-1 text-xs", waarschuwing ? "font-medium text-red-700" : "text-muted-foreground")}>{sub}</div> : null}
         </CardContent>
       </Card>
     </Link>

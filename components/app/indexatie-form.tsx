@@ -61,7 +61,7 @@ export function IndexatieForm({
 
   if (!open) {
     return (
-      <Button type="button" size="sm" variant="secondary" onClick={() => setOpen(true)}>
+      <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}>
         Indexatie verwerken
       </Button>
     );
@@ -86,7 +86,7 @@ export function IndexatieForm({
         </label>
         <label className="space-y-1">
           <span className="block text-xs text-muted-foreground">Afronding</span>
-          <select value={afronding} onChange={(e) => setAfronding(e.target.value as Afronding)} className="h-8 rounded-md border bg-background px-2 text-sm">
+          <select value={afronding} onChange={(e) => setAfronding(e.target.value as Afronding)} className="h-8 max-w-full rounded-lg border border-input bg-background px-2 text-sm">
             {Object.entries(AFRONDING_LABELS).map(([k, v]) => (
               <option key={k} value={k}>
                 {v}
@@ -110,12 +110,12 @@ export function IndexatieForm({
           </a>
         </p>
       ) : null}
-      <div className="space-y-1">
+      <div className="space-y-1.5">
         {inzetten.length === 0 ? <p className="text-xs text-muted-foreground">Geen lopende inzetten op dit contract.</p> : null}
         {inzetten.map((i) => (
-          <label key={i.id} className="flex flex-wrap items-center gap-2 rounded border px-2 py-1">
+          <label key={i.id} className="flex flex-wrap items-center gap-2 rounded-md border bg-card px-2.5 py-1.5">
             <input type="checkbox" name="inzetIds" value={i.id} defaultChecked={i.tarief !== null} />
-            <span className="flex-1">{i.label}</span>
+            <span className="min-w-0 flex-1">{i.label}</span>
             <span className="tabular-nums text-muted-foreground">
               {i.tarief !== null ? fmtMoney(i.tarief) : "geen tarief"}
               {i.tarief !== null && geldig ? ` → ${fmtMoney(indexeerBedrag(i.tarief, p, afronding))}` : ""}

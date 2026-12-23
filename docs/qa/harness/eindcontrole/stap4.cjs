@@ -19,7 +19,7 @@ const { start } = require("./lib.cjs");
   console.log(`[T1] pagina Acties, ${oud.namen[0]} (open):`, await zin(oud.namen[0]));
   console.log(`[T1] pagina Acties, ${oud.namen[1]} (verstuurd):`, await zin(oud.namen[1]));
   await p.screenshot({ path: shots + "/t1-acties-dagen.png", fullPage: false });
-  const mailHref = await kaart(oud.namen[0]).locator("a[href$='/mail']").first().getAttribute("href");
+  const mailHref = await kaart(oud.namen[0]).locator("li", { hasText: "Verlenging uitvragen" }).locator("a[href$='/mail']").first().getAttribute("href");
   await go(mailHref);
   console.log("[T2] mailpagina, blok Context:", ((await tekst()).split("\n").find((l) => /Inzet eindigt op/.test(l)) || "(geen zin gevonden)").trim());
   await go("/acties");

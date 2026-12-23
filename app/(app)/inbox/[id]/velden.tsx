@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { MAANDNAMEN } from "@/components/app/maand-dag-veld";
 import { fmtBedragInvoer, parseBedrag } from "@/lib/format";
+import { KEUZE_BASIS } from "./stijl";
 import { optioneleMaandDag } from "@/lib/settings-schema";
 
 const bedragOfNull = (tekst: string) => {
@@ -74,7 +75,7 @@ export function MaandDagKeuze({ waarde, veld, onChange }: { waarde: string | nul
     <div className="space-y-1">
       <div className="flex gap-2">
         <Input type="number" min={1} max={31} className="w-20" value={dag} onChange={(ev) => wijzig(ev.target.value, maand)} placeholder="dag" aria-label={`${veld}: dag`} />
-        <select value={maand} onChange={(ev) => wijzig(dag, ev.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm" aria-label={`${veld}: maand`}>
+        <select value={maand} onChange={(ev) => wijzig(dag, ev.target.value)} className={`${KEUZE_BASIS} border-input`} aria-label={`${veld}: maand`}>
           <option value="">—</option>
           {MAANDNAMEN.map((n, i) => (
             <option key={n} value={String(i + 1)}>
@@ -89,9 +90,9 @@ export function MaandDagKeuze({ waarde, veld, onChange }: { waarde: string | nul
 }
 
 /** Einddatumveld dat alleen bij "Vaste datum" een datum vraagt; anders een korte uitleg. */
-export function EinddatumVeld({ soort, waarde, onChange, klein }: { soort: string; waarde: string | null; onChange: (v: string | null) => void; klein?: boolean }) {
+export function EinddatumVeld({ soort, waarde, onChange }: { soort: string; waarde: string | null; onChange: (v: string | null) => void }) {
   if (soort !== "vast") {
-    return <p className={`flex items-center text-muted-foreground ${klein ? "h-8 text-xs" : "h-9 text-sm"}`}>Alleen bij ‘Vaste datum’</p>;
+    return <p className="flex h-8 items-center text-sm text-muted-foreground">Alleen bij ‘Vaste datum’</p>;
   }
-  return <Input type="date" className={klein ? "h-8 text-xs" : undefined} value={waarde ?? ""} onChange={(ev) => onChange(ev.target.value.trim() === "" ? null : ev.target.value)} />;
+  return <Input type="date" value={waarde ?? ""} onChange={(ev) => onChange(ev.target.value.trim() === "" ? null : ev.target.value)} />;
 }

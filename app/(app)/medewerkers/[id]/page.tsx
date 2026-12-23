@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
+import { SectieKop } from "@/components/app/sectie-kop";
 import { InzetFaseCel } from "@/components/app/status-badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getMedewerker } from "@/lib/queries/master";
@@ -45,7 +46,7 @@ export default async function MedewerkerPage({ params }: PageProps<"/medewerkers
         description={[m.functie, m.email, m.actief ? null : `uit dienst${m.uitDienstOp ? ` per ${fmtDateShort(m.uitDienstOp)}` : ""}`].filter(Boolean).join(" · ") || undefined}
         actions={<DienstForm id={m.id} naam={m.naam} actief={m.actief} uitDienstOp={m.uitDienstOp} today={today} inzetten={lopend} />}
       />
-      <div className="rounded-lg border">
+      <div className="overflow-hidden rounded-lg border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
@@ -62,12 +63,12 @@ export default async function MedewerkerPage({ params }: PageProps<"/medewerkers
           <TableBody>
             {m.inzetten.map((i) => (
               <TableRow key={i.id}>
-                <TableCell>
+                <TableCell className="min-w-36 whitespace-normal">
                   <Link href={`/inzetten/${i.id}`} className="font-medium hover:underline">
                     {i.klant?.naam ?? "—"}
                   </Link>
                 </TableCell>
-                <TableCell>{i.project?.naam ?? "—"}</TableCell>
+                <TableCell className="min-w-28 whitespace-normal">{i.project?.naam ?? "—"}</TableCell>
                 <TableCell className="font-mono text-xs">{i.contract?.nummer ?? i.contractnummerTekst ?? "—"}</TableCell>
                 <TableCell className="text-right tabular-nums">{fmtMoney(i.tarief)}</TableCell>
                 <TableCell className="tabular-nums">{fmtDateShort(i.startdatum)}</TableCell>
@@ -82,9 +83,9 @@ export default async function MedewerkerPage({ params }: PageProps<"/medewerkers
         </Table>
       </div>
       {reacties.length ? (
-        <div className="mt-6">
-          <h2 className="mb-2 text-sm font-medium">Klanttevredenheid</h2>
-          <div className="rounded-lg border">
+        <div className="mt-6 space-y-2">
+          <SectieKop titel="Klanttevredenheid" />
+          <div className="overflow-hidden rounded-lg border bg-card">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -103,11 +104,11 @@ export default async function MedewerkerPage({ params }: PageProps<"/medewerkers
                         {fmtDateShort(r.ingediendOp)}
                       </Link>
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="min-w-44 whitespace-normal">
                       {r.klant?.naam ?? r.organisatie ?? "?"}
                       {r.inzet?.project ? ` · ${r.inzet.project.naam}` : r.projectTekst ? ` · ${r.projectTekst}` : ""}
                     </TableCell>
-                    <TableCell>{[r.naam, r.functie].filter(Boolean).join(", ") || "—"}</TableCell>
+                    <TableCell className="min-w-36 whitespace-normal">{[r.naam, r.functie].filter(Boolean).join(", ") || "—"}</TableCell>
                     <TableCell className="text-right tabular-nums">{fmtGetal(r.gemiddelde, 1)}</TableCell>
                     <TableCell className="text-right tabular-nums">{r.nps === null || r.nps === undefined ? "—" : `${r.nps}/10`}</TableCell>
                   </TableRow>

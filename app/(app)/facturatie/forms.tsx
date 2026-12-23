@@ -4,6 +4,7 @@ import { useEffect, useOptimistic, useRef, useState, useTransition } from "react
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { allesGefactureerd, zetOpmerking, zetVinkje } from "./actions";
 
 /** Kort zichtbaar "opgeslagen" na een geslaagde opslag; verdwijnt vanzelf. */
@@ -46,7 +47,8 @@ export function Vinkje({ id, veld, waarde, label }: { id: string; veld: "urenbon
           });
         }}
       />
-      <span aria-live="polite" className="h-4 text-[11px] leading-4">
+      {/* "opgeslagen" zweeft onder het vinkje, zodat de regel niet hoger wordt; een foutmelding krijgt wel ruimte. */}
+      <span aria-live="polite" className={cn("text-[11px] leading-4", fout ? "whitespace-normal" : "absolute top-full left-1/2 -mt-2 -translate-x-1/2")}>
         {fout ? (
           <span className="text-destructive">{fout}</span>
         ) : bevestigd ? (
@@ -78,7 +80,7 @@ export function IedereenGefactureerdKnop({ periodeId, open }: { periodeId: strin
     );
   }
   return (
-    <div className="space-y-2 rounded-md border p-3 text-sm">
+    <div className="space-y-2 rounded-lg border bg-card p-3 text-sm">
       <p>
         {open === 1 ? "De laatste regel" : `Alle ${open} openstaande regels`} van deze periode op <strong>gefactureerd</strong> zetten?
       </p>
@@ -122,8 +124,10 @@ export function Opmerking({ id, waarde }: { id: string; waarde: string }) {
       }
     });
   };
+  // "opslaan…" en "opgeslagen" staan rechts in het veld, een foutmelding eronder.
+  const bezigOfKlaar = pending || status === "opgeslagen";
   return (
-    <div className="flex items-center gap-2">
+    <div className="relative min-w-40 lg:max-xl:min-w-36">
       <Input
         value={tekst}
         onChange={(e) => {
@@ -137,9 +141,11 @@ export function Opmerking({ id, waarde }: { id: string; waarde: string }) {
         maxLength={500}
         aria-label="Opmerking"
         placeholder="Opmerking"
-        className="h-8 min-w-40 text-xs"
+        className={cn("bg-background text-sm", bezigOfKlaar && "pr-20")}
       />
-      <span className={`w-20 text-xs ${status === "opgeslagen" || pending ? "text-muted-foreground" : "text-destructive"}`}>{pending ? "opslaan…" : status}</span>
+      <span className={cn("text-xs", bezigOfKlaar ? "pointer-events-none absolute inset-y-0 right-2.5 flex items-center text-muted-foreground" : status && "mt-1 block whitespace-normal text-destructive")}>
+        {pending ? "opslaan…" : status}
+      </span>
     </div>
   );
 }

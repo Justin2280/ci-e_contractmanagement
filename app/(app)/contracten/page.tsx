@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { Paperclip } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
+import { Werkbalk, WerkbalkTelling, ZoekVeld } from "@/components/app/werkbalk";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { listContracten } from "@/lib/queries/master";
 import { zoekContracten } from "@/lib/queries/contracten-zoeken";
 import { fmtDateShort } from "@/lib/format";
@@ -44,42 +44,38 @@ export default async function ContractenPage({ searchParams }: PageProps<"/contr
     <div>
       <PageHeader title="Contracten" description="Alle contractdocumenten, met looptijd, opzegtermijn en indexatieafspraak." />
 
-      <form className="mb-4 flex flex-wrap items-end gap-3" method="get">
-        <div className="space-y-1">
-          <label className="block text-xs text-muted-foreground" htmlFor="q">
-            Zoeken
-          </label>
-          <Input id="q" name="q" placeholder="Nummer, titel of klant…" defaultValue={q ?? ""} className="w-72 max-w-full" />
-        </div>
-        <Button type="submit" variant="secondary">
+      {/* Werkbalk boven de lijst: zoeken in één wit vlak, het aantal en de legenda rechts. */}
+      <Werkbalk>
+        <ZoekVeld placeholder="Nummer, titel of klant…" defaultValue={q ?? ""} />
+        <Button type="submit" variant="secondary" size="lg">
           Zoeken
         </Button>
         {q ? (
-          <Link href="/contracten" className={buttonVariants({ variant: "ghost" })}>
+          <Link href="/contracten" className={buttonVariants({ variant: "ghost", size: "lg" })}>
             Wissen
           </Link>
         ) : null}
-        <span className="text-sm text-muted-foreground">
+        <WerkbalkTelling>
           {aantal(rows.length, "contract", "contracten")}
           {rows.some((c) => c.pdfBijlage) ? (
-            <span className="ml-3 inline-flex items-center gap-1 text-xs">
-              <Paperclip className="size-3.5" aria-hidden /> = getekend document gekoppeld
+            <span className="ml-3 inline-flex items-baseline gap-1 text-xs">
+              <Paperclip className="size-3.5 self-center" aria-hidden /> = getekend document gekoppeld
             </span>
           ) : null}
-        </span>
-      </form>
+        </WerkbalkTelling>
+      </Werkbalk>
 
       {rows.length === 0 ? (
-        <p className="rounded-lg border p-4 text-sm text-muted-foreground">{q ? `Geen contracten gevonden voor “${q}”.` : "Nog geen contracten."}</p>
+        <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">{q ? `Geen contracten gevonden voor “${q}”.` : "Nog geen contracten."}</p>
       ) : (
         <>
           {/* Smal scherm: één kaartje per contract, niets valt buiten beeld. */}
-          <ul className="space-y-2 md:hidden">
+          <ul className="space-y-2 lg:hidden">
             {rows.map((c) => (
-              <li key={c.id} className="rounded-lg border p-3 text-sm">
+              <li key={c.id} className="rounded-lg border bg-card p-3 text-sm">
                 <div className="flex items-start justify-between gap-2">
                   <Nummer c={c} />
-                  <ContractStatus contract={c} className="shrink-0 text-right text-xs" />
+                  <ContractStatus contract={c} className="shrink-0" />
                 </div>
                 {c.titel ? <div className="mt-1 break-words">{c.titel}</div> : null}
                 <div className="mt-1 text-xs text-muted-foreground">
@@ -95,16 +91,16 @@ export default async function ContractenPage({ searchParams }: PageProps<"/contr
           </ul>
 
           {/* Breed scherm: tabel die binnen zijn kader past; lange teksten breken af. */}
-          <div className="hidden rounded-lg border md:block">
+          <div className="hidden overflow-hidden rounded-lg border bg-card lg:block">
             <Table className="table-fixed">
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[26%]">Contract</TableHead>
-                  <TableHead className="w-[19%]">Klant en project</TableHead>
-                  <TableHead className="w-[19%]">Medewerkers</TableHead>
-                  <TableHead className="w-[13%]">Looptijd</TableHead>
-                  <TableHead className="w-[14%]">Opzeggen en indexatie</TableHead>
-                  <TableHead className="w-[9%]">Status</TableHead>
+                  <TableHead className="w-40 xl:w-80">Contract</TableHead>
+                  <TableHead>Klant en project</TableHead>
+                  <TableHead>Medewerkers</TableHead>
+                  <TableHead className="w-38">Looptijd</TableHead>
+                  <TableHead className="w-34 whitespace-normal xl:w-46">Opzeggen en indexatie</TableHead>
+                  <TableHead className="w-44 xl:w-46">Status</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>

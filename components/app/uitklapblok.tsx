@@ -28,12 +28,12 @@ export function Uitklapblok({
   return (
     // suppressHydrationWarning: de browser kan het blok al openen (link naar #id) voordat React het overneemt.
     <details open={open} suppressHydrationWarning className={cn("group rounded-xl border bg-card text-card-foreground", className)}>
-      <summary className="flex cursor-pointer list-none items-start gap-2 px-4 py-3 [&::-webkit-details-marker]:hidden">
-        <ChevronRight className="mt-0.5 size-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden />
+      <summary className="flex cursor-pointer list-none items-start gap-2 rounded-xl px-4 py-3 outline-none group-open:rounded-b-none hover:bg-muted/40 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="mt-1 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden />
         <span className="min-w-0">
-          <span className="font-medium">{titel}</span>
+          <span className="font-heading text-base font-semibold">{titel}</span>
           {technisch ? <span className="ml-2 text-xs text-muted-foreground">{technisch}</span> : null}
-          {samenvatting ? <span className="block text-xs text-muted-foreground">{samenvatting}</span> : null}
+          {samenvatting ? <span className="mt-0.5 block text-sm text-muted-foreground">{samenvatting}</span> : null}
         </span>
       </summary>
       {/* id op de inhoud: een link naar #id klapt het blok in Chromium vanzelf open. */}

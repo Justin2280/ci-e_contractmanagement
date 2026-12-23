@@ -215,7 +215,7 @@ function TariefWijzigenVenster({ open, setOpen, inzetId, today, overzicht }: { o
         </DialogHeader>
         <form onSubmit={verstuur} className="space-y-3" noValidate>
           <input type="hidden" name="inzetId" value={inzetId} />
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="tw-bedrag" className="text-xs text-muted-foreground">
                 Nieuw tarief (€ per uur)
@@ -233,7 +233,7 @@ function TariefWijzigenVenster({ open, setOpen, inzetId, today, overzicht }: { o
             <Label htmlFor="tw-reden" className="text-xs text-muted-foreground">
               Reden
             </Label>
-            <select id="tw-reden" name="reden" value={reden} onChange={(e) => setReden(e.target.value)} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+            <select id="tw-reden" name="reden" value={reden} onChange={(e) => setReden(e.target.value)} className="h-8 w-full rounded-lg border border-input bg-background px-2 text-sm">
               {TARIEF_REDEN_KEUZES.map((k) => (
                 <option key={k.waarde} value={k.waarde}>
                   {k.label}

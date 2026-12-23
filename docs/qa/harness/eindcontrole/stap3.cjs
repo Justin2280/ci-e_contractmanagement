@@ -17,7 +17,7 @@ const { start, regels } = require("./lib.cjs");
   for (const r of rijen) console.log("     " + r.slice(0, 24) + " … " + r.split(" ").slice(-4).join(" "));
   console.log("[S1] 'Te beoordelen' in de lijst:", /Te beoordelen/.test(await tekst()) ? "JA (fout)" : "nee");
   await go(await p.locator("main a[href^='/contracten/']").first().getAttribute("href"));
-  console.log("[S1] contractpagina:", regels(await tekst(), /^Status: |Verlopen rekent|verlopen is rekent/i, 2).join(" | "));
+  console.log("[S1] contractpagina:", regels(await tekst(), /^(Loopt|Verlopen|Concept|Beëindigd)( |$)|verlopen is rekent/i, 2).join(" | "));
   console.log("[S1] keuzes in het statusveld:", (await p.locator("select[name=status] option").allInnerTexts()).join(" / "));
 
   // 2. Inzetstatus: filters tellen op

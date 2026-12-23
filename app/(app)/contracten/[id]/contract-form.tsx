@@ -80,7 +80,7 @@ function ContractVelden({ contract, klanten, projecten, contracten, state }: Pro
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
         <F label="Contractnummer" htmlFor="c-nummer">
           <Input id="c-nummer" name="nummer" defaultValue={v("nummer")} required />
         </F>
@@ -111,7 +111,7 @@ function ContractVelden({ contract, klanten, projecten, contracten, state }: Pro
         </F>
         <F label="Einde" htmlFor="c-eindtype">
           <div className="flex gap-2">
-            <select id="c-eindtype" name="einddatumType" aria-label="Soort einddatum" defaultValue={v("einddatumType")} className="h-9 w-40 shrink-0 rounded-md border bg-background px-2 text-sm">
+            <select id="c-eindtype" name="einddatumType" aria-label="Soort einddatum" defaultValue={v("einddatumType")} className="h-8 w-40 shrink-0 rounded-lg border border-input bg-background px-2 text-sm">
               {Object.entries(EINDDATUM_TYPE_LABELS).map(([k, l]) => (
                 <option key={k} value={k}>
                   {k === "vast" ? "Vaste datum" : l}
@@ -131,7 +131,7 @@ function ContractVelden({ contract, klanten, projecten, contracten, state }: Pro
           <span className="font-medium">Indexatie</span>
           <span className="ml-2 text-xs text-muted-foreground">{indexatieSamenvatting}</span>
         </summary>
-        <div className="grid gap-4 border-t p-3 md:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t p-3 md:grid-cols-2">
           <F label="Indexatie" htmlFor="c-indexatie" uitleg="Of en hoe het tarief elk jaar meestijgt. Bij ‘Jaarlijks’ zet de app op tijd een actie klaar.">
             <SelectField id="c-indexatie" name="indexatie" defaultValue={v("indexatie")} options={Object.entries(INDEXATIE_LABELS)} />
           </F>
@@ -158,7 +158,7 @@ function ContractVelden({ contract, klanten, projecten, contracten, state }: Pro
           <span className="font-medium">Facturatie en voorwaarden</span>
           <span className="ml-2 text-xs text-muted-foreground">{voorwaardenGevuld ? `${voorwaardenGevuld} ${voorwaardenGevuld === 1 ? "veld" : "velden"} ingevuld` : "niets ingevuld"}</span>
         </summary>
-        <div className="grid gap-4 border-t p-3 md:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t p-3 md:grid-cols-2">
           <F label="Opzegtermijn toelichting" htmlFor="c-opzegToel">
             <Input id="c-opzegToel" name="opzegtermijnToelichting" defaultValue={v("opzegtermijnToelichting")} placeholder="bv. 1 maand door klant, 3 maanden door ons" />
           </F>
@@ -215,7 +215,7 @@ function SelectField({
   allowEmpty?: boolean;
 }) {
   return (
-    <select id={id} name={name} defaultValue={defaultValue} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+    <select id={id} name={name} defaultValue={defaultValue} className="h-8 w-full rounded-lg border border-input bg-background px-2 text-sm">
       {allowEmpty ? <option value="">—</option> : null}
       {options.map(([k, l]) => (
         <option key={k} value={k}>

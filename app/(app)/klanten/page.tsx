@@ -36,7 +36,7 @@ export default async function KlantenPage({ searchParams }: PageProps<"/klanten"
           </CardContent>
         </Card>
       ) : null}
-      <div className="overflow-x-auto rounded-lg border">
+      <div className="overflow-x-auto rounded-lg border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
@@ -51,22 +51,22 @@ export default async function KlantenPage({ searchParams }: PageProps<"/klanten"
           <TableBody>
             {rows.map((k) => (
               <TableRow key={k.id}>
-                <TableCell className="font-medium">
+                <TableCell className="min-w-40 font-medium whitespace-normal xl:min-w-60">
                   <Link href={`/klanten/${k.id}`} className="hover:underline">
                     {k.naam}
                   </Link>
                   {k.aliassen.length ? <div className="text-xs text-muted-foreground">{k.aliassen.join(", ")}</div> : null}
                 </TableCell>
                 <TableCell>{KLANT_SOORT_LABELS[k.soort]}</TableCell>
-                <TableCell>
+                <TableCell className="min-w-36 whitespace-normal">
                   {k.lopend.length}
                   <span className="ml-1 text-xs text-muted-foreground">
                     {Array.from(new Set(k.lopend.map((i) => i.medewerker.naam))).slice(0, 4).join(", ")}
                   </span>
                 </TableCell>
                 <TableCell>{k.contracten.length}</TableCell>
-                <TableCell className="text-sm">{k.contactpersonen.map((c) => c.naam).join(", ") || "—"}</TableCell>
-                <TableCell className="text-sm">{k.factuurEmail ?? "—"}</TableCell>
+                <TableCell className="min-w-36 whitespace-normal">{k.contactpersonen.map((c) => c.naam).join(", ") || "—"}</TableCell>
+                <TableCell className="min-w-52 whitespace-normal wrap-anywhere">{k.factuurEmail ?? "—"}</TableCell>
               </TableRow>
             ))}
           </TableBody>

@@ -14,7 +14,7 @@ interface Option {
   label: string;
 }
 
-const selectClass = "h-9 w-full rounded-md border bg-background px-2 text-sm";
+const selectClass = "h-8 w-full rounded-lg border border-input bg-background px-2 text-sm";
 
 /** Klein formulier "Nieuwe inzet" (R11): zonder mail of Excel een inzet vastleggen. Opent via de knop op Inzetten (?nieuw=1). */
 export function NieuweInzet({
@@ -73,7 +73,7 @@ function NieuweInzetVelden({ state, medewerkers, klanten, projecten }: VeldenPro
   const bestaat = medewerkers.some((m) => m.toLowerCase() === naam.trim().toLowerCase());
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
         <div className="space-y-1">
           <Label htmlFor="ni-medewerker" className="text-xs text-muted-foreground">
             Medewerker
@@ -128,7 +128,7 @@ function NieuweInzetVelden({ state, medewerkers, klanten, projecten }: VeldenPro
             Einde
           </Label>
           <div className="flex flex-wrap gap-2">
-            <select id="ni-einde" name="einddatumType" defaultValue={einde} onChange={(e) => setEinde(e.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm">
+            <select id="ni-einde" name="einddatumType" defaultValue={einde} onChange={(e) => setEinde(e.target.value)} className="h-8 rounded-lg border border-input bg-background px-2 text-sm">
               <option value="einde_opdracht">Tot einde opdracht</option>
               <option value="ntb">Nog niet bekend (n.t.b.)</option>
               <option value="vast">Vaste einddatum</option>
@@ -139,7 +139,7 @@ function NieuweInzetVelden({ state, medewerkers, klanten, projecten }: VeldenPro
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-3">
         <div className="space-y-1">
           <Label htmlFor="ni-project" className="text-xs text-muted-foreground">
             Project <span className="font-normal">(optioneel)</span>

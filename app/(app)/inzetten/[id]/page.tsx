@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
+import { Kenmerk, Kenmerken } from "@/components/app/kenmerken";
 import { ActieStatusBadge, ContractOntbreektLabel, InzetFaseBadge } from "@/components/app/status-badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getInzet, tariefOverzicht } from "@/lib/queries/inzetten";
@@ -60,56 +61,58 @@ export default async function InzetDetailPage({ params }: PageProps<"/inzetten/[
         {faseUitleg(inzet, today)}
       </p>
 
-      {/* D10: medewerker, klant en contract als één regel onder de kop in plaats van een aparte kaart "Koppelingen". */}
-      <p className="-mt-4 flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
-        <span>
-          Medewerker:{" "}
-          <Link href={`/medewerkers/${inzet.medewerkerId}`} className="text-foreground hover:underline">
+      {/* D10: medewerker, klant, contract en voorwaarden als één strook onder de kop. */}
+      <Kenmerken className="-mt-2 xl:grid-cols-[repeat(3,minmax(0,1fr))_auto_minmax(0,1fr)]">
+        <Kenmerk label="Medewerker">
+          <Link href={`/medewerkers/${inzet.medewerkerId}`} className="font-medium hover:underline">
             {inzet.medewerker.naam}
           </Link>
-        </span>
-        <span>
-          Klant:{" "}
+        </Kenmerk>
+        <Kenmerk label="Klant">
           {inzet.klant ? (
-            <Link href={`/klanten/${inzet.klant.id}`} className="text-foreground hover:underline">
+            <Link href={`/klanten/${inzet.klant.id}`} className="font-medium hover:underline">
               {inzet.klant.naam}
             </Link>
           ) : (
             "—"
           )}
-        </span>
-        <span>
-          Contract:{" "}
+        </Kenmerk>
+        <Kenmerk label="Contract">
           {inzet.contract ? (
             <>
-              <Link href={`/contracten/${inzet.contract.id}`} className="text-foreground hover:underline">
+              <Link href={`/contracten/${inzet.contract.id}`} className="font-medium hover:underline">
                 {inzet.contract.nummer}
               </Link>
               {inzet.contract.parent ? (
-                <>
+                <span className="text-muted-foreground">
                   {" "}
                   onder{" "}
                   <Link href={`/contracten/${inzet.contract.parent.id}`} className="hover:underline">
                     {inzet.contract.parent.nummer}
                   </Link>
-                </>
+                </span>
               ) : inzet.contract.parentContractnummerTekst ? (
-                <> onder {inzet.contract.parentContractnummerTekst} (nog niet ingelezen)</>
+                <span className="text-muted-foreground"> onder {inzet.contract.parentContractnummerTekst} (nog niet ingelezen)</span>
               ) : null}
             </>
           ) : (
             (inzet.contractnummerTekst ?? "geen gekoppeld contract")
           )}
-        </span>
+        </Kenmerk>
         {inzet.contract ? (
-          <span>
-            Opzegtermijn: {voorwaarden!.opzegtermijnDagen ? `${voorwaarden!.opzegtermijnDagen} dagen` : "onbekend"} · Indexatie: {label(INDEXATIE_LABELS, voorwaarden!.indexatie)}
-            {inzet.contract.parent ? " (via het bovenliggende contract waar niet zelf ingevuld)" : ""}
-          </span>
+          <>
+            <Kenmerk label="Opzegtermijn">
+              {voorwaarden!.opzegtermijnDagen ? `${voorwaarden!.opzegtermijnDagen} dagen` : "onbekend"}
+            </Kenmerk>
+            <Kenmerk label="Indexatie">
+              {label(INDEXATIE_LABELS, voorwaarden!.indexatie)}
+              {inzet.contract.parent ? <span className="block text-xs text-muted-foreground">via het bovenliggende contract waar niet zelf ingevuld</span> : null}
+            </Kenmerk>
+          </>
         ) : null}
-      </p>
+      </Kenmerken>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle>Gegevens</CardTitle>

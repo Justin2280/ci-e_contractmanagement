@@ -2,8 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
 import { InzetFaseCel } from "@/components/app/status-badge";
+import { KeuzeVeld, Werkbalk, WerkbalkTelling, ZoekVeld } from "@/components/app/werkbalk";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Plus } from "lucide-react";
 import {
@@ -107,6 +107,7 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
             </Link>
           )
         }
+        tabs={<WeergaveSchakelaar huidig={weergave} perInzet={perInzetHref} perMedewerker={perMedewerkerHref} />}
       />
 
       {nieuw ? (
@@ -127,7 +128,7 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
       ) : null}
 
       {naTeLopen > 0 && status !== "nalopen" ? (
-        <p className="mb-4 rounded-md border bg-muted/40 px-3 py-2 text-sm">
+        <p className="mb-4 rounded-md border bg-card px-3 py-2 text-sm">
           {naTeLopen === 1 ? "1 inzet stond" : `${naTeLopen} inzetten stonden`} op ‘In contact’ of ‘Verlengen’. Die statussen bestaan niet meer: loop na of het klopt.{" "}
           <Link href="/inzetten?status=nalopen" className="font-medium underline underline-offset-4">
             Nalopen
@@ -135,8 +136,8 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
         </p>
       ) : null}
 
-      <form className="mb-4 flex flex-wrap items-end gap-3" method="get">
-        <WeergaveSchakelaar huidig={weergave} perInzet={perInzetHref} perMedewerker={perMedewerkerHref} />
+      {/* Werkbalk boven de lijst: zoeken en filters in één wit vlak. */}
+      <Werkbalk>
         {perMedewerker ? <input type="hidden" name="weergave" value="medewerker" /> : null}
         {typeof sp.sort === "string" ? (
           <>
@@ -144,57 +145,42 @@ export default async function InzettenPage({ searchParams }: PageProps<"/inzette
             <input type="hidden" name="dir" value={sort.dir} />
           </>
         ) : null}
-        <div className="w-72 max-w-full space-y-1">
-          <label className="block text-xs text-muted-foreground" htmlFor="q">
-            Zoeken
-          </label>
-          <Input id="q" name="q" placeholder={perMedewerker ? "Naam, klant, project…" : "Naam, klant, project, contractnummer…"} defaultValue={filter.q ?? ""} className="w-full" />
-        </div>
-        <div className="space-y-1">
-          <label className="block text-xs text-muted-foreground" htmlFor="status">
-            Status
-          </label>
-          <select id="status" name="status" defaultValue={status} className="h-9 max-w-full rounded-md border bg-background px-2 text-sm">
-            {Object.entries(INZET_FILTER_LABELS).map(([k, v]) => (
-              <option key={k} value={k}>
-                {perMedewerker && k === "geen_inzet" ? "Geen inzet" : v}
+        <ZoekVeld placeholder={perMedewerker ? "Naam, klant, project…" : "Naam, klant, project, contractnummer…"} defaultValue={filter.q ?? ""} />
+        <KeuzeVeld id="status" label="Status" defaultValue={status}>
+          {Object.entries(INZET_FILTER_LABELS).map(([k, v]) => (
+            <option key={k} value={k}>
+              {perMedewerker && k === "geen_inzet" ? "Geen inzet" : v}
+            </option>
+          ))}
+          {status === "nalopen" ? <option value="nalopen">Na te lopen (oude status)</option> : null}
+          {status === "tarief" ? <option value="tarief">Tarief nalopen</option> : null}
+        </KeuzeVeld>
+        {status !== "geen_inzet" ? (
+          <KeuzeVeld id="klant" label="Klant" defaultValue={filter.klantId ?? ""} className="w-full max-w-56">
+            <option value="">Alle klanten</option>
+            {klanten.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.naam}
               </option>
             ))}
-            {status === "nalopen" ? <option value="nalopen">Na te lopen (oude status)</option> : null}
-            {status === "tarief" ? <option value="tarief">Tarief nalopen</option> : null}
-          </select>
-        </div>
-        {status !== "geen_inzet" ? (
-          <div className="max-w-full space-y-1">
-            <label className="block text-xs text-muted-foreground" htmlFor="klant">
-              Klant
-            </label>
-            <select id="klant" name="klant" defaultValue={filter.klantId ?? ""} className="h-9 w-full max-w-full rounded-md border bg-background px-2 text-sm">
-              <option value="">Alle klanten</option>
-              {klanten.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.naam}
-                </option>
-              ))}
-            </select>
-          </div>
+          </KeuzeVeld>
         ) : null}
-        <Button type="submit" variant="secondary">
+        <Button type="submit" variant="secondary" size="lg">
           Filter
         </Button>
         {filtersActief ? (
-          <Link href={basis} className={buttonVariants({ variant: "ghost" })}>
+          <Link href={basis} className={buttonVariants({ variant: "ghost", size: "lg" })}>
             Filters wissen
           </Link>
         ) : null}
-        <span className="text-sm text-muted-foreground">
+        <WerkbalkTelling>
           {status === "tarief"
             ? aantal(afwijkingen.length, "inzet", "inzetten")
             : perMedewerker
               ? `${aantal(regels.length, "medewerker", "medewerkers")}${status === "geen_inzet" ? "" : ` · ${aantal(regels.reduce((n, r) => n + r.inzetten.length, 0), "inzet", "inzetten")}`}`
               : aantal(rows.length, "inzet", "inzetten")}
-        </span>
-      </form>
+        </WerkbalkTelling>
+      </Werkbalk>
 
       {toonBank && opDeBank > 0 ? (
         <p className="mb-4 text-sm text-muted-foreground">
@@ -302,7 +288,7 @@ function TariefAfwijkingenLijst({ lijst }: { lijst: Awaited<ReturnType<typeof li
         per inzet kiest welke klopt.
       </p>
       {lijst.length === 0 ? (
-        <p className="rounded-lg border py-8 text-center text-sm text-muted-foreground">
+        <p className="rounded-lg border bg-card py-8 text-center text-sm text-muted-foreground">
           Niets meer na te lopen.{" "}
           <Link href="/inzetten" className="underline underline-offset-4">
             Terug naar de inzetten
@@ -311,14 +297,14 @@ function TariefAfwijkingenLijst({ lijst }: { lijst: Awaited<ReturnType<typeof li
       ) : null}
       <ul className="space-y-3">
         {lijst.map((a) => (
-          <li key={a.inzetId} className="space-y-3 rounded-lg border p-3 text-sm" data-testid="tarief-afwijking-regel">
+          <li key={a.inzetId} className="space-y-3 rounded-lg border bg-card p-3 text-sm" data-testid="tarief-afwijking-regel">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <Link href={`/inzetten/${a.inzetId}`} className="font-medium hover:underline">
                 {a.medewerker} · {a.klant ?? "—"}
               </Link>
               {a.beeindigd ? <span className="text-xs text-muted-foreground">beëindigd</span> : null}
             </div>
-            <dl className="grid gap-2 sm:grid-cols-2">
+            <dl className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
               <div>
                 <dt className="text-xs text-muted-foreground">Tarief op de inzet</dt>
                 <dd className="tabular-nums">

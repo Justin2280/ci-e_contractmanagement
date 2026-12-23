@@ -1,7 +1,11 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/current-user";
-import { SidebarNav } from "@/components/app/sidebar-nav";
+import Link from "next/link";
 import { MobielMenu } from "@/components/app/mobiel-menu";
+import { Zijbalk } from "@/components/app/zijbalk";
+import { MENU_COOKIE } from "@/lib/menu-cookie";
+import { Logo } from "@/components/app/logo";
 import { signOut } from "@/auth";
 import { Button } from "@/components/ui/button";
 import { tellingen } from "@/lib/acties/tellingen";
@@ -19,17 +23,20 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const t = await tellingen(todayIso());
   const badges = { "/acties": t.openActies, "/inbox": t.mailsTeBeoordelen, "/tevredenheid": t.tevredenheid };
 
+  // De menubalk links is smal (alleen iconen) tot de gebruiker hem uitklapt; die keuze staat in een cookie.
+  const menuOpen = (await cookies()).get(MENU_COOKIE)?.value === "open";
+
+  const uitloggen = async () => {
+    "use server";
+    await signOut({ redirectTo: "/login" });
+  };
+
   const voet = (
     <div className="space-y-2 px-3 pt-6 text-xs text-muted-foreground">
       <div className="truncate" title={user.email}>
         {user.naam ?? user.email}
       </div>
-      <form
-        action={async () => {
-          "use server";
-          await signOut({ redirectTo: "/login" });
-        }}
-      >
+      <form action={uitloggen}>
         <Button variant="ghost" size="sm" type="submit" className="h-7 px-2">
           Uitloggen
         </Button>
@@ -38,20 +45,31 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   );
 
   return (
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen flex-col">
       <a href="#inhoud" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:shadow">
         Naar de inhoud
       </a>
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col overflow-y-auto border-r bg-card p-4 md:flex">
-        <div className="mb-6 px-3">
-          <div className="text-lg font-semibold tracking-tight">Contractbeheer</div>
-          <div className="text-xs text-muted-foreground">CI-Engineers</div>
+      {/* Brede schermen: donkere balk over de volle breedte met het logo, rechts de gebruiker. */}
+      <header className="sticky top-0 z-40 hidden h-14 shrink-0 items-center gap-3 bg-topbar px-4 text-topbar-foreground md:flex">
+        <Link href="/" className="flex items-center gap-3 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/60">
+          <Logo className="h-8 w-9 shrink-0" />
+          <span className="font-heading text-lg font-semibold tracking-tight">Contractbeheer</span>
+          <span className="text-xs text-topbar-foreground/60">CI-Engineers</span>
+        </Link>
+        <div className="ml-auto flex items-center gap-3 text-sm">
+          <span className="max-w-64 truncate text-topbar-foreground/80" title={user.email}>
+            {user.naam ?? user.email}
+          </span>
+          <form action={uitloggen}>
+            <Button variant="ghost" size="sm" type="submit" className="text-topbar-foreground hover:bg-white/10 hover:text-topbar-foreground">
+              Uitloggen
+            </Button>
+          </form>
         </div>
-        <SidebarNav badges={badges} />
-        {voet}
-      </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <MobielMenu badges={badges} voet={voet} />
+      </header>
+      <MobielMenu badges={badges} voet={voet} />
+      <div className="flex min-w-0 flex-1">
+        <Zijbalk badges={badges} beginOpen={menuOpen} />
         <main id="inhoud" className="min-w-0 flex-1 p-4 md:p-8">
           {children}
         </main>

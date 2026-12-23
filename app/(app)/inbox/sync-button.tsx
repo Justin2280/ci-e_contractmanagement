@@ -8,7 +8,7 @@ import type { ActionState } from "../inzetten/actions";
 export function SyncButton({ configured }: { configured: boolean }) {
   const [state, action, pending] = useActionState<ActionState, FormData>(syncNow, null);
   return (
-    <form action={action} className="flex max-w-xs flex-col items-start gap-1 sm:items-end">
+    <form action={action} className="flex max-w-xs flex-col items-start gap-1 xl:items-end xl:text-right">
       <Button type="submit" variant="outline" disabled={pending || !configured}>
         {pending ? "Ophalen…" : "Nieuwe mails ophalen"}
       </Button>

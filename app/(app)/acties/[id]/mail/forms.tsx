@@ -16,7 +16,7 @@ export function GenerateForm({ actieId, enabled, hasDraft, defaultInstructie }: 
     <form action={action} className="space-y-2">
       <input type="hidden" name="actieId" value={actieId} />
       <Textarea name="instructie" rows={defaultInstructie ? 3 : 2} defaultValue={defaultInstructie} placeholder="Optionele aanwijzing, bv. 'noem dat we ook een tweede constructeur kunnen leveren'" />
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" disabled={pending || !enabled}>
           {pending ? "Schrijven…" : hasDraft ? "Nieuw concept genereren" : "Concept genereren"}
         </Button>
@@ -59,20 +59,20 @@ export function ConceptForm({
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const sent = mail.status === "verstuurd";
   return (
-    <Card className="self-start">
+    <Card>
       <CardHeader>
         <CardTitle>
           Conceptmail{" "}
-          <span className="text-sm font-normal text-muted-foreground">
+          <span className="font-sans text-sm font-normal text-muted-foreground">
             {mail.status === "in_outlook" ? `— staat in Outlook (${mail.outlookMailbox})` : sent ? (mail.outlookMailbox ? `— verstuurd vanuit ${mail.outlookMailbox}` : "— verstuurd") : ""}
           </span>
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <form action={action} className="space-y-3">
+        <form action={action} className="space-y-4">
           <input type="hidden" name="id" value={mail.id} />
           <input type="hidden" name="actieId" value={actieId} />
-          <div className="grid gap-3 md:grid-cols-2">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2">
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">Aan</Label>
               <Input name="aan" value={aan} onChange={(e) => setAan(e.target.value)} disabled={sent} aria-invalid={!sent && !ontvangerGeldig(aan)} aria-describedby="aan-waarschuwing" />
@@ -82,9 +82,9 @@ export function ConceptForm({
                 </p>
               ) : null}
               {suggesties.length ? (
-                <div className="flex flex-wrap gap-1 text-xs">
+                <div className="flex flex-wrap gap-1.5 pt-0.5 text-xs">
                   {suggesties.map((s) => (
-                    <button key={s.email} type="button" className="rounded border px-1.5 py-0.5 hover:bg-muted" onClick={() => {
+                    <button key={s.email} type="button" className="rounded-md border bg-background px-2 py-0.5 hover:bg-muted" onClick={() => {
                         // Andere ontvanger: de aanhef meteen mee laten gaan ("Goedemiddag Erik," → "Goedemiddag Sanne,"), zodat
                         // je ziet wat je verstuurt (B-088). Alleen als de eerste regel nog de standaardaanhef met de vorige naam is.
                         const vorige = suggesties.find((x) => x.email.toLowerCase() === aan.trim().toLowerCase());
@@ -142,7 +142,7 @@ export function ConceptForm({
           ) : null}
         </form>
         {!sent ? (
-          <form action={outlookAction} className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+          <form action={outlookAction} className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-4">
             <input type="hidden" name="id" value={mail.id} />
             <Button type="submit" variant="outline" disabled={outlookPending}>
               Verstuurd vanuit Outlook

@@ -15,7 +15,7 @@ interface Option {
   label: string;
 }
 
-const selectClass = "h-9 w-full rounded-md border bg-background px-2 text-sm";
+const selectClass = "h-8 w-full rounded-lg border border-input bg-background px-2 text-sm";
 
 type Props = {
   inzet: {
@@ -101,7 +101,7 @@ function InzetVelden({
 
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
         <Field label="Klant" htmlFor="klantId">
           <select id="klantId" name="klantId" defaultValue={klantId} onChange={(e) => setKlantId(e.target.value)} className={selectClass}>
             <option value="">—</option>
@@ -135,7 +135,7 @@ function InzetVelden({
         </Field>
         <Field label="Einddatum" htmlFor="einddatumType">
           <div className="flex gap-2">
-            <select id="einddatumType" name="einddatumType" aria-label="Soort einddatum" defaultValue={v.tekst("einddatumType", inzet.einddatumType)} className="h-9 w-40 shrink-0 rounded-md border bg-background px-2 text-sm">
+            <select id="einddatumType" name="einddatumType" aria-label="Soort einddatum" defaultValue={v.tekst("einddatumType", inzet.einddatumType)} className="h-8 w-40 shrink-0 rounded-lg border border-input bg-background px-2 text-sm">
               {Object.entries(EINDDATUM_TYPE_LABELS).map(([k, l]) => (
                 <option key={k} value={k}>
                   {k === "vast" ? "Vaste datum" : l}
@@ -174,7 +174,7 @@ function InzetVelden({
           <span className="font-medium">Meer velden</span>
           {samenvatting.length > 0 ? <span className="ml-2 text-xs text-muted-foreground">{samenvatting.join(" · ")}</span> : null}
         </summary>
-        <div className="grid gap-4 border-t p-3 md:grid-cols-2">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t p-3 md:grid-cols-2">
           <Field label="Contactpersoon klant" htmlFor="contactpersoonId">
             <select id="contactpersoonId" name="contactpersoonId" defaultValue={v.tekst("contactpersoonId", inzet.contactpersoonId)} className={selectClass}>
               <option value="">{geenContactTekst ?? "—"}</option>

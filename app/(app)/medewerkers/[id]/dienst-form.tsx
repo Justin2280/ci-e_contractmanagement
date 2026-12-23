@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
+import { StatusLabel } from "@/components/app/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -56,11 +57,11 @@ export function DienstForm({
         <>
           <form ref={formRef} action={uitAction} className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="id" value={id} />
-            <label className="space-y-1 text-xs text-muted-foreground">
+            <label className="grid gap-1 text-xs text-muted-foreground">
               Uit dienst per
-              <Input type="date" name="uitDienstOp" value={datum} onChange={(e) => setDatum(e.target.value)} required className="h-8" />
+              <Input type="date" name="uitDienstOp" value={datum} onChange={(e) => setDatum(e.target.value)} required className="w-40 bg-card text-foreground" />
             </label>
-            <Button type="button" variant="outline" size="sm" disabled={uitPending} onClick={vraagBevestiging}>
+            <Button type="button" variant="outline" disabled={uitPending} onClick={vraagBevestiging}>
               {uitPending ? "Bezig…" : "Uit dienst melden…"}
             </Button>
           </form>
@@ -119,8 +120,8 @@ export function DienstForm({
       ) : (
         <form action={inAction} className="flex flex-wrap items-center gap-2">
           <input type="hidden" name="id" value={id} />
-          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700">Uit dienst{uitDienstOp ? ` per ${fmtDateShort(uitDienstOp)}` : ""}</span>
-          <Button type="submit" variant="ghost" size="sm" disabled={inPending}>
+          <StatusLabel toon="rustig">Uit dienst{uitDienstOp ? ` per ${fmtDateShort(uitDienstOp)}` : ""}</StatusLabel>
+          <Button type="submit" variant="outline" disabled={inPending}>
             Weer in dienst
           </Button>
         </form>

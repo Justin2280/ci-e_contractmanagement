@@ -1,0 +1,221 @@
+klaar: http://localhost:3230
+[1] na 'Acties bijwerken': Wat er moet gebeuren, per inzet. De lijst wordt elke nacht vanzelf bijgewerkt. | Acties bijgewerkt (gebeurt ook elke nacht vanzelf): 0 nieuw, 0 weer open, 1 vanzelf afgerond. | Sander van Dalen · Bouwcombinatie Nieuw-Zuid · OVT Nieuw-Zuid · uiterlijk 15-10-2026 · Jens Bakker · over tijd
+[2] Dashboard tegels: Open acties | 12 | 3 over tijd | Mails te beoordelen | 6 | Lopende inzetten | 6 | 1 einde verstreken | Loopt af binnen 90 dagen | 2
+[2] Dashboard blok Klanttevredenheid: Klanttevredenheid | 3 | Walter Terpstra · Boskalis Nederland B.V. | ontvanger nog onbekend · 13-12-2026 · over tijd | Boris Prins · Van Hattum en Blankevoort b.v. | aan Erik Smit · 23-12-2026 | Paul van Apeldoorn · Bouwcombinatie Nieuw-Zuid | ontvanger nog onbekend · 23-12-2026 | Naar Klanttevredenheid → | 
+[2] Acties blok Klanttevredenheid: Klanttevredenheid | 3 · Uitnodigingen om te versturen. Naar Klanttevredenheid → | Walter Terpstra · Boskalis Nederland B.V. · ontvanger nog onbekend · 13-12-2026 · over tijd | Concept maken | Afgerond | Negeren | Boris Prins · Van Hattum en Blankevoort b.v. · aan Erik Smit · 23-12-2026 | Concept maken | Afgerond | Negeren | Paul van Apeldoorn · Bouwcombinatie Nieuw-Zuid · ontvanger nog onbekend · 23-12-2026 | Concept maken | Afgerond | Negeren | 
+[2] gewone groepen bevatten tevredenheid? nee
+[3] mailpagina: /acties/a75ecf58-e68b-4ef6-b5fb-bd255b0382ba/mail
+[3] velden: instructie="" ; aan="e.smit@vhbinfra.example" ; cc="" ; onderwerp="Hoe bevalt Boris Prins? (Zuidasdok A10)" ; body="Goedemorgen Erik,\n\nBoris Prins werkt nu ruim een maand bij jullie op Zuidasdok A" ; bewaarStijl="on"
+[3] concepttekst:
+Goedemorgen Erik,
+
+Boris Prins werkt nu ruim een maand bij jullie op Zuidasdok A10. We horen graag hoe dat bevalt.
+Zou je hiervoor dit korte formulier willen invullen? Het duurt ongeveer 5 minuten.
+https://forms.cloud.microsoft/Pages/ResponsePage.aspx?id=_-onPoyrZEim0Kji_7FvquDqbNXL21VBvlWq-BwfyRJUMTlSUUxBR0ZWVFRNUVc2MDYwUFFaNzkwRy4u&r64e6f21b398b4a21b852828c4b659b22=Van%20Hattum%20en%20Blankevoort%20b.v.&r1eff648d682f431d9b8e45b4c6733e4a=Boris%20Prins&rb0a10aab15524bfc9a4887070723fbf9=Zuidasdok%20A10
+
+Ben jij niet de juiste persoon om dit te beoordelen? Zou je de mail dan willen doorsturen naar de projectleider, of laten weten wie dat is?
+
+Bij voorbaat dank!
+
+Met vriendelijke groet,
+
+Justin de Weert
+Manager Bedrijfsvoering & Financiën
+M +31 (0)6 579 673 46
+W www.ci-engineers.com
+A Evert van de Beekstraat 1 Unit 104
+   1118 CL Schiphol
+[3] knoppen: Nieuw concept genereren | Nancy Hage | Erik Smit | Sanne de Vries | Petra Jansen | Opslaan | Als concept in mijn Outlook (uit) | Verstuur vanuit j.deweert@ci-engineers.com (uit) | Verstuurd vanuit Outlook
+[3] uitleg bij uitgeschakelde knoppen: ‘Als concept in mijn Outlook’ en ‘Verstuur’ werken pas als de koppeling met de mailbox is ingesteld (vraag de beheerder). Tot dan: sla op, kopieer de tekst en verstuur hem zelf vanuit Outlook.
+[4] na Opslaan: Concept klaar | Concept genereren | Nieuw concept genereren | Conceptmail
+[4] knoppen: Nieuw concept genereren | Nancy Hage | Erik Smit | Sanne de Vries | Petra Jansen | Opslaan | Als concept in mijn Outlook (uit) | Verstuur vanuit j.deweert@ci-engineers.com (uit) | Verstuurd vanuit Outlook
+[4] knop 'verstuurd' aanwezig: 1
+[4] url na klik: /acties/a75ecf58-e68b-4ef6-b5fb-bd255b0382ba/mail
+[4] na 'Verstuurd vanuit Outlook': Verstuurd | Conceptmail — verstuurd
+[4] /tevredenheid rij: Boris Prins · Van Hattum en Blankevoort b.v. · Zuidasdok A10 Medewerkerformulier Erik Smit 23-12-2026 Verstuurd 23-12-2026: Uitnodiging verstuurd aan e.smit@vhbinfra.example Concept openen
+[4] /acties blok: Klanttevredenheid | 2 · Uitnodigingen om te versturen. Naar Klanttevredenheid → | Walter Terpstra · Boskalis Nederland B.V. · ontvanger nog onbekend · 13-12-2026 · over tijd | Concept maken | Afgerond | Negeren | Paul van Apeldoorn · Bouwcombinatie Nieuw-Zuid · ontvanger nog onbekend · 23-12-2026 | Concept maken | Afgerond | Negeren | 
+consolefouten: 0 []
+--- binnenkomende mails nabootsen (server staat uit)
+vóór: uitnodiging=verstuurd ontvanger=Erik Smit <e.smit@vhbinfra.example> actie=verstuurd ingevuldDoor=—
+   logboek 2026-12-23T09:21:13.511Z: Uitnodiging klaargezet voor Erik Smit
+   logboek 2026-12-23T09:21:44.007Z: Uitnodiging verstuurd aan e.smit@vhbinfra.example
+antwoord "niet de juiste persoon" (onderwerp "RE: Hoe bevalt Boris Prins? (Zuidasdok A10)") herkend: true
+na het antwoord: uitnodiging=andere_persoon ontvanger=Sanne de Vries <s.devries@vhbinfra.example> actie=open ingevuldDoor=—
+   logboek 2026-12-23T09:21:13.511Z: Uitnodiging klaargezet voor Erik Smit
+   logboek 2026-12-23T09:21:44.007Z: Uitnodiging verstuurd aan e.smit@vhbinfra.example
+   logboek 2026-12-23T09:21:55.030Z: Erik Smit verwijst naar Sanne de Vries <s.devries@vhbinfra.example>: De ontvanger verwijst naar Sanne de Vries.
+flow-mail "Forms-reactie 9968" herkend: true
+na de formulierreactie: uitnodiging=ingevuld ontvanger=Sanne de Vries <s.devries@vhbinfra.example> actie=afgerond ingevuldDoor=Sanne de Vries
+   logboek 2026-12-23T09:21:44.007Z: Uitnodiging verstuurd aan e.smit@vhbinfra.example
+   logboek 2026-12-23T09:21:55.030Z: Erik Smit verwijst naar Sanne de Vries <s.devries@vhbinfra.example>: De ontvanger verwijst naar Sanne de Vries.
+   logboek 2026-12-23T09:21:55.102Z: Ingevuld door Sanne de Vries, Projectleider
+reacties bij deze uitnodiging: 1 (door Sanne de Vries, gemiddelde 4.50, aanbeveling 9)
+inbox: "RE: Hoe bevalt Boris Prins? (Zuidasdok A10)" → soort=klanttevredenheid status=verwerkt | De ontvanger verwijst naar Sanne de Vries.
+inbox: "Forms-reactie 9968" → soort=klanttevredenheid status=verwerkt | Formulierreactie over Boris Prins van Sanne de Vries, Projectleider, Van Hattum en Blankevoort b.v.
+20 vragen, 2 reacties → /tmp/claude-0/s/189018157253/scratchpad/b8/eind2/forms-export.xlsx
+[5] Reacties: 23-12-2026	Medewerker	Boris Prins · Van Hattum en Blankevoort b.v. · Zuidasdok A10	Sanne de Vries, Projectleider	4,5	9 || Boris Prins	1	4,5	—
+[5] kopjes: Reacties (4) | Openstaande uitnodigingen (2) | Afgeronde uitnodigingen (1) | Koppeling met Microsoft Forms
+[5] afgeronde uitnodiging Boris: Ingevuld	Soort	Over	Ingevuld door	Gem. (1–5)	Aanbeveling || 23-12-2026	Medewerker	Boris Prins · Van Hattum en Blankevoort b.v. · Zuidasdok A10	Sanne de Vries, Projectleider	4,5	9 || Boris Prins	1	4,5	— || 23-12-2026 · Medewerker · Boris Prins · Van Hattum en Blankevoort b.v. · Ingevuld door Sanne de Vries, Projectleider || 23 dec. 2026 09:21: Ingevuld door Sanne de Vries, Projectleider
+[5] upload aanwezig: 1 | knoppen: Overslaan | Overslaan | Formulieren opnieuw ophalen | Excel inlezen
+[5] klantpagina VHB: Sanne de Vries || Klanttevredenheid || Ingevuld	Over	Door	Gem. (1–5)	Aanbeveling || 23-12-2026	Boris Prins	Sanne de Vries, Projectleider	4,5	9/10
+[5] medewerkerpagina Boris: Klanttevredenheid || Ingevuld	Klant / project	Door	Gem. (1–5)	Aanbeveling || 23-12-2026	Van Hattum en Blankevoort b.v. · Zuidasdok A10	Sanne de Vries, Projectleider	4,5	9/10
+[5] inbox: —	Power Automate	Forms-reactie 9968	Klanttevredenheid	Verwerkt || —	Erik Smit	RE: Hoe bevalt Boris Prins? (Zuidasdok A10)	Klanttevredenheid	Verwerkt
+[6] bestand van 5 MB gekozen: te-groot.xlsx is 5,0 MB; het maximum is 4 MB. Exporteer alleen de antwoorden die je nodig hebt, of splits het bestand.
+[6] melding na Excel inlezen: Bestand kiezen forms-export.xlsx Excel inlezen Medewerkerformulier: 2 reactie(s) gelezen, 2 nieuw, 0 aan een uitnodiging gekoppeld, 1 niet aan een medewerker of klant te koppelen (tellen niet mee in de overzichten; koppel ze via de reactie)
+[6] Reacties vóór/na: 4 → 6
+[7] mail: Werkopdracht JOB161110 — Epker, A. (Andre) | status: Te beoordelen
+[7] waarschuwingen in het formulier: Het voorstel wordt opnieuw gemaakt uit de mail; je eigen wijzigingen in het formulier gaan verloren. || Samenvatting: nu — → wordt Werkopdracht via Magnit (voorheen Brainnet) onder inleenovereenkomst JOB161110: André Epker werkt als Revit-modelleur 40 uur per week bij Haskoning in Amersfoort, van 18-08-2021 tot en met 31-12-2029, opzegtermijn wederzijds 1 maand. Het uurtarief liep via mutaties van € 75,00 naar € 88,00 per 08-09-2026. Er is geen indexatieclausule: tariefaanpassingen gaan via een mutatie op de werkopdracht. || Opzegtermijn (dagen): nu — → wordt 30 || Opzegtermijn toelichting: nu
+[7] knop: Goedkeuren: contract en inzetten opslaan | uitgeschakeld: true
+[7] reden: Let op: het tarief gaat omlaag van € 118,00 naar € 88,00. Vink aan als dat klopt. || Bevestig eerst de tariefverlaging hierboven.
+[7] tariefverlaging bevestigd; knop uitgeschakeld: false
+[7] melding na goedkeuren: Goedgekeurd: contract en 1 inzet opgeslagen Naar contract
+[7] na herladen: Verwerkt op 23-12-2026 door Dev gebruiker.
+[7] links naar wat eruit voortkwam: JOB161110 → /contracten/50178489-b… || Andre Epker bij HaskoningDHV Nederland B.V. (Revit Modelleur) → /inzetten/e82b6e6a-f59… || Andre Epker → /medewerkers/87a94dc9-…
+[7] knop Goedkeuren nog aanwezig en actief? nee (weg)
+[7] knoppen op de verwerkte mail: Regel toevoegen | Al afgehandeld (uit)
+[7] acties voor Andre Epker: Andre Epker · HaskoningDHV Nederland B.V. · Revit Modelleur || Contract JOB161110
+[8] kop: 2026 · Periode 13 (weken 49–52) | 03-12-2026 t/m 31-12-2026 · 0 van 7 gefactureerd | In periode 12 staan nog 7 mensen open → Ook nog open: periode 11 (5), periode 10 (5) en 9 eerdere periodes.
+[8] terugkoppeling na vinkje: opgeslagen
+[8] na herladen (Andre Epker): urenbon=true gefactureerd=true opmerking="factuur 2026-118 verstuurd"
+[8] kop na herladen: 03-12-2026 t/m 31-12-2026 · 1 van 7 gefactureerd
+[8] bevestiging: Alle 6 openstaande regels van deze periode op gefactureerd zetten? | knoppen: Ja, iedereen gefactureerd / Annuleren
+[8] na 'Iedereen gefactureerd': 03-12-2026 t/m 31-12-2026 · 7 van 7 gefactureerd | 6 regels op gefactureerd gezet.
+[8] vorige periode: 2026 · Periode 12 (weken 45–48) | url /facturatie/29e9bad9-e022-4510-896d-595c5168d6ec
+[9] inzet: Andre Epker · HaskoningDHV Nederland B.V. | 'startdatum nog niet definitief' aangevinkt: false
+[9] melding na Opslaan: Opgeslagen
+[9] tariefveld in het formulier: 0 | tarief als tekst: € 88,00 per uur sinds 08-09-2026
+[9] melding bij einde vóór start: De einddatum ligt vóór de startdatum. | invoer blijft staan: functie= Constructeur QA einddatum= 2001-01-01
+[9t] melding bij 'abc': Nieuw tarief: vul een bedrag groter dan 0 en kleiner dan 10.000 in, bijvoorbeeld 95,50 | invoer blijft staan: abc
+[9t] per vandaag: Vastgelegd: € 90,00 per uur vanaf 23-12-2026. | nu: € 90,00 per uur sinds 23-12-2026
+[9t] in het venster bij 01-01-2027: Gaat in op 01-01-2027 (gepland). Tot dan blijft € 90,00 gelden.
+[9t] gepland: Gepland: vanaf 01-01-2027: € 93,00 (tot dan € 90,00) | nu nog: € 90,00 per uur sinds 23-12-2026
+[9t] regel verbeterd: Verbeterd: € 93,00 per 01-01-2027 is nu € 94,00 per 01-01-2027. | gepland nu: Gepland: vanaf 01-01-2027: € 94,00 (tot dan € 90,00)
+[9t] verlaging: vinkje in beeld: 1 | knop uitgeschakeld: true
+[9t] ingetrokken: Ingetrokken: € 94,00 vanaf 01-01-2027 gaat niet in. | gepland nog: 0 | historie: 23-12-2026 | 08-09-2026 | 01-04-2025 | 01-01-2024 | 01-04-2023 | 18-08-2021
+[9t] lijst afwijkingen: Niets meer na te lopen. Terug naar de inzetten
+[9b] projectleider-keuzes vóór: 4 | na het kiezen van een andere klant: — kies na het opslaan (andere klant) | Klant wijzigt; het project en de contactpersoon worden opnieuw gekozen.
+[9c] klant met ongeldig factuur-e-mailadres: door de browser tegengehouden = true | melding van de browser: Please include an '@' in the email address. 'geen-mailadres' is missing an '@'.
+[9c] na herladen staat er: "" (niet opgeslagen)
+[10] na aanmaken: url /inzetten/73e41ac2-3… | kop: Tessa Eindcontrole · Boskalis Nederland B.V.
+[10] tarief: € 1.000,50 per uur vanaf 04-01-2027 | tariefhistorie: 04-01-2027 € 1.000,50 begintarief Verbeteren Begintarief · Nieuwe inzet door Dev gebruiker
+[10] zoeken op contractnummer 'job161110': 	HaskoningDHV Nederland B.V.	Revit Modelleur	JOB161110	€ 90,00	18-08-2021	31-12-2029	
+[11] lege titel: 
+[11] na toevoegen: Eindcontrole: bel Boskalis over de planning || Actie "Eindcontrole: bel Boskalis over de planning" toegevoegd.
+[12] melding: Opgeslagen | Opgeslagen
+[12] na herladen: verlengingDagenVooraf=45 standaardCc=administratie@ci-engineers.com afzenderNaam=CI-Engineers QA tevredenheidInhaalDagen=30 tevredenheidActief=true formulierlink ingevuld=true
+consolefouten: 0 []
+[13] menu op 390 px, pagina's via het menu: / breedte=390 | /inbox breedte=390 | /acties breedte=390 | /inzetten breedte=390 | /klanten breedte=390 | /contracten breedte=390 | /facturatie breedte=390 | /tevredenheid breedte=390 | /instellingen breedte=390
+[13] consolefouten smal: 0 []
+[S1] contracten (nummer … status):
+     041802483-010594 Overeen … Onbepaald — Onbekend Loopt
+     21116-037C Overeenkomst  … — Jaarlijks (CBS/index) Loopt
+     JOB161110 Inhuur / werko … Geen Verlopen op 13-12-2026
+     VHB-NOVK-2026-118 Nadere … 06-02-2027 — Onbekend Loopt
+     VHB-RAM-2022-005 Raamove … dagen Jaarlijks (CBS/index) Loopt
+[S1] 'Te beoordelen' in de lijst: nee
+[S1] contractpagina: Loopt | Loopt (verlopen na de einddatum)
+[S1] keuzes in het statusveld: Loopt (verlopen na de einddatum) / Concept / Beëindigd
+[S2] filters: {"actueel":9,"loopt":7,"gepland":2,"einde_verstreken":0,"contract_ontbreekt":3,"beeindigd":1,"alle":10} | Actueel = Loopt + Gepland + Einde verstreken: true
+[S2] tegel 'Lopende inzetten': 7 | gelijk aan filter Loopt: true | 
+[S2] oude link ?status=lopend komt uit op: /inzetten?sort=einde&dir=asc
+[S2] inzetpagina: Andre Epker · HaskoningDHV Nederland B.V. | Loopt | Looptijd
+[S2] statusveld in het formulier: weg
+[S3] melding: 2 inzetten stonden op ‘In contact’ of ‘Verlengen’. Die statussen bestaan niet meer: loop na of het klopt. Nalopen
+[S3] 'Klopt zo' geklikt: knoppen 2 → 1 | Deze inzetten stonden op een status die niet meer bestaat. De status is nu uitgerekend uit de datums. Klopt hij, kies Klopt zo; anders open de inzet om hem te beëindigen of de datums te verbeteren. | 
+[S4] per medewerker: 9 medewerkers · 9 inzetten | eerste regels: Paul van Apeldoorn Constructeur Bouwcombinatie Nieuw-Zuid · OVT Nieuw-Zuid Loopt Tot einde || Frans Berrier Modelleur Van Hattum en Blankevoort b.v. · THI Kelder Den Haag Gepland start || Sander van Dalen Constructeur Bouwcombinatie Nieuw-Zuid · OVT Nieuw-Zuid Loopt Tot einde o
+[S4] filter 'Geen inzet': url /inzetten?weergave=medewerker&status=geen_inzet | ↕ | Iedereen in dienst heeft een actuele inzet. | Filters wissen | Nieuwe inzet
+[S4] /medewerkers?q=prins komt uit op: /inzetten?weergave=medewerker&q=prins | Boris Prins
+[S4] menu: Dashboard · Inbox · Acties · Inzetten · Klanten · Contracten · Facturatie · Klanttevredenheid · Instellingen
+[S5] instellingen: Inloggen alleen vanuit de eigen Microsoft-omgeving: uit tenantcontrole | Zet AZURE_TENANT_ID op Vercel (zelfde waarde als GRAPH_TENANT_ID) en deploy opnieuw.
+consolefouten: 0 []
+[T0] vandaag 2026-12-23; einddatum 2027-01-20 (28 dagen); oude tekst gezet bij: Paul van Apeldoorn (open) en Sander van Dalen (verstuurd)
+[T1] in de database gezet (oude tekst): "Inzet eindigt op 2027-01-20 (over 60 dagen)." | vandaag 23-12-2026, einddatum 20-01-2027 = over 28 dagen
+[T1] pagina Acties, Paul van Apeldoorn (open): Inzet eindigt op 20-01-2027 (over 28 dagen).
+[T1] pagina Acties, Sander van Dalen (verstuurd): Inzet eindigt op 20-01-2027 (over 28 dagen).
+[T2] mailpagina, blok Context: Inzet eindigt op 20-01-2027 (over 28 dagen).
+[T3] na 'Acties bijwerken': Inzet eindigt op 20-01-2027 (over 28 dagen). || Inzet eindigt op 20-01-2027 (over 28 dagen).
+[L1] inzet Paul van Apeldoorn, blok Looptijd vóór verlengen:
+     Looptijd tot nu toe 23-12-2024 t/m 20-01-2027 loopt nu
+[L1] uitleg 'vanaf december 2026 bijgehouden' in beeld: true
+[L2] na verlengen tot 20-07-2027:
+     Huidige periode 23-12-2024 t/m 20-01-2027 loopt nu Contract 21116-037C
+     Verlenging 1 21-01-2027 t/m 20-07-2027 Contract 21116-037C · vastgelegd op 23-12-2026 door Dev gebruiker · Einde of verlenging vastgelegd
+[L2] uitleg 'vanaf december 2026 bijgehouden' in beeld: true
+[L3] na nog een keer verlengen tot 20-01-2028:
+     Huidige periode 23-12-2024 t/m 20-01-2027 loopt nu Contract 21116-037C
+     Verlenging 1 21-01-2027 t/m 20-07-2027 Contract 21116-037C · vastgelegd op 23-12-2026 door Dev gebruiker · Einde of verlenging vastgelegd
+     Verlenging 2 21-07-2027 t/m 20-01-2028 Contract 21116-037C · vastgelegd op 23-12-2026 door Dev gebruiker · Einde of verlenging vastgelegd
+[L3] uitleg 'vanaf december 2026 bijgehouden' in beeld: true
+[L4] inzet Sander van Dalen na 'Beëindigen per einddatum':
+     Huidige periode 01-06-2023 t/m 20-01-2027 loopt nu Contract 21116-037C
+     Beëindigd per 20-01-2027 Contract 21116-037C · vastgelegd op 23-12-2026 door Dev gebruiker · Einde of verlenging vastgelegd
+[L4] uitleg 'vanaf december 2026 bijgehouden' in beeld: true
+[L5] inzet 'Tessa' (Tessa Eindcontrole · Boskalis Nederland B.V.):
+     Eerste periode vanaf 04-01-2027, tot einde opdracht vastgelegd op 23-12-2026 door Dev gebruiker · Nieuwe inzet
+[L5] uitleg 'vanaf december 2026 bijgehouden' in beeld: false
+[L6] inzet 'Epker' (Andre Epker · HaskoningDHV Nederland B.V.):
+     Eerdere periode 18-08-2021 t/m 13-12-2026 Contract JOB161110
+     Verlenging 1 14-12-2026 t/m 31-12-2029 loopt nu Contract JOB161110 · vastgelegd op 23-12-2026 door Dev gebruiker · E-mail
+[L6] uitleg 'vanaf december 2026 bijgehouden' in beeld: true
+[L6] link naar de mail: E-mail → /inbox/994bf3eb-…
+[L7] 390 px: paginabreedte 390 | regels in beeld: 3
+consolefouten: 0 [] | bekende waarschuwing in ontwikkelmodus (beginwaarde van een formulierveld wijzigt na Vastleggen): 1×
+[T4] in de database (afgerond): Inzet eindigt op 20-01-2027. | uiterlijk 2027-01-06
+[T4] in de database (afgerond): Inzet eindigt op 2027-01-20 (over 60 dagen). | uiterlijk 2027-01-06
+[I0] klaargezet: mail "tarieven 2027" met 5 functies (zonder en incl. ICT); Tom Toeslag (Modelleur, € 95,10 incl. € 3,60 ICT) en Kees Kaal (Constructeur, € 118,10) onder VHB-RAM-2022-005
+[I0] klaargezet: mail met opgeslagen lezing van 10 regels (elke functie twee keer); Piet Productie (Modelleur, € 91,50), Carla Constructie (Constructeur, € 114,00) en Zoe Zonder (Modelleur, € 91,50, zonder ICT-toeslag) onder VHB-RAM-2024-011
+[I1] tarieventabel in het beoordelingsscherm:
+     Modelleur: incl. 99,10 | zonder 95,50
+     BIM Coördinator: incl. 114,60 | zonder 111,00
+     Constructeur: incl. 122,60 | zonder 119,00
+     Hoofdconstructeur: incl. 139,10 | zonder 135,50
+     Ontwerpleider: incl. 139,10 | zonder 135,50
+[I2] voorstel per inzet:
+     Tom Toeslag: toepassen=true | keuze "Modelleur · € 99,10" | nieuw tarief 99,10 | zonder=false | zonder ICT-toeslag (geen apparatuur) Inclusief € 3,60 toeslag.
+     Kees Kaal: toepassen=true | keuze "Constructeur · € 122,60" | nieuw tarief 122,60 | zonder=false | zonder ICT-toeslag (geen apparatuur) Inclusief € 3,60 toeslag.
+[I2b] tabel Modelleur naar 93,60 (lager dan Tom nu betaalt): Tom Toeslag: toepassen=false | keuze "Modelleur · € 93,60" | nieuw tarief 93,60 | zonder=false | zonder ICT-toeslag (geen apparatuur) Inclusief € 3,60 toeslag.
+      waarschuwing: Let op: lager dan het huidige tarief (€ 95,10 → € 93,60); niet vanzelf aangevinkt. Vink alleen aan als dat klopt.
+[I2b] kaal tarief leeg + Goedkeuren: Vul bij Modelleur ook het tarief zonder toeslag in, of haal het tarief inclusief toeslag weg.
+[I2b] tabel hersteld: Tom Toeslag: toepassen=true | keuze "Modelleur · € 99,10" | nieuw tarief 99,10 | zonder=false | zonder ICT-toeslag (geen apparatuur) Inclusief € 3,60 toeslag.
+[I3] na 'zonder ICT-toeslag' bij Kees: Kees Kaal: toepassen=true | keuze "Constructeur · € 119,00" | nieuw tarief 119,00 | zonder=true | zonder ICT-toeslag (geen apparatuur) Het kale tarief.
+[I4] melding na goedkeuren: Goedgekeurd: contract en 0 inzetten opgeslagen. Boris Prins: € 99,10 gaat in op 01-01-2027 (gepland); Tom Toeslag: € 99,10 gaat in op 01-01-2027 (gepland); Kees Kaal: € 119,00 gaat in op 01-01-2027 (gepland). Naar contract
+[I5] Tom: Tom Toeslag · Van Hattum en Blankevoort b.v. | € 95,10 per uur sinds 24-10-2026 | Gepland: vanaf 01-01-2027: € 99,10 (tot dan € 95,10) | vinkje zonder toeslag: false | Het tarief is inclusief € 3,60 ICT-toeslag.
+[I5] Kees: Kees Kaal · Van Hattum en Blankevoort b.v. | € 118,10 per uur sinds 24-10-2026 | Gepland: vanaf 01-01-2027: € 119,00 (tot dan € 118,10) | vinkje zonder toeslag: true | Het tarief is zonder ICT-toeslag (€ 3,60 per uur).
+[I6] contractpagina, tarieven 2027: Modelleur vanaf 01-01-2027 € 99,10 incl. ICT-toeslag · zonder € 95,50 | BIM Coördinator vanaf 01-01-2027 € 114,60 incl. ICT-toeslag · zonder € 111,00 | Constructeur vanaf 01-01-2027 € 122,60 incl. ICT-toeslag · zonder € 119,00 | Hoofdconstructeur vanaf 01-01-2027 € 139,10 incl. ICT-toeslag · zonder € 135,50 | Ontwerpleider vanaf 01-01-2027 € 139,10 incl. ICT-toeslag · zonder € 135,50
+[I7] bevestiging vóór vastleggen: Het tarief wordt € 91,50 per uur (nu € 95,10): € 3,60 ICT-toeslag eraf. Een tarief dat al gepland staat gaat mee. | per 2026-12-23
+[I7] per 01-02-2027 (toekomst): knop Vastleggen uitgeschakeld = true | Kies vandaag of een eerdere datum. Gaat het pas later in, leg het dan op die dag vast.
+[I7] per 01-12-2026 (verleden): Let op: dit past het tarief met terugwerkende kracht aan, vanaf 01-12-2026 (of vanaf de start van de inzet als die later is).
+[I7] melding: Vastgelegd: zonder ICT-toeslag. Het tarief is € 91,50 per uur vanaf 23-12-2026 (was € 95,10). Het tarief per 01-01-2027 is meegegaan naar € 95,50.
+[I7] Tom zonder toeslag: Tom Toeslag · Van Hattum en Blankevoort b.v. | € 91,50 per uur sinds 23-12-2026 | Gepland: vanaf 01-01-2027: € 95,50 (tot dan € 91,50) | vinkje zonder toeslag: true | Het tarief is zonder ICT-toeslag (€ 3,60 per uur).
+[I7] tariefhistorie: 01-01-2027 € 95,50 gepland | 23-12-2026 € 91,50 geldt nu | 24-10-2026 € 95,10
+[I8] melding na terugzetten: Vastgelegd: met ICT-toeslag. Het tarief is € 95,10 per uur vanaf 23-12-2026 (was € 91,50). Het tarief per 01-01-2027 is meegegaan naar € 99,10.
+[I8] Tom weer met toeslag: Tom Toeslag · Van Hattum en Blankevoort b.v. | € 95,10 per uur sinds 23-12-2026 | Gepland: vanaf 01-01-2027: € 99,10 (tot dan € 95,10) | vinkje zonder toeslag: false | Het tarief is inclusief € 3,60 ICT-toeslag.
+[I9] lijst Inzetten: Tom Toeslag Van Hattum en Blankevoort b.v. — VHB-RAM-2022-005 NOVK-020 € 95,10↗ (gepland: € 99,10 vanaf 01-01-2027) 24-10-2026 Tot einde opdracht Loopt — —
+[I10] 390 px: paginabreedte inzetpagina 390
+[I11] opgeslagen lezing met tien regels: 5 regels in het beoordelingsscherm:
+      Modelleur: incl. 99,10 | zonder 95,50
+      BIM Coördinator: incl. 114,60 | zonder 111,00
+      Constructeur: incl. 122,60 | zonder 119,00
+      Hoofdconstructeur: incl. 139,10 | zonder 135,50
+      Ontwerpleider: incl. 139,10 | zonder 135,50
+[I11] voorstel per inzet (huidige tarieven staan kaal in het systeem):
+      Piet Productie: toepassen=true | keuze "Modelleur · € 99,10" | nieuw tarief 99,10 | zonder=false | zonder ICT-toeslag (geen apparatuur) Inclusief € 3,60 toeslag.
+      Carla Constructie: toepassen=true | keuze "Constructeur · € 122,60" | nieuw tarief 122,60 | zonder=false | zonder ICT-toeslag (geen apparatuur) Inclusief € 3,60 toeslag.
+      Zoe Zonder: toepassen=true | keuze "Modelleur · € 95,50" | nieuw tarief 95,50 | zonder=true | zonder ICT-toeslag (geen apparatuur) Het kale tarief.
+[I12] keuze 'huidige tarief ook verbeteren': De huidige tarieven staan zonder ICT-toeslag in het systeem: verbeter ook het huidige tarief met | aangevinkt = false | bedrag 3,60
+      na aanvinken · Piet Productie: Modelleur · huidig tarief: € 91,50 → wordt € 95,10 (toeslag erbij)
+      na aanvinken · Carla Constructie: Constructeur · huidig tarief: € 114,00 → wordt € 117,60 (toeslag erbij)
+      na aanvinken · Zoe Zonder: Modelleur · huidig tarief: € 91,50
+      Carla uitgevinkt · Carla Constructie: Constructeur · huidig tarief: € 114,00 · blijft zo zolang deze inzet niet is aangevinkt (aangevinkt wordt het € 117,60)
+[I12] toeslag 60,00 + Goedkeuren: Vul de toeslag over het huidige tarief in (hoogstens € 50,00 per uur), of zet het vinkje daarvoor uit.
+[I13] melding na goedkeuren: Goedgekeurd: contract en 0 inzetten opgeslagen. Piet Productie: het huidige tarief is verbeterd naar € 95,10 (was € 91,50, vanaf 24-10-2026); Piet Productie: € 99,10 gaat in op 01-01-2027 (gepland); Carla Constructie: het huidige tarief is verbeterd naar € 117,60 (was € 114,00, vanaf 24-10-2026); Carla Constructie: € 122,60 gaat in op 01-01-2027 (gepland); Zoe Zonder: € 95,50 gaat in op 01-01-2027 (gepland). Naar contract
+[I13] Piet: Piet Productie · Van Hattum en Blankevoort b.v. | € 95,10 per uur sinds 24-10-2026 | Gepland: vanaf 01-01-2027: € 99,10 (tot dan € 95,10) | vinkje zonder toeslag: false | Het tarief is inclusief € 3,60 ICT-toeslag.
+      tariefhistorie: 01-01-2027 € 99,10 gepland | 24-10-2026 € 95,10 geldt nu
+[I13] Carla: Carla Constructie · Van Hattum en Blankevoort b.v. | € 117,60 per uur sinds 24-10-2026 | Gepland: vanaf 01-01-2027: € 122,60 (tot dan € 117,60) | vinkje zonder toeslag: false | Het tarief is inclusief € 3,60 ICT-toeslag.
+      tariefhistorie: 01-01-2027 € 122,60 gepland | 24-10-2026 € 117,60 geldt nu
+[I13] Zoe: Zoe Zonder · Van Hattum en Blankevoort b.v. | € 91,50 per uur sinds 24-10-2026 | Gepland: vanaf 01-01-2027: € 95,50 (tot dan € 91,50) | vinkje zonder toeslag: true | Het tarief is zonder ICT-toeslag (€ 3,60 per uur).
+      tariefhistorie: 01-01-2027 € 95,50 gepland | 24-10-2026 € 91,50 geldt nu
+[I13] contractpagina VHB-RAM-2024-011, tarieven 2027: Modelleur vanaf 01-01-2027 € 99,10 incl. ICT-toeslag · zonder € 95,50 | BIM Coördinator vanaf 01-01-2027 € 114,60 incl. ICT-toeslag · zonder € 111,00 | Constructeur vanaf 01-01-2027 € 122,60 incl. ICT-toeslag · zonder € 119,00 | Hoofdconstructeur vanaf 01-01-2027 € 139,10 incl. ICT-toeslag · zonder € 135,50 | Ontwerpleider vanaf 01-01-2027 € 139,10 incl. ICT-toeslag · zonder € 135,50
+consolefouten: 0 [] | bekende waarschuwing in ontwikkelmodus: 2×
+--- eindcontrole klaar; screenshots in /tmp/claude-0/s/189018157253/scratchpad/b8/eind2/shots
+exit 0

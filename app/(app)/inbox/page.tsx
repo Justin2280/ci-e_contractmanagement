@@ -38,16 +38,16 @@ export default async function InboxPage() {
         actions={<SyncButton configured={graphConfigured()} />}
       />
       {rows.length === 0 ? (
-        <p className="rounded-lg border py-8 text-center text-sm text-muted-foreground">Nog geen mails ontvangen. Stuur een contract door naar {mailbox}.</p>
+        <p className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">Nog geen mails ontvangen. Stuur een contract door naar {mailbox}.</p>
       ) : (
         <>
-          {/* Telefoon: één kaartje per mail onder elkaar, zonder zijwaarts scrollen (B-119). */}
-          <ul className="divide-y rounded-lg border sm:hidden">
+          {/* Telefoon en tablet: één kaartje per mail onder elkaar, zonder zijwaarts scrollen (B-119). */}
+          <ul className="divide-y overflow-hidden rounded-lg border bg-card lg:hidden">
             {rows.map((m) => (
               <li key={m.id}>
-                <Link href={`/inbox/${m.id}`} className="block space-y-1 p-3 hover:bg-muted/50">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="font-medium break-words">{m.onderwerp ?? "(geen onderwerp)"}</span>
+                <Link href={`/inbox/${m.id}`} className="block space-y-1 px-4 py-3 hover:bg-brand-soft/70">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="min-w-0 font-medium break-words">{m.onderwerp ?? "(geen onderwerp)"}</span>
                     <MailStatusBadge status={m.verwerkstatus} />
                   </div>
                   <div className="text-xs text-muted-foreground">
@@ -58,14 +58,14 @@ export default async function InboxPage() {
             ))}
           </ul>
           {/* Breed scherm: tabel; het onderwerp krijgt de ruimte en loopt door op een tweede regel in plaats van af te kappen. */}
-          <div className="hidden rounded-lg border sm:block">
-            <Table className="table-fixed">
+          <div className="hidden overflow-hidden rounded-lg border bg-card lg:block">
+            <Table className="min-w-[54rem] table-fixed">
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-36">Ontvangen</TableHead>
                   <TableHead className="w-48">Van</TableHead>
                   <TableHead>Onderwerp</TableHead>
-                  <TableHead className="w-48">Soort</TableHead>
+                  <TableHead className="w-56">Soort</TableHead>
                   <TableHead className="w-32">Status</TableHead>
                 </TableRow>
               </TableHeader>

@@ -7,9 +7,15 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
+  --font-sans: var(--font-instrument-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-heading: var(--font-space-grotesk), var(--font-instrument-sans), ui-sans-serif, system-ui, sans-serif;
+  --color-page: var(--page);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-soft: var(--brand-soft);
+  --color-topbar: var(--topbar);
+  --color-topbar-foreground: var(--topbar-foreground);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -48,31 +54,43 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/*
+ * Huisstijl CI-Engineers: donkergrijs #1F2124 als hoofdkleur, oranje #FF7A14 als accent, lichtgrijs #F5F5F5 als
+ * achtergrond van de pagina. Vlakken en invoervelden zijn wit (--background blijft wit; de pagina zelf gebruikt --page).
+ * Oranje is een accent (logo, actieve tab, actief menu-item, focusrand): niet als tekst op wit en niet met witte
+ * tekst erop, daarvoor is het contrast te laag.
+ */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  --page: #f5f5f5;
+  --brand: #ff7a14;
+  --brand-foreground: #1f2124;
+  --brand-soft: #fff1e4;
+  --topbar: #1f2124;
+  --topbar-foreground: #ffffff;
+  --background: #ffffff;
+  --foreground: #1f2124;
+  --card: #ffffff;
+  --card-foreground: #1f2124;
+  --popover: #ffffff;
+  --popover-foreground: #1f2124;
+  --primary: #1f2124;
+  --primary-foreground: #ffffff;
+  --secondary: #ececea;
+  --secondary-foreground: #1f2124;
+  --muted: #efefed;
+  --muted-foreground: #5c6066;
+  --accent: #f3f2f0;
+  --accent-foreground: #1f2124;
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --border: #e1e1de;
+  --input: #bfbfbb;
+  --ring: #ff7a14;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
+  --radius: 0.4rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -122,9 +140,21 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-page text-foreground;
   }
   html {
     @apply font-sans;
+    /* De vaste balk bovenaan (h-14) mag niet over een veld of regel vallen waar de browser naartoe springt. */
+    scroll-padding-top: 4.5rem;
+  }
+  /* Vinkjes en keuzerondjes in de hoofdkleur in plaats van het blauw van de browser. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--primary);
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-heading;
   }
 }

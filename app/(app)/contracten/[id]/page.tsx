@@ -3,14 +3,15 @@ import { toeslagNaam } from "@/lib/inzetten/toeslag";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/app/page-header";
 import { InzetFaseBadge } from "@/components/app/status-badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Kenmerk, Kenmerken } from "@/components/app/kenmerken";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ContractStatus } from "@/components/app/contract-status";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { buttonVariants } from "@/components/ui/button";
 import { getContract, listContracten, listKlanten } from "@/lib/queries/master";
 import { db } from "@/lib/db";
 import { fmtDateShort, fmtMoney, todayIso } from "@/lib/format";
-import { aantal, CONTRACT_SOORT_LABELS, eindeTekst, label } from "@/lib/labels";
+import { aantal, CONTRACT_SOORT_LABELS, eindeTekst, INDEXATIE_LABELS, label } from "@/lib/labels";
 import { ContractForm } from "./contract-form";
 import { IndexatieForm } from "@/components/app/indexatie-form";
 import { heeftEindbesluit, inzetFase } from "@/lib/inzetten/fase";
@@ -79,21 +80,43 @@ export default async function ContractPage({ params }: PageProps<"/contracten/[i
         title={c.nummer}
         description={[CONTRACT_SOORT_LABELS[c.soort], c.klant?.naam, c.project?.naam].filter(Boolean).join(" · ")}
         actions={
-          c.pdfBijlage ? (
-            <a href={`/api/files/${c.pdfBijlage.id}`} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>
-              Open PDF
-            </a>
-          ) : null
+          <div className="flex flex-wrap items-center gap-3">
+            <ContractStatus contract={c} metEinddatum />
+            {c.pdfBijlage ? (
+              <a href={`/api/files/${c.pdfBijlage.id}`} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>
+                Open PDF
+              </a>
+            ) : null}
+          </div>
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      {/* De belangrijkste gegevens als strook onder de kop, zoals op de inzetpagina. */}
+      <Kenmerken className="xl:grid-cols-[repeat(3,minmax(0,1fr))_auto_minmax(0,1fr)]">
+        <Kenmerk label="Klant">
+          {c.klant ? (
+            <Link href={`/klanten/${c.klant.id}`} className="font-medium hover:underline">
+              {c.klant.naam}
+            </Link>
+          ) : (
+            "—"
+          )}
+        </Kenmerk>
+        <Kenmerk label="Project">{c.project?.naam ?? "—"}</Kenmerk>
+        <Kenmerk label="Looptijd">
+          {c.startdatum || c.einddatum ? `${fmtDateShort(c.startdatum)} – ${eindeTekst(c.einddatumType, c.einddatum, fmtDateShort)}` : "—"}
+        </Kenmerk>
+        <Kenmerk label="Opzegtermijn">{eff.opzegtermijnDagen ? `${eff.opzegtermijnDagen} dagen` : "onbekend"}</Kenmerk>
+        <Kenmerk label="Indexatie">
+          {label(INDEXATIE_LABELS, eff.indexatie)}
+          {c.parent ? <span className="block text-xs text-muted-foreground">via het bovenliggende contract waar niet zelf ingevuld</span> : null}
+        </Kenmerk>
+      </Kenmerken>
+
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle>Contractgegevens</CardTitle>
-            <CardDescription>
-              Status: <ContractStatus contract={c} metEinddatum />
-            </CardDescription>
           </CardHeader>
           <CardContent>
             {ongeldigeMomenten.map((m) => (
