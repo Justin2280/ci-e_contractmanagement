@@ -4,6 +4,7 @@ import { useActionState, useEffect, useOptimistic, useRef, useState, useTransiti
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { createActie, runRulesNow, wijsActieToe, zetActieStatus } from "./actions";
 import type { ActionState } from "../inzetten/actions";
 
@@ -11,7 +12,7 @@ export function RunRulesButton() {
   const [state, action, pending] = useActionState<ActionState, FormData>(runRulesNow, null);
   return (
     <form action={action} className="flex flex-wrap items-center gap-2">
-      <Button type="submit" variant="outline" size="sm" disabled={pending} title="Kijkt nu wat er moet gebeuren (dat gebeurt ook elke nacht vanzelf)">
+      <Button type="submit" variant="outline" disabled={pending} title="Kijkt nu wat er moet gebeuren (dat gebeurt ook elke nacht vanzelf)">
         {pending ? "Bezig…" : "Acties bijwerken"}
       </Button>
       {state ? (
@@ -32,7 +33,7 @@ export function Toewijzen({ ids, userId, users }: { ids: string[]; userId: strin
   const [pending, start] = useTransition();
   const [melding, setMelding] = useState<{ ok: boolean; tekst: string } | null>(null);
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex max-w-full items-center">
       <select
         aria-label="Toegewezen aan"
         value={waarde}
@@ -46,7 +47,7 @@ export function Toewijzen({ ids, userId, users }: { ids: string[]; userId: strin
             setMelding({ ok: Boolean(r?.ok), tekst: r?.ok ? "Opgeslagen" : (r?.message ?? "Opslaan mislukt") });
           });
         }}
-        className="h-8 max-w-40 rounded-md border border-input bg-background px-2 text-xs"
+        className="h-8 max-w-40 rounded-lg border border-input bg-background px-2 text-xs"
       >
         {waarde === "verschillend" ? (
           <option value="verschillend" disabled>
@@ -60,7 +61,7 @@ export function Toewijzen({ ids, userId, users }: { ids: string[]; userId: strin
           </option>
         ))}
       </select>
-      <span role="status" className={melding?.ok ? "text-xs text-emerald-700" : "text-xs text-destructive"}>
+      <span role="status" className={cn("text-xs not-empty:ml-2", melding?.ok ? "text-emerald-700" : "text-destructive")}>
         {pending ? <span className="text-muted-foreground">Opslaan…</span> : melding?.tekst}
       </span>
     </span>
@@ -92,7 +93,6 @@ export function StatusKnop({
       type="button"
       size="sm"
       variant={variant}
-      className="h-8 px-2 text-xs"
       disabled={pending}
       aria-label={ariaLabel}
       onClick={() =>
@@ -146,10 +146,10 @@ export function NieuweActieForm({ users }: { users: Array<{ id: string; label: s
         const fd = new FormData(e.currentTarget);
         startSubmit(() => action(fd));
       }}
-      className="grid gap-2 sm:grid-cols-2 lg:grid-cols-6"
+      className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2 lg:grid-cols-6"
     >
       <Input name="titel" placeholder="Wat moet er gebeuren?" aria-label="Titel" required className="sm:col-span-2 lg:col-span-2" />
-      <select name="soort" aria-label="Soort" defaultValue="handmatig" className="h-9 rounded-md border border-input bg-background px-2 text-sm">
+      <select name="soort" aria-label="Soort" defaultValue="handmatig" className="h-8 rounded-lg border border-input bg-background px-2 text-sm">
         {SOORT_OPTIES.map((s) => (
           <option key={s.value} value={s.value}>
             {s.label}
@@ -157,7 +157,7 @@ export function NieuweActieForm({ users }: { users: Array<{ id: string; label: s
         ))}
       </select>
       <Input name="vervaldatum" type="date" aria-label="Uiterlijk" title="Uiterlijk (mag leeg)" />
-      <select name="toegewezenUserId" aria-label="Toegewezen aan" className="h-9 rounded-md border border-input bg-background px-2 text-sm" defaultValue="">
+      <select name="toegewezenUserId" aria-label="Toegewezen aan" className="h-8 rounded-lg border border-input bg-background px-2 text-sm" defaultValue="">
         <option value="">Niemand</option>
         {users.map((u) => (
           <option key={u.id} value={u.id}>

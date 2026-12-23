@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { PageHeader } from "@/components/app/page-header";
 import { ActieStatusBadge } from "@/components/app/status-badge";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { db } from "@/lib/db";
 import { acties, emailsUit } from "@/lib/db/schema";
@@ -50,56 +52,54 @@ export default async function ActieMailPage({ params, searchParams }: PageProps<
         title={actie.titel}
         description={`${ACTIE_SOORT_LABELS[actie.soort]} · uiterlijk ${fmtDateShort(actie.vervaldatum)}`}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-3">
             <ActieStatusBadge status={actie.status} />
-            <Link href="/acties" className="text-sm underline">
+            <Link href="/acties" className={buttonVariants({ variant: "outline" })}>
               Terug naar acties
             </Link>
           </div>
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-3">
         <div className="space-y-6">
           <Card>
             <CardHeader>
               <CardTitle>Context</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-1 text-sm">
+            <CardContent className="space-y-3 text-sm">
               {actie.omschrijving ? <p className="text-muted-foreground">{toelichtingVoorWeergave(actie.omschrijving, todayIso())}</p> : null}
               {actie.inzet ? (
-                <>
-                  <div>
-                    Medewerker:{" "}
-                    <Link href={`/inzetten/${actie.inzet.id}`} className="underline">
+                <div className="space-y-1.5">
+                  <Gegeven label="Medewerker:">
+                    <Link href={`/inzetten/${actie.inzet.id}`} className="font-medium underline underline-offset-4">
                       {actie.inzet.medewerker.naam}
                     </Link>
-                  </div>
-                  <div>Klant: {actie.inzet.klant?.naam ?? "—"}</div>
-                  <div>Project: {actie.inzet.project?.naam ?? "—"}</div>
-                  <div>Contract: {actie.inzet.contract?.nummer ?? actie.inzet.contractnummerTekst ?? "—"}</div>
-                  <div>
-                    Looptijd: {fmtDateShort(actie.inzet.startdatum)} – {eindeTekst(actie.inzet.einddatumType, actie.inzet.einddatum, fmtDateShort)}
-                  </div>
-                  <div>Tarief: {fmtMoney(actie.inzet.tarief)}</div>
-                </>
-              ) : null}
-              {actie.contract && !actie.inzet ? <div>Contract: {actie.contract.nummer}</div> : null}
-              {actie.klant && !actie.inzet ? (
-                <div>
-                  Klant:{" "}
-                  <Link href={`/klanten/${actie.klant.id}`} className="underline">
-                    {actie.klant.naam}
-                  </Link>
+                  </Gegeven>
+                  <Gegeven label="Klant:">{actie.inzet.klant?.naam ?? "—"}</Gegeven>
+                  <Gegeven label="Project:">{actie.inzet.project?.naam ?? "—"}</Gegeven>
+                  <Gegeven label="Contract:">{actie.inzet.contract?.nummer ?? actie.inzet.contractnummerTekst ?? "—"}</Gegeven>
+                  <Gegeven label="Looptijd:">
+                    {fmtDateShort(actie.inzet.startdatum)} – {eindeTekst(actie.inzet.einddatumType, actie.inzet.einddatum, fmtDateShort)}
+                  </Gegeven>
+                  <Gegeven label="Tarief:">{fmtMoney(actie.inzet.tarief)}</Gegeven>
                 </div>
               ) : null}
+              {actie.contract && !actie.inzet ? <Gegeven label="Contract:">{actie.contract.nummer}</Gegeven> : null}
+              {actie.klant && !actie.inzet ? (
+                <Gegeven label="Klant:">
+                  <Link href={`/klanten/${actie.klant.id}`} className="font-medium underline underline-offset-4">
+                    {actie.klant.naam}
+                  </Link>
+                </Gegeven>
+              ) : null}
               {tevredenheid ? (
-                <div className="pt-2 text-xs text-muted-foreground">
+                <div className="text-xs text-muted-foreground">
                   {prefillUitleg(formSoort, prefillAan)} Antwoorden op de mail gaan naar jou én de gedeelde mailbox, zodat “ik ben niet de juiste persoon” automatisch wordt
                   bijgehouden (zie <Link href="/tevredenheid" className="underline">Klanttevredenheid</Link>).
                 </div>
               ) : null}
-              <div className="pt-2 text-xs text-muted-foreground">
+              <div className="border-t pt-3 text-xs break-words text-muted-foreground">
                 Contactpersonen:{" "}
                 {contacten.map((c) => `${c.naam}${c.email ? ` <${c.email}>` : ""}`).join("; ") ||
                   (klant ? (
@@ -133,7 +133,7 @@ export default async function ActieMailPage({ params, searchParams }: PageProps<
               <CardHeader>
                 <CardTitle>Eerdere versies</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-1 text-xs text-muted-foreground">
+              <CardContent className="divide-y text-xs text-muted-foreground *:py-2 *:first:pt-0 *:last:pb-0">
                 {mails.slice(1).map((m) => (
                   <div key={m.id}>
                     {fmtDate(m.createdAt, "d MMM HH:mm")} · {label(MAIL_UIT_STATUS, m.status)} · {m.onderwerp}
@@ -156,7 +156,7 @@ export default async function ActieMailPage({ params, searchParams }: PageProps<
             />
           ) : (
             <Card>
-              <CardContent className="pt-6 text-sm text-muted-foreground">
+              <CardContent className="text-sm text-muted-foreground">
                 {llmConfigured() || tevredenheid
                   ? "Nog geen concept. Klik links op ‘Concept genereren’; daarna kun je de tekst hier aanpassen."
                   : "Nog geen concept. Automatisch schrijven is niet beschikbaar (zie links); schrijf deze mail zelf in Outlook."}
@@ -165,6 +165,16 @@ export default async function ActieMailPage({ params, searchParams }: PageProps<
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Een gegeven in het blok Context: het label links, de waarde ernaast. */
+function Gegeven({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-2">
+      <span className="text-muted-foreground">{label} </span>
+      <span className="break-words">{children}</span>
     </div>
   );
 }

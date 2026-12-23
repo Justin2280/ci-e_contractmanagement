@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { fmtDateShort, todayIso } from "@/lib/format";
+import { AFSLUITING, AFSLUITKNOP, KEUZE, MELDING, VELD } from "./stijl";
 
 interface Option {
   id: string;
@@ -45,7 +46,6 @@ export function PlanningPanel({
     })),
   );
   const str = (v: string) => (v.trim() === "" ? null : v);
-  const select = "h-8 w-full rounded-md border border-input bg-background px-2 text-xs";
   const vandaag = todayIso();
 
   function submit() {
@@ -68,7 +68,7 @@ export function PlanningPanel({
   return (
     <div className="space-y-6">
       {proposal.parseFout ? (
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">De mail kon niet helemaal worden gelezen ({proposal.parseFout}); controleer het voorstel extra goed.</div>
+        <div className={MELDING.letOp}>De mail kon niet helemaal worden gelezen ({proposal.parseFout}); controleer het voorstel extra goed.</div>
       ) : null}
 
       <Card>
@@ -78,16 +78,16 @@ export function PlanningPanel({
         <CardContent className="space-y-3 text-sm">
           <p>{proposal.planning.samenvatting}</p>
           {proposal.planning.onzekerheden.length ? (
-            <ul className="list-disc rounded-md bg-amber-50 p-2 pl-6 text-amber-900">
+            <ul className={`${MELDING.letOp} list-disc pl-8`}>
               {proposal.planning.onzekerheden.map((o, i) => (
                 <li key={i}>{o}</li>
               ))}
             </ul>
           ) : null}
-          <div className="grid gap-3 md:grid-cols-2">
-            <label className="space-y-1 text-xs text-muted-foreground">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2">
+            <label className={VELD}>
               Klant (herkend: {proposal.planning.opdrachtgever ?? proposal.afzender.email ?? "onbekend"})
-              <select value={klantId ?? ""} onChange={(ev) => setKlantId(str(ev.target.value))} className={select}>
+              <select value={klantId ?? ""} onChange={(ev) => setKlantId(str(ev.target.value))} className={KEUZE}>
                 <option value="">—</option>
                 {proposal.klantKandidaten.map((k) => (
                   <option key={k.id} value={k.id}>
@@ -104,7 +104,7 @@ export function PlanningPanel({
               </select>
             </label>
             {proposal.afzender.email ? (
-              <label className="flex items-center gap-2 self-end text-xs text-muted-foreground">
+              <label className="flex min-h-8 items-center gap-2 self-end text-xs text-muted-foreground">
                 <input type="checkbox" checked={contactToevoegen} onChange={(ev) => setContactToevoegen(ev.target.checked)} disabled={!klantId || proposal.afzender.alBekend} />
                 {proposal.afzender.alBekend ? "Afzender is al contactpersoon" : `Afzender ${proposal.afzender.naam ?? ""} <${proposal.afzender.email}> als contactpersoon toevoegen`}
               </label>
@@ -127,7 +127,7 @@ export function PlanningPanel({
               const inzetKeuzes = r.medewerkerId && r.medewerkerId === v.voorgesteldeMedewerkerId ? v.inzetten : [];
               const k = inzetKeuzes.find((i) => i.id === r.inzetId);
               return (
-                <div key={idx} className={`space-y-2 py-3 first:pt-0 last:pb-0 ${r.toepassen ? "" : "opacity-60"}`}>
+                <div key={idx} className={`space-y-2 py-4 first:pt-0 last:pb-0 ${r.toepassen ? "" : "opacity-60"}`}>
                   <label className="flex items-start gap-2 text-sm">
                     <input type="checkbox" className="mt-1" checked={r.toepassen} onChange={(ev) => set({ toepassen: ev.target.checked })} aria-label={`${v.naam} toepassen`} />
                     <span className="min-w-0">
@@ -138,10 +138,10 @@ export function PlanningPanel({
                       {v.waarschuwing ? <span className="block text-xs text-amber-800">{v.waarschuwing}</span> : null}
                     </span>
                   </label>
-                  <div className="grid gap-2 pl-6 sm:grid-cols-3">
-                    <label className="min-w-0 space-y-1 text-xs text-muted-foreground">
+                  <div className="grid grid-cols-[minmax(0,1fr)] gap-3 pl-[21px] sm:grid-cols-3">
+                    <label className={VELD}>
                       Medewerker
-                      <select value={r.medewerkerId ?? ""} onChange={(ev) => set({ medewerkerId: str(ev.target.value), inzetId: null })} className={select}>
+                      <select value={r.medewerkerId ?? ""} onChange={(ev) => set({ medewerkerId: str(ev.target.value), inzetId: null })} className={KEUZE}>
                         <option value="">—</option>
                         {v.medewerkerKandidaten.map((m) => (
                           <option key={m.id} value={m.id}>
@@ -157,9 +157,9 @@ export function PlanningPanel({
                           ))}
                       </select>
                     </label>
-                    <label className="min-w-0 space-y-1 text-xs text-muted-foreground">
+                    <label className={VELD}>
                       Inzet
-                      <select value={r.inzetId ?? ""} onChange={(ev) => set({ inzetId: str(ev.target.value) })} className={select}>
+                      <select value={r.inzetId ?? ""} onChange={(ev) => set({ inzetId: str(ev.target.value) })} className={KEUZE}>
                         <option value="">—</option>
                         {inzetKeuzes.map((i) => (
                           <option key={i.id} value={i.id}>
@@ -172,9 +172,9 @@ export function PlanningPanel({
                         <span className="block">Andere medewerker gekozen: sla op via de inzetpagina, of kies de herkende medewerker.</span>
                       ) : null}
                     </label>
-                    <label className="min-w-0 space-y-1 text-xs text-muted-foreground">
+                    <label className={VELD}>
                       Nieuwe einddatum
-                      <Input type="date" className="h-8 w-full text-xs" value={r.nieuweEinddatum ?? ""} onChange={(ev) => set({ nieuweEinddatum: str(ev.target.value) })} />
+                      <Input type="date" value={r.nieuweEinddatum ?? ""} onChange={(ev) => set({ nieuweEinddatum: str(ev.target.value) })} />
                       {k?.einddatum ? <span className="block">Nu: {fmtDateShort(k.einddatum)}</span> : null}
                       {r.toepassen && r.nieuweEinddatum && r.nieuweEinddatum < vandaag ? (
                         <span className="block text-amber-800">Ligt in het verleden: de inzet blijft lopend tot je het einde vastlegt.</span>
@@ -195,8 +195,8 @@ export function PlanningPanel({
         </CardContent>
       </Card>
 
-      <div className="flex items-center gap-3">
-        <Button onClick={submit} disabled={pending || alreadyApplied || !regels.some((r) => r.toepassen)}>
+      <div className={AFSLUITING}>
+        <Button onClick={submit} className={AFSLUITKNOP} disabled={pending || alreadyApplied || !regels.some((r) => r.toepassen)}>
           {pending ? "Bezig…" : alreadyApplied ? "Al afgehandeld" : "Goedkeuren: einddatums bijwerken"}
         </Button>
         {result ? <span className={result.ok ? "text-sm text-emerald-700" : "text-sm text-destructive"}>{result.message}</span> : null}

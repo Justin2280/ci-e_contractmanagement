@@ -35,7 +35,7 @@ export function NieuweKlantForm() {
 function NieuweKlantVelden({ state }: { state: ActionState }) {
   const v = formulierWaarden(state);
   return (
-    <div className="grid gap-3 md:grid-cols-2">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2">
       <div className="space-y-1">
         <Label htmlFor="nk-naam" className="text-xs text-muted-foreground">
           Naam
@@ -46,7 +46,7 @@ function NieuweKlantVelden({ state }: { state: ActionState }) {
         <Label htmlFor="nk-soort" className="text-xs text-muted-foreground">
           Soort
         </Label>
-        <select id="nk-soort" name="soort" defaultValue={v.tekst("soort", "aannemer")} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+        <select id="nk-soort" name="soort" defaultValue={v.tekst("soort", "aannemer")} className="h-8 w-full rounded-lg border border-input bg-background px-2 text-sm">
           {Object.entries(KLANT_SOORT_LABELS).map(([k, l]) => (
             <option key={k} value={k}>
               {l}

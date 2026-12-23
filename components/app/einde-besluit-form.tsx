@@ -24,22 +24,22 @@ export function EindeBesluitForm({
   const [state, action, pending] = useActionState<ActionState, FormData>(besluitEinde, null);
   const [besluit, setBesluit] = useState<Besluit>(einddatum ? "beeindigen_einddatum" : "verlengen");
   const [type, setType] = useState("vast");
-  const select = "h-8 rounded-md border border-input bg-background px-2 text-xs";
+  const select = "h-8 max-w-full rounded-lg border border-input bg-background px-2 text-xs";
 
   return (
     <form action={action} className={compact ? "space-y-2 text-xs" : "space-y-3 text-sm"}>
       <input type="hidden" name="inzetId" value={inzetId} />
       {actieId ? <input type="hidden" name="actieId" value={actieId} /> : null}
       <div className="flex flex-wrap gap-x-4 gap-y-1">
-        <label className={`flex items-center gap-1 ${einddatum ? "" : "text-muted-foreground"}`}>
+        <label className={`flex items-center gap-1.5 ${einddatum ? "" : "text-muted-foreground"}`}>
           <input type="radio" name="besluit" value="beeindigen_einddatum" checked={besluit === "beeindigen_einddatum"} onChange={() => setBesluit("beeindigen_einddatum")} disabled={!einddatum} />
           Beëindigen per einddatum{einddatum ? ` (${fmtDateShort(einddatum)})` : ""}
         </label>
-        <label className="flex items-center gap-1">
+        <label className="flex items-center gap-1.5">
           <input type="radio" name="besluit" value="beeindigen_andere_datum" checked={besluit === "beeindigen_andere_datum"} onChange={() => setBesluit("beeindigen_andere_datum")} />
           Beëindigen per andere datum
         </label>
-        <label className="flex items-center gap-1">
+        <label className="flex items-center gap-1.5">
           <input type="radio" name="besluit" value="verlengen" checked={besluit === "verlengen"} onChange={() => setBesluit("verlengen")} />
           Verlengen
         </label>

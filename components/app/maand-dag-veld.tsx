@@ -14,7 +14,7 @@ export function MaandDagVeld({ naam, waarde, leegToegestaan, disabled }: { naam:
   return (
     <div className="flex gap-2">
       <Input name={`${naam}Dag`} type="number" min={1} max={31} className="w-20" defaultValue={dag} placeholder="dag" aria-label="Dag" disabled={disabled} />
-      <select name={`${naam}Maand`} defaultValue={maand} className="h-9 rounded-md border border-input bg-background px-2 text-sm" aria-label="Maand" disabled={disabled}>
+      <select name={`${naam}Maand`} defaultValue={maand} className="h-8 rounded-lg border border-input bg-background px-2 text-sm" aria-label="Maand" disabled={disabled}>
         {leegToegestaan || !maand ? <option value="">{leegToegestaan ? "—" : "kies een maand"}</option> : null}
         {MAANDNAMEN.map((n, i) => (
           <option key={n} value={String(i + 1)}>

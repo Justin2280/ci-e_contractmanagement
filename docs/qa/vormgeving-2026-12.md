@@ -46,10 +46,11 @@ Vaste regel: geen wijziging in gegevens, regels, teksten, knoppen of volgorde. D
 | Golf | Wat | Status |
 |---|---|---|
 | 1 | Gedeelde bouwstenen: `components/app/werkbalk.tsx` (Werkbalk, ZoekVeld, KeuzeVeld, WerkbalkTelling), `kenmerken.tsx` (strook op detailpagina's), `sectie-kop.tsx`, `StatusLabel` en `EnqueteStatusBadge` in `status-badge.tsx`, contractstatus als gevuld label, tabellen in een kaart lopen tot de rand, keuzevelden dezelfde rand als invoervelden. Inzetten staat op deze bouwstenen | klaar |
-| 2a | Contracten, Klanten, medewerkerpagina (lijst en detail) | open |
-| 2b | Inbox en de beoordeelschermen | open |
-| 2c | Dashboard, Acties, conceptmail | open |
-| 2d | Facturatie, Klanttevredenheid, Instellingen, inlogscherm | open |
+| 2a | Contracten, Klanten, medewerkerpagina (lijst en detail) | klaar |
+| 2b | Inbox en de beoordeelschermen | klaar |
+| 2c | Dashboard, Acties, conceptmail | klaar |
+| 2d | Facturatie, Klanttevredenheid, Instellingen, inlogscherm | klaar |
+| 2e | Centraal rechtgezet: knoplinks met variant `outline` hadden geen zichtbare rand (`buttonVariants` in `components/ui/button.tsx`), keuzevelden even hoog als invoervelden, vinkjes in de hoofdkleur. Beoordeelschermen delen `app/(app)/inbox/[id]/stijl.ts` | klaar |
 | 3 | Controles: vergelijking met de nulmeting, typecheck, lint, tests, build, rooktest, eindcontrole, schermafbeeldingen, onafhankelijke hertest | open |
 
 ## Bekend, voor stap B8

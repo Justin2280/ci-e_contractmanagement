@@ -34,7 +34,7 @@ export function OverslaanKnop({ id, wie }: { id: string; wie: string }) {
       }}
     >
       <input type="hidden" name="id" value={id} />
-      <Button type="submit" size="sm" variant="ghost" className="h-7 px-2 text-xs">
+      <Button type="submit" size="sm" variant="ghost">
         Overslaan
       </Button>
     </form>

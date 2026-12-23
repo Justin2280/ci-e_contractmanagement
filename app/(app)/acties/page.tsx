@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { asc, desc, inArray } from "drizzle-orm";
 import { PageHeader } from "@/components/app/page-header";
+import { SectieKop } from "@/components/app/sectie-kop";
 import { ActieStatusBadge } from "@/components/app/status-badge";
+import { TekstTabs } from "@/components/app/tekst-tabs";
+import { Uitklapblok } from "@/components/app/uitklapblok";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { db } from "@/lib/db";
 import { acties } from "@/lib/db/schema";
@@ -37,6 +41,14 @@ const MAIL_SOORTEN = [
   "tevredenheid_medewerker",
   "tevredenheid_jaarlijks",
 ];
+
+/** Een kaart met regels: de regels lopen tot de rand, met een dunne lijn ertussen. */
+const KAART = "gap-0 rounded-lg py-0";
+/** Eén regel in zo'n kaart; de scrollmarge houdt hem (met de kaartkop erboven) onder de vaste kop vandaan. */
+const REGEL = "scroll-mt-48 px-4 py-3 sm:scroll-mt-36";
+const LEEG = "rounded-lg border bg-card px-4 py-3 text-sm text-muted-foreground";
+/** Link als knopje; cn() laat de rand van de variant winnen van de doorzichtige basisrand. */
+const KNOP = buttonVariants({ variant: "outline", size: "sm" });
 
 /** Eerste zin van een toelichting; de rest (vaak rekenwerk) staat achter "Meer". */
 function eersteZin(tekst: string): [string, string | null] {
@@ -108,15 +120,15 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
     const [zin, rest] = toelichting ? eersteZin(toelichting) : [null, null];
     const dicht = a.status === "afgerond" || a.status === "genegeerd";
     return (
-      <li key={a.id} id={a.id} className={cn("scroll-mt-16 py-2 first:pt-0 last:pb-0", focus === a.id && "-mx-2 rounded-md bg-primary/5 px-2")}>
-        {opties.kop ? <div className="text-xs text-muted-foreground">{opties.kop}</div> : null}
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-          <div className="min-w-56 flex-1 space-y-0.5">
+      <li key={a.id} id={a.id} className={cn(REGEL, focus === a.id && "bg-brand-soft")}>
+        {opties.kop ? <div className="mb-0.5 text-xs text-muted-foreground">{opties.kop}</div> : null}
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div className="min-w-56 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
               <span className="font-medium">{naam}</span>
               {a.status !== "open" ? <ActieStatusBadge status={a.status} /> : null}
               <span className="text-xs text-muted-foreground">{a.vervaldatum ? `uiterlijk ${fmtDateShort(a.vervaldatum)}` : "geen datum"}</span>
-              {late ? <span className="text-xs font-medium text-red-700">over tijd</span> : null}
+              {late ? <span className="text-xs font-medium whitespace-nowrap text-red-700">over tijd</span> : null}
               {opvolgen ? (
                 <span className="text-xs font-medium text-amber-700">
                   geen reactie sinds {fmtDateShort(a.opvolgenOp)}
@@ -126,25 +138,25 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
             </div>
             {zin ? (
               rest ? (
-                <details className="text-xs text-muted-foreground">
+                <details className="max-w-4xl text-xs text-muted-foreground">
                   <summary className="cursor-pointer">
                     {zin} <span className="underline underline-offset-2">Meer</span>
                   </summary>
                   <p className="mt-1">{rest}</p>
                 </details>
               ) : (
-                <p className="text-xs text-muted-foreground">{zin}</p>
+                <p className="max-w-4xl text-xs text-muted-foreground">{zin}</p>
               )
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-1">
             {canMail && !dicht ? (
-              <Link href={`/acties/${a.id}/mail`} className="px-2 text-sm font-medium underline underline-offset-4">
+              <Link href={`/acties/${a.id}/mail`} className={KNOP}>
                 {a.emailsUit.length ? "Concept openen" : "Concept maken"}
               </Link>
             ) : null}
             {opvolgen && canMail ? (
-              <Link href={`/acties/${a.id}/mail?doel=herinnering`} className="px-2 text-sm font-medium text-amber-800 underline underline-offset-4">
+              <Link href={`/acties/${a.id}/mail?doel=herinnering`} className={KNOP}>
                 Herinnering maken
               </Link>
             ) : null}
@@ -174,7 +186,7 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
     if (a.inzet) {
       return (
         <>
-          <Link href={`/inzetten/${a.inzet.id}`} className="font-medium hover:underline">
+          <Link href={`/inzetten/${a.inzet.id}`} className="text-base font-semibold hover:underline">
             {a.inzet.medewerker.naam} · {a.inzet.klant?.naam ?? "?"}
             {a.inzet.project ? ` · ${a.inzet.project.naam}` : ""}
           </Link>
@@ -191,7 +203,7 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
     }
     if (a.contract) {
       return (
-        <Link href={`/contracten/${a.contract.id}`} className="font-medium hover:underline">
+        <Link href={`/contracten/${a.contract.id}`} className="text-base font-semibold hover:underline">
           Contract {a.contract.nummer}
           {a.contract.klant ? ` · ${a.contract.klant.naam}` : ""}
         </Link>
@@ -199,12 +211,12 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
     }
     if (a.klant) {
       return (
-        <Link href={`/klanten/${a.klant.id}`} className="font-medium hover:underline">
+        <Link href={`/klanten/${a.klant.id}`} className="text-base font-semibold hover:underline">
           {a.klant.naam}
         </Link>
       );
     }
-    return <span className="font-medium">{a.titel}</span>;
+    return <span className="text-base font-semibold">{a.titel}</span>;
   };
 
   const kaart = (k: ActieKaart<Rij>) => {
@@ -224,33 +236,38 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
     const indexatieContract = indexatieActie?.contract ? effectiveContract(indexatieActie.contract) : null;
     const indexatieJaar = indexatieActie?.dedupeKey?.match(/:(\d{4})$/)?.[1] ?? today.slice(0, 4);
     return (
-      <Card key={k.sleutel} size="sm" className={cn(laat && "ring-red-300")}>
-        <CardHeader className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-56 flex-1 space-y-0.5">{los ? <span className="text-xs uppercase tracking-wide text-muted-foreground">Losse actie</span> : kaartKop(eerste)}</div>
+      <Card key={k.sleutel} className={cn(KAART, laat && "ring-red-300")}>
+        <CardHeader className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-none border-b py-3 [.border-b]:pb-3", laat && "border-red-200 bg-red-50/60")}>
+          <div className="min-w-56 flex-1 space-y-0.5">{los ? <span className="text-muted-foreground">Losse actie</span> : kaartKop(eerste)}</div>
           <Toewijzen ids={k.acties.map((a) => a.id)} userId={toegewezen.size === 1 ? eerste.toegewezenUserId : "verschillend"} users={userOpties} />
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="px-0">
           <ul className="divide-y">{k.acties.map((a) => regel(a, { metTitel: los }))}</ul>
-          {inzet && eindeActie ? (
-            <details className="rounded-md border bg-muted/30 px-2 py-1.5">
-              <summary className="cursor-pointer text-sm font-medium">Einde of verlenging vastleggen</summary>
-              <div className="pt-2">
-                <EindeBesluitForm inzetId={inzet.id} einddatum={inzet.einddatum} actieId={eindeActie.id} compact />
-              </div>
-            </details>
-          ) : null}
-          {indexatieActie?.contract && indexatieContract ? (
-            <div className="rounded-md border bg-muted/30 p-2">
-              <IndexatieForm
-                contractId={indexatieActie.contract.id}
-                actieId={indexatieActie.id}
-                inzetten={indexatieInzetten.get(indexatieActie.contract.id) ?? []}
-                wijze={indexatieContract.indexatieWijze ?? "vooraf"}
-                defaultIngangsdatum={`${indexatieJaar}-${(indexatieContract.indexatieMoment ?? "01-01").replace(/^(\d{2})-(\d{2})$/, "$1-$2")}`}
-                defaultPercentage={indexatieActie.soort === "indexatie_voorstellen" ? cbsPercentage(cbsCijfer) : (percentagePerContract.get(indexatieActie.contract.id) ?? null)}
-                kwartaal={indexatieKwartaalVan(indexatieContract)}
-                compact
-              />
+          {/* Vastleggen en verwerken: dicht zijn het twee knoppen naast elkaar, open nemen ze de volle breedte. */}
+          {(inzet && eindeActie) || (indexatieActie?.contract && indexatieContract) ? (
+            <div className="flex flex-wrap items-start gap-2 border-t bg-muted/30 px-4 py-3">
+              {inzet && eindeActie ? (
+                <details className="group/einde max-w-full rounded-md border bg-card open:w-full">
+                  <summary className="cursor-pointer rounded-md px-2.5 py-1 text-[0.8rem] leading-4.5 font-medium outline-none group-open/einde:px-3 group-open/einde:pt-2.5 hover:bg-muted group-open/einde:hover:bg-transparent focus-visible:ring-3 focus-visible:ring-ring/50">Einde of verlenging vastleggen</summary>
+                  <div className="px-3 pt-1.5 pb-3">
+                    <EindeBesluitForm inzetId={inzet.id} einddatum={inzet.einddatum} actieId={eindeActie.id} compact />
+                  </div>
+                </details>
+              ) : null}
+              {indexatieActie?.contract && indexatieContract ? (
+                <div className="max-w-full has-[form]:w-full has-[form]:rounded-md has-[form]:border has-[form]:bg-card has-[form]:p-3">
+                  <IndexatieForm
+                    contractId={indexatieActie.contract.id}
+                    actieId={indexatieActie.id}
+                    inzetten={indexatieInzetten.get(indexatieActie.contract.id) ?? []}
+                    wijze={indexatieContract.indexatieWijze ?? "vooraf"}
+                    defaultIngangsdatum={`${indexatieJaar}-${(indexatieContract.indexatieMoment ?? "01-01").replace(/^(\d{2})-(\d{2})$/, "$1-$2")}`}
+                    defaultPercentage={indexatieActie.soort === "indexatie_voorstellen" ? cbsPercentage(cbsCijfer) : (percentagePerContract.get(indexatieActie.contract.id) ?? null)}
+                    kwartaal={indexatieKwartaalVan(indexatieContract)}
+                    compact
+                  />
+                </div>
+              ) : null}
             </div>
           ) : null}
         </CardContent>
@@ -260,15 +277,15 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
 
   /** De kwartaalcontroles als één afvinklijst (3D-M3). */
   const kwartaalKaart = () => (
-    <Card key="kwartaal" size="sm" className={cn(kwartaalcontrole.some(isLaat) && "ring-red-300")}>
-      <CardHeader>
-        <div className="font-medium">Loopt deze inzet nog zoals afgesproken?</div>
+    <Card key="kwartaal" className={cn(KAART, kwartaalcontrole.some(isLaat) && "ring-red-300")}>
+      <CardHeader className={cn("gap-0.5 rounded-none border-b py-3 [.border-b]:pb-3", kwartaalcontrole.some(isLaat) && "border-red-200 bg-red-50/60")}>
+        <div className="text-base font-semibold">Loopt deze inzet nog zoals afgesproken?</div>
         <p className="text-xs text-muted-foreground">Inzetten zonder vaste einddatum; elk kwartaal even nagaan. Klopt het, klik dan op &ldquo;Ja, klopt&rdquo;.</p>
       </CardHeader>
-      <CardContent>
+      <CardContent className="px-0">
         <ul className="divide-y">
           {kwartaalcontrole.map((a) => (
-            <li key={a.id} id={a.id} className={cn("flex scroll-mt-16 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2 first:pt-0 last:pb-0", focus === a.id && "-mx-2 rounded-md bg-primary/5 px-2")}>
+            <li key={a.id} id={a.id} className={cn(REGEL, "flex flex-wrap items-center justify-between gap-x-4 gap-y-2", focus === a.id && "bg-brand-soft")}>
               <div className="min-w-56 flex-1 text-sm">
                 {a.inzet ? (
                   <Link href={`/inzetten/${a.inzet.id}`} className="font-medium hover:underline">
@@ -283,12 +300,12 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
                   {a.vervaldatum ? `uiterlijk ${fmtDateShort(a.vervaldatum)}` : "geen datum"}
                   {a.toegewezen ? ` · ${a.toegewezen.naam ?? a.toegewezen.email}` : ""}
                 </span>
-                {isLaat(a) ? <span className="text-xs font-medium text-red-700"> · over tijd</span> : null}
+                {isLaat(a) ? <span className="text-xs font-medium whitespace-nowrap text-red-700"> · over tijd</span> : null}
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <StatusKnop id={a.id} status="afgerond" vorige={a.status} label="Ja, klopt" variant="secondary" ariaLabel={`Ja, klopt: ${a.inzet?.medewerker.naam ?? a.titel}`} />
                 {a.inzet ? (
-                  <Link href={`/inzetten/${a.inzet.id}`} className="px-2 text-sm underline underline-offset-4">
+                  <Link href={`/inzetten/${a.inzet.id}`} className={KNOP}>
                     Einde vastleggen
                   </Link>
                 ) : null}
@@ -305,65 +322,55 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
       <PageHeader
         title="Acties"
         description="Wat er moet gebeuren, per inzet. De lijst wordt elke nacht vanzelf bijgewerkt."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <nav aria-label="Weergave" className="flex items-center gap-2">
-              <Link href="/acties?view=open" aria-current={view === "open" ? "page" : undefined} className={cn("text-sm", view === "open" ? "font-medium" : "text-muted-foreground")}>
-                Open
-              </Link>
-              <span className="text-muted-foreground">·</span>
-              <Link href="/acties?view=alle" aria-current={view === "alle" ? "page" : undefined} className={cn("text-sm", view === "alle" ? "font-medium" : "text-muted-foreground")}>
-                Alle
-              </Link>
-            </nav>
-            <RunRulesButton />
-          </div>
+        actions={<RunRulesButton />}
+        tabs={
+          <TekstTabs
+            label="Weergave"
+            tabs={[
+              { href: "/acties?view=open", label: "Open", actief: view === "open" },
+              { href: "/acties?view=alle", label: "Alle", actief: view === "alle" },
+            ]}
+          />
         }
       />
 
       {view === "open" ? (
-        <div className="space-y-6">
+        <div className="space-y-8">
           {(Object.keys(GROEP_LABELS) as ActieGroep[]).map((g) => {
             const metKwartaal = kwartaalGroep === g && kwartaalcontrole.length > 0;
             const aantal = kaarten[g].reduce((n, k) => n + k.acties.length, 0) + (metKwartaal ? kwartaalcontrole.length : 0);
             // Een lege groep "Wacht op reactie" is ruis: dan geen kopje.
             if (g === "wacht" && aantal === 0) return null;
             return (
-              <section key={g} className="space-y-2">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <h2 className="text-sm font-semibold">{GROEP_LABELS[g]}</h2>
-                  <span className="text-xs text-muted-foreground">
-                    {aantal} · {GROEP_TOELICHTING[g]}
-                  </span>
-                </div>
-                {aantal === 0 ? <p className="text-sm text-muted-foreground">Niets.</p> : null}
+              <section key={g} className="space-y-3">
+                <SectieKop titel={GROEP_LABELS[g]}>
+                  {aantal} · {GROEP_TOELICHTING[g]}
+                </SectieKop>
+                {aantal === 0 ? <p className={LEEG}>Niets.</p> : null}
                 {metKwartaal ? kwartaalKaart() : null}
                 {kaarten[g].map(kaart)}
               </section>
             );
           })}
 
-          <section id="klanttevredenheid" className="scroll-mt-16 space-y-2">
-            <div className="flex flex-wrap items-baseline gap-2">
-              <h2 className="text-sm font-semibold">Klanttevredenheid</h2>
-              <span className="text-xs text-muted-foreground">
-                {openTevredenheid.length} · Uitnodigingen om te versturen.{" "}
-                <Link href="/tevredenheid" className="underline-offset-4 hover:underline">
-                  Naar Klanttevredenheid →
-                </Link>
-              </span>
-            </div>
+          <section id="klanttevredenheid" className="scroll-mt-20 space-y-3">
+            <SectieKop titel="Klanttevredenheid">
+              {openTevredenheid.length} · Uitnodigingen om te versturen.{" "}
+              <Link href="/tevredenheid" className="font-medium whitespace-nowrap text-foreground underline-offset-4 hover:underline">
+                Naar Klanttevredenheid →
+              </Link>
+            </SectieKop>
             {openTevredenheid.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Geen uitnodigingen om te versturen.</p>
+              <p className={LEEG}>Geen uitnodigingen om te versturen.</p>
             ) : (
-              <Card size="sm">
-                <CardContent>
+              <Card className={KAART}>
+                <CardContent className="px-0">
                   <ul className="divide-y">
                     {openTevredenheid.map((a) => {
                       const ontvanger = tevredenheidOntvanger(a);
                       return (
-                        <li key={a.id} id={a.id} className={cn("flex scroll-mt-16 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm first:pt-0 last:pb-0", focus === a.id && "-mx-2 rounded-md bg-primary/5 px-2")}>
-                          <div className="min-w-56 flex-1">
+                        <li key={a.id} id={a.id} className={cn(REGEL, "flex flex-wrap items-center justify-between gap-x-4 gap-y-2", focus === a.id && "bg-brand-soft")}>
+                          <div className="min-w-56 flex-1 text-sm">
                             <span className="font-medium">{tevredenheidOnderwerp(a)}</span>
                             <span className="text-xs text-muted-foreground">
                               {" · "}
@@ -371,10 +378,10 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
                               {" · "}
                               {a.vervaldatum ? fmtDateShort(a.vervaldatum) : "geen datum"}
                             </span>
-                            {isLaat(a) ? <span className="text-xs font-medium text-red-700"> · over tijd</span> : null}
+                            {isLaat(a) ? <span className="text-xs font-medium whitespace-nowrap text-red-700"> · over tijd</span> : null}
                           </div>
-                          <div className="flex items-center gap-1">
-                            <Link href={`/acties/${a.id}/mail`} className="px-2 text-sm font-medium underline underline-offset-4">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Link href={`/acties/${a.id}/mail`} className={KNOP}>
                               {a.emailsUit.length ? "Concept openen" : "Concept maken"}
                             </Link>
                             <StatusKnop id={a.id} status="afgerond" vorige={a.status} label="Afgerond" ariaLabel={`Afgerond: ${a.titel}`} />
@@ -392,27 +399,24 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
           <Bewaking monitor={monitor} />
         </div>
       ) : (
-        <div className="space-y-6">
-          <Card size="sm">
-            <CardContent>
-              {gewoon.length === 0 ? <p className="text-sm text-muted-foreground">Geen acties.</p> : null}
+        <div className="space-y-8">
+          <Card className={KAART}>
+            <CardContent className="px-0">
+              {gewoon.length === 0 ? <p className="px-4 py-3 text-sm text-muted-foreground">Geen acties.</p> : null}
               <ul className="divide-y">{gewoon.map(regelMetKop)}</ul>
             </CardContent>
           </Card>
           {/* Klanttevredenheid apart, net als bij Open (besluit Justin, 2 december). */}
           {tevredenheid.length ? (
-            <section id="klanttevredenheid" className="scroll-mt-16 space-y-2">
-              <div className="flex flex-wrap items-baseline gap-2">
-                <h2 className="text-sm font-semibold">Klanttevredenheid</h2>
-                <span className="text-xs text-muted-foreground">
-                  {tevredenheid.length} ·{" "}
-                  <Link href="/tevredenheid" className="underline-offset-4 hover:underline">
-                    Naar Klanttevredenheid →
-                  </Link>
-                </span>
-              </div>
-              <Card size="sm">
-                <CardContent>
+            <section id="klanttevredenheid" className="scroll-mt-20 space-y-3">
+              <SectieKop titel="Klanttevredenheid">
+                {tevredenheid.length} ·{" "}
+                <Link href="/tevredenheid" className="font-medium whitespace-nowrap text-foreground underline-offset-4 hover:underline">
+                  Naar Klanttevredenheid →
+                </Link>
+              </SectieKop>
+              <Card className={KAART}>
+                <CardContent className="px-0">
                   <ul className="divide-y">{tevredenheid.map(regelMetKop)}</ul>
                 </CardContent>
               </Card>
@@ -421,12 +425,9 @@ export default async function ActiesPage({ searchParams }: PageProps<"/acties">)
         </div>
       )}
 
-      <details className="rounded-xl ring-1 ring-foreground/10">
-        <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Handmatige actie toevoegen</summary>
-        <div className="px-4 pb-4">
-          <NieuweActieForm users={userOpties} />
-        </div>
-      </details>
+      <Uitklapblok titel="Handmatige actie toevoegen" className="rounded-lg text-sm">
+        <NieuweActieForm users={userOpties} />
+      </Uitklapblok>
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { graphConfigured } from "@/lib/graph/client";
 import { llmConfigured, LLM_MODEL } from "@/lib/llm/client";
 import { fmtDate, fmtDateShort } from "@/lib/format";
 import { label } from "@/lib/labels";
+import { SectieKop } from "@/components/app/sectie-kop";
 import { Uitklapblok } from "@/components/app/uitklapblok";
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth/current-user";
@@ -44,7 +45,7 @@ export default async function InstellingenPage() {
     <div className="space-y-6">
       <PageHeader title="Instellingen" description="Bovenaan wat je af en toe aanpast; daaronder, ingeklapt, voorbeelden, gebruikers en de koppelingen." />
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Bewakingsregels</CardTitle>
@@ -84,7 +85,7 @@ export default async function InstellingenPage() {
       </Card>
 
       <div className="space-y-3">
-        <h2 className="text-sm font-medium text-muted-foreground">Zelden nodig</h2>
+        <SectieKop titel="Zelden nodig" />
 
         <Uitklapblok
           titel="Voorbeeld van het maandoverzicht"
@@ -107,8 +108,8 @@ export default async function InstellingenPage() {
           </p>
           <div className="space-y-2">
             {voorbeelden.map((v) => (
-              <details key={v.id} className={`rounded-md border p-2 text-sm ${v.actief ? "" : "opacity-60"}`}>
-                <summary className="flex cursor-pointer items-center justify-between gap-2">
+              <details key={v.id} className={`rounded-md border px-3 py-2 text-sm ${v.actief ? "" : "opacity-60"}`}>
+                <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-x-2 gap-y-1">
                   <span>
                     <span className="font-medium">{v.titel ?? "(zonder titel)"}</span>
                     <span className="ml-2 text-xs text-muted-foreground">
@@ -135,7 +136,7 @@ export default async function InstellingenPage() {
               </details>
             ))}
           </div>
-          <div className="mt-4 grid gap-6 md:grid-cols-2">
+          <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
             <VoorbeeldForm />
             <SentImport enabled={mailbox} />
           </div>

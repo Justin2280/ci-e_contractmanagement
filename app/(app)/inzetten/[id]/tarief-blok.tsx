@@ -233,7 +233,7 @@ function TariefWijzigenVenster({ open, setOpen, inzetId, today, overzicht }: { o
             <Label htmlFor="tw-reden" className="text-xs text-muted-foreground">
               Reden
             </Label>
-            <select id="tw-reden" name="reden" value={reden} onChange={(e) => setReden(e.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+            <select id="tw-reden" name="reden" value={reden} onChange={(e) => setReden(e.target.value)} className="h-8 w-full rounded-lg border border-input bg-background px-2 text-sm">
               {TARIEF_REDEN_KEUZES.map((k) => (
                 <option key={k.waarde} value={k.waarde}>
                   {k.label}

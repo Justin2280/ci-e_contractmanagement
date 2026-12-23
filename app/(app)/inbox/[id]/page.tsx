@@ -21,6 +21,7 @@ import { buildIndexatieProposal } from "@/lib/review/indexatie-proposal";
 import { IndexatiePanel } from "./indexatie-panel";
 import { buildInzetafspraakProposal } from "@/lib/review/inzetafspraak-proposal";
 import { InzetafspraakPanel } from "./inzetafspraak-panel";
+import { MELDING } from "./stijl";
 import { laadResultaat, type MailResultaat } from "./resultaat";
 import Link from "next/link";
 import { ActieStatusBadge } from "@/components/app/status-badge";
@@ -65,14 +66,14 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
         title={email.onderwerp ?? "(geen onderwerp)"}
         description={`${naamVoorAchter(email.vanNaam) ?? ""} <${email.vanEmail ?? ""}> · ${fmtDate(email.ontvangenOp, "dd-MM-yyyy HH:mm")}`}
         actions={
-          <div className="flex flex-wrap items-start gap-2">
+          <div className={afgehandeld ? "flex min-h-8 items-center" : "flex flex-wrap items-center gap-x-2 gap-y-1.5 sm:grid sm:grid-cols-[auto_auto_auto]"}>
             <MailStatusBadge status={email.verwerkstatus} />
             {/* Een verwerkte mail opnieuw laten lezen kan niet (zou alles dubbel aanmaken); een genegeerde eerst terughalen. */}
             {!afgehandeld ? <ReprocessButton id={email.id} /> : null}
             {!afgehandeld ? (
               <form action={ignoreEmail}>
                 <input type="hidden" name="id" value={email.id} />
-                <Button type="submit" variant="ghost">
+                <Button type="submit" variant="outline">
                   Negeren
                 </Button>
               </form>
@@ -81,7 +82,7 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
         }
       />
       {bijlageWaarschuwingen.length ? (
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        <div className={MELDING.letOp}>
           <strong>Niet alle bijlagen zijn uitgelezen.</strong>
           <ul className="list-disc pl-5">
             {bijlageWaarschuwingen.map((m) => (
@@ -93,18 +94,18 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
       {resultaat ? <ResultaatBlok email={email} resultaat={resultaat} /> : null}
 
       {email.fout ? (
-        <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+        <div className={`${MELDING.fout} break-words`}>
           <strong>Fout bij verwerken:</strong> {email.fout}
         </div>
       ) : null}
       {staleProcessing ? (
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        <div className={MELDING.letOp}>
           <strong>Dit duurt langer dan verwacht.</strong> Het lezen van de mail is waarschijnlijk afgebroken. Klik op ‘Opnieuw laten lezen’;
           een eventuele fout verschijnt dan hier.
         </div>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-3">
         <div className="min-w-0 space-y-6 lg:col-span-1">
           <Card>
             <CardHeader>
@@ -114,10 +115,10 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
               {email.bijlagen.length === 0 ? <p className="text-muted-foreground">Geen bijlagen.</p> : null}
               {email.bijlagen.map((b) => (
                 <div key={b.id} className="flex items-center justify-between gap-2">
-                  <a href={`/api/files/${b.id}`} target="_blank" rel="noreferrer" className="truncate hover:underline">
+                  <a href={`/api/files/${b.id}`} target="_blank" rel="noreferrer" className="min-w-0 truncate hover:underline">
                     {b.naam}
                   </a>
-                  <span className="text-xs text-muted-foreground">{b.grootte ? `${Math.round(b.grootte / 1024)} kB` : ""}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{b.grootte ? `${Math.round(b.grootte / 1024)} kB` : ""}</span>
                 </div>
               ))}
             </CardContent>
@@ -127,7 +128,7 @@ export default async function InboxDetailPage({ params }: PageProps<"/inbox/[id]
               <CardTitle>Bericht</CardTitle>
             </CardHeader>
             <CardContent>
-              <pre className="max-h-96 overflow-auto whitespace-pre-wrap font-sans text-sm text-muted-foreground">{email.bodyText ?? "(leeg)"}</pre>
+              <pre className="max-h-96 overflow-auto break-words whitespace-pre-wrap font-sans text-sm text-muted-foreground">{email.bodyText ?? "(leeg)"}</pre>
             </CardContent>
           </Card>
           {email.classificatieToelichting ? (
@@ -220,8 +221,8 @@ function ResultaatBlok({ email, resultaat: r }: { email: { id: string; verwerkst
   const wanneer = (x: { op: Date; door: string | null } | null) => (x ? ` op ${fmtDateShort(x.op)}${x.door ? ` door ${x.door}` : ""}` : "");
   if (email.verwerkstatus === "genegeerd") {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
-        <div>
+      <div className={`${MELDING.rustig} flex flex-wrap items-center justify-between gap-3`}>
+        <div className="min-w-0 flex-1 basis-64">
           <strong>Genegeerd{r.genegeerd ? wanneer(r.genegeerd) : ` op ${fmtDateShort(email.updatedAt)}`}.</strong>{" "}
           {!r.genegeerd && email.classificatieToelichting ? <span>{email.classificatieToelichting} </span> : null}
           Zo kan de mail niet worden goedgekeurd. Wil je hem toch beoordelen, haal hem dan terug.
@@ -237,7 +238,7 @@ function ResultaatBlok({ email, resultaat: r }: { email: { id: string; verwerkst
   }
   const niets = !r.contracten.length && !r.inzetten.length && !r.acties.length;
   return (
-    <div className="space-y-2 rounded-md border border-emerald-200 bg-emerald-50/60 p-3 text-sm text-emerald-950">
+    <div className={`${MELDING.gelukt} space-y-2`}>
       <strong>Verwerkt{r.verwerkt ? wanneer(r.verwerkt) : ""}.</strong>
       {niets ? (
         <p>

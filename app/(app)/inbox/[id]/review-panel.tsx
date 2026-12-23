@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { BESCHERMDE_CONTRACTVELDEN, beschermBestaandContract, CONTRACTVELD_LABELS } from "@/lib/contracts/behoud-indexatie";
 import { CONTRACT_SOORT_LABELS, EINDDATUM_TYPE_LABELS, INDEXATIE_LABELS, INDEXATIE_WIJZE_LABELS, label, maandDagTekst } from "@/lib/labels";
 import { BedragInvoer, EinddatumVeld, MaandDagKeuze } from "./velden";
+import { AFSLUITING, AFSLUITKNOP, AKKOORD, KEUZE, KEUZE_BASIS, MELDING } from "./stijl";
 
 interface Option {
   id: string;
@@ -323,13 +324,13 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
   return (
     <div className="space-y-6">
       {proposal.parseFout ? (
-        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        <div className={MELDING.letOp}>
           De mail kon niet helemaal worden gelezen ({proposal.parseFout}). Controleer de velden extra goed.
         </div>
       ) : null}
 
       {proposal.isTariefdocument ? (
-        <div className="rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
+        <div className={MELDING.uitleg}>
           {proposal.raamcontractVoorstel ? (
             <>
               Dit is een tarievenbrief/verlenging voor raamcontract <span className="font-mono">{proposal.raamcontractVoorstel.nummer}</span>, dat nog niet in het systeem staat. Bij goedkeuren
@@ -363,7 +364,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
         <CardContent className="space-y-3 text-sm">
           <p>{e.samenvatting}</p>
           {e.onzekerheden.length ? (
-            <div className="rounded-md bg-amber-50 p-2 text-amber-900">
+            <div className={MELDING.letOp}>
               <div className="font-medium">Onzekerheden</div>
               <ul className="list-disc pl-5">
                 {e.onzekerheden.map((o, i) => (
@@ -392,9 +393,9 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
         <CardHeader>
           <CardTitle>Klant en project</CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-3 md:grid-cols-2">
+        <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2">
           <F label={`Klant (herkend: ${e.opdrachtgever?.naam ?? "onbekend"})`}>
-            <select value={klant.id ?? ""} onChange={(ev) => setK({ id: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+            <select value={klant.id ?? ""} onChange={(ev) => setK({ id: str(ev.target.value) })} className={KEUZE}>
               <option value="">Nieuwe klant aanmaken: {klant.nieuweNaam ?? "(naam invullen)"}</option>
               {proposal.klantKandidaten.map((k) => (
                 <option key={k.id} value={k.id}>
@@ -433,7 +434,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               <select
                 value={project.nieuw ? NIEUW : (project.id ?? "")}
                 onChange={(ev) => setP(ev.target.value === NIEUW ? { id: null, nieuw: true } : { id: proposal.projectVoorstel!.id, nieuw: false })}
-                className="mb-1 h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                className={`${KEUZE} mb-1`}
               >
                 <option value={proposal.projectVoorstel.id}>Bestaand project: {proposal.projectVoorstel.naam}</option>
                 <option value={NIEUW}>Nieuw project: {project.naam ?? "(naam invullen)"}</option>
@@ -456,10 +457,10 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
         <CardHeader>
           <CardTitle>Contract</CardTitle>
         </CardHeader>
-        <CardContent className="grid gap-3 md:grid-cols-2">
+        <CardContent className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-2">
           {huidig && contractPreview ? (
-            <div className="rounded-md border bg-muted/30 p-2 text-xs md:col-span-2">
-              <div className="mb-1 font-medium">Bestaand contract {huidig.nummer}: wat er verandert</div>
+            <div className="min-w-0 space-y-1 rounded-md border bg-muted/30 px-3 py-2 text-xs break-words md:col-span-2">
+              <div className="text-sm font-medium">Bestaand contract {huidig.nummer}: wat er verandert</div>
               {normalizeNummer(contract.nummer) !== normalizeNummer(huidig.nummer) && contract.nummer ? (
                 <div>
                   Nummer blijft <span className="font-mono">{huidig.nummer}</span>; <span className="font-mono">{contract.nummer}</span> wordt als alternatief nummer toegevoegd.
@@ -467,7 +468,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               ) : null}
               {huidig.status === "beeindigd" || huidig.status === "verlopen" ? <div>Status blijft “{huidig.status === "beeindigd" ? "beëindigd" : "verlopen"}”.</div> : null}
               {contractPreview.wijzigingen.length === 0 ? <div className="text-muted-foreground">Geen wijzigingen aan de contractgegevens.</div> : null}
-              <ul>
+              <ul className="space-y-0.5">
                 {contractPreview.wijzigingen.map((w) => (
                   <li key={w.veld}>
                     {CONTRACTVELD_LABELS[w.veld] ?? w.veld}: nu {toon(w.veld, w.nu)} → wordt <span className="font-medium">{toon(w.veld, w.wordt)}</span>
@@ -475,14 +476,16 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                 ))}
               </ul>
               {contractPreview.nietOvergenomen.length ? (
-                <div className="mt-1 text-muted-foreground">
+                <div className="mt-2 border-t pt-2 text-muted-foreground">
                   Blijft staan (staat al ingevuld{isTariefdocument ? "; een tarievenbrief/verlenging wijzigt alleen de einddatum" : ""}); vink aan om toch over te nemen:
-                  <ul>
+                  <ul className="mt-1 space-y-1">
                     {contractPreview.nietOvergenomen.map((w) => (
                       <li key={w.veld}>
-                        <label className="inline-flex items-center gap-1">
-                          <input type="checkbox" checked={false} onChange={() => setOverschrijven((o) => [...new Set([...o, w.veld])])} />
-                          {CONTRACTVELD_LABELS[w.veld] ?? w.veld}: nu {toon(w.veld, w.nu)}, document {toon(w.veld, w.wordt)}
+                        <label className="flex w-fit items-start gap-2">
+                          <input type="checkbox" className="mt-0.5 shrink-0" checked={false} onChange={() => setOverschrijven((o) => [...new Set([...o, w.veld])])} />
+                          <span className="min-w-0">
+                            {CONTRACTVELD_LABELS[w.veld] ?? w.veld}: nu {toon(w.veld, w.nu)}, document {toon(w.veld, w.wordt)}
+                          </span>
                         </label>
                       </li>
                     ))}
@@ -492,7 +495,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </div>
           ) : null}
           <F label="Bestaand contract bijwerken of nieuw">
-            <select value={contract.bestaandContractId ?? ""} onChange={(ev) => setC({ bestaandContractId: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+            <select value={contract.bestaandContractId ?? ""} onChange={(ev) => setC({ bestaandContractId: str(ev.target.value) })} className={KEUZE}>
               <option value="">Nieuw contract</option>
               {options.contracten.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -512,7 +515,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             />
           </F>
           <F label="Soort">
-            <select value={contract.soort} onChange={(ev) => setC({ soort: ev.target.value as ApprovePayload["contract"]["soort"] })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+            <select value={contract.soort} onChange={(ev) => setC({ soort: ev.target.value as ApprovePayload["contract"]["soort"] })} className={KEUZE}>
               {Object.entries(CONTRACT_SOORT_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -521,7 +524,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </select>
           </F>
           <F label="Valt onder raam-/regiecontract">
-            <select value={contract.parentContractId ?? ""} onChange={(ev) => setC({ parentContractId: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+            <select value={contract.parentContractId ?? ""} onChange={(ev) => setC({ parentContractId: str(ev.target.value) })} className={KEUZE}>
               <option value="">— (geen of nog niet bekend)</option>
               {proposal.parentKandidaten.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -549,7 +552,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             <Input value={contract.titel ?? ""} onChange={(ev) => setC({ titel: str(ev.target.value) })} />
           </F>
           <F label="PDF-document">
-            <select value={contract.pdfBijlageId ?? ""} onChange={(ev) => setC({ pdfBijlageId: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+            <select value={contract.pdfBijlageId ?? ""} onChange={(ev) => setC({ pdfBijlageId: str(ev.target.value) })} className={KEUZE}>
               <option value="">—</option>
               {options.bijlagen.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -565,7 +568,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             <Input type="date" value={contract.getekendOp ?? ""} onChange={(ev) => setC({ getekendOp: str(ev.target.value) })} />
           </F>
           <F label="Soort einddatum">
-            <select value={contract.einddatumType} onChange={(ev) => setC({ einddatumType: ev.target.value as ApprovePayload["contract"]["einddatumType"] })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+            <select value={contract.einddatumType} onChange={(ev) => setC({ einddatumType: ev.target.value as ApprovePayload["contract"]["einddatumType"] })} className={KEUZE}>
               {Object.entries(EINDDATUM_TYPE_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -592,7 +595,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             </div>
           </F>
           <F label="Indexatie">
-            <select value={contract.indexatie} onChange={(ev) => setC({ indexatie: ev.target.value as ApprovePayload["contract"]["indexatie"] })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+            <select value={contract.indexatie} onChange={(ev) => setC({ indexatie: ev.target.value as ApprovePayload["contract"]["indexatie"] })} className={KEUZE}>
               {Object.entries(INDEXATIE_LABELS).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -624,11 +627,11 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             />
           </F>
           <F label="Indexatiewijze en CBS-kwartaal">
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <select
                 value={contract.indexatieWijze ?? "vooraf"}
                 onChange={(ev) => setC({ indexatieWijze: ev.target.value as "vooraf" | "achteraf_correctie" })}
-                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                className={KEUZE}
               >
                 {Object.entries(INDEXATIE_WIJZE_LABELS).map(([k, v]) => (
                   <option key={k} value={k}>
@@ -639,7 +642,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               <select
                 value={contract.indexatieKwartaal ?? ""}
                 onChange={(ev) => setC({ indexatieKwartaal: ev.target.value ? Number(ev.target.value) : null })}
-                className="h-9 w-40 rounded-md border border-input bg-background px-2 text-sm"
+                className={`${KEUZE_BASIS} w-full border-input sm:w-40 sm:shrink-0`}
                 title="CBS-kwartaal volgens de clausule"
               >
                 <option value="">CBS-kwartaal: uit clausule</option>
@@ -662,15 +665,15 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               <Textarea rows={2} value={contract.factuurEisen ?? ""} onChange={(ev) => setC({ factuurEisen: str(ev.target.value) })} />
             </F>
           </div>
-          <div className="md:col-span-2 text-sm">
-            <div className="mb-1 flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">
+          <div className="mt-1 min-w-0 border-t pt-4 text-sm md:col-span-2">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <span className="min-w-0 flex-1 basis-64 text-xs text-muted-foreground">
                 Tarieventabel per functie (wordt als contracttarieven vastgelegd; controleer bedragen uit een afbeelding)
                 {toeslagKolom ? `. Het tarief incl. ${naamToeslag} geldt voor een inzet, tenzij die zonder toeslag is.` : ""}
               </span>
-              <span className="flex gap-2">
+              <span className="flex flex-wrap gap-2">
                 {!toeslagKolom && tarieven.length ? (
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setToeslagKolom(true)}>
+                  <Button type="button" variant="outline" size="sm" onClick={() => setToeslagKolom(true)}>
                     Tarief incl. toeslag toevoegen
                   </Button>
                 ) : null}
@@ -680,16 +683,16 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               </span>
             </div>
             {tarieven.length ? (
-              <div className="space-y-1">
+              <div className="space-y-2">
                 {tarieven.map((t, i) => {
                   const set = (patch: Partial<TariefState>) => wijzigTabel(i, patch);
                   return (
-                    <div key={i} className="flex flex-wrap items-center gap-2 rounded border px-2 py-1" data-testid="tabeltarief">
+                    <div key={i} className="flex flex-wrap items-center gap-2 rounded border px-3 py-2" data-testid="tabeltarief">
                       <Input className="h-8 min-w-40 flex-1" value={t.functie ?? ""} onChange={(ev) => set({ functie: str(ev.target.value) })} placeholder="functie" />
                       {toeslagKolom ? (
                         <>
                           <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                            <span className="text-xs text-muted-foreground">incl. {naamToeslag} €</span>
+                            <span className="text-xs text-muted-foreground max-sm:w-24">incl. {naamToeslag} €</span>
                             <BedragInvoer
                               className="h-8 w-24"
                               wrapperClassName="inline-block"
@@ -701,7 +704,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                         </>
                       ) : null}
                       <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                        <span className={toeslagKolom ? "text-xs text-muted-foreground" : "text-muted-foreground"}>{toeslagKolom ? "zonder €" : "€"}</span>
+                        <span className={toeslagKolom ? "text-xs text-muted-foreground max-sm:w-24" : "text-muted-foreground"}>{toeslagKolom ? "zonder €" : "€"}</span>
                         <BedragInvoer className="h-8 w-24" wrapperClassName="inline-block" waarde={t.bedrag || null} onChange={(n) => set({ bedrag: n ?? 0 })} ariaLabel={toeslagKolom ? "Tarief zonder toeslag" : "Bedrag"} />
                       </span>
                       <Input type="date" className="h-8 w-40" value={t.geldigVanaf ?? ""} onChange={(ev) => set({ geldigVanaf: str(ev.target.value) })} />
@@ -730,7 +733,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
               tarief, en is inclusief toeslag tenzij de inzet zonder toeslag is. Aangevinkte inzetten krijgen het nieuwe tarief (met tariefhistorie); de openstaande indexatie-acties worden afgerond.
             </p>
             {(toeslagKolom || huidigMee) && inzetTarieven.some((it) => kanHuidig(it)) ? (
-              <div className="rounded border border-dashed px-2 py-2 text-xs" data-testid="huidig-toeslag">
+              <div className="rounded border border-dashed px-3 py-2 text-xs" data-testid="huidig-toeslag">
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={huidigMee} onChange={(ev) => zetHuidig(ev.target.checked, huidigToeslag)} />
@@ -751,7 +754,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
             {inzetTarieven.map((it, i) => {
               const set = (patch: Partial<InzetTariefState>) => setInzetTarieven((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
               return (
-                <div key={it.inzetId} className={`flex flex-wrap items-center gap-2 rounded border px-2 py-2 ${it.toepassen ? "" : "opacity-60"}`}>
+                <div key={it.inzetId} className={`flex flex-wrap items-center gap-2 rounded border px-3 py-2 ${it.toepassen ? "" : "opacity-60"}`}>
                   <label className="flex items-center gap-2">
                     <input type="checkbox" checked={it.toepassen} onChange={(ev) => set({ toepassen: ev.target.checked, autoUit: false })} />
                   </label>
@@ -784,7 +787,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                         ...(idx !== null ? vinkNaBedrag({ toepassen: true, huidigTarief: huidigNa(it) }, bedrag) : {}),
                       });
                     }}
-                    className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                    className={`${KEUZE_BASIS} w-full border-input sm:w-52`}
                   >
                     <option value="">Handmatig bedrag</option>
                     {tarieven.map((t, idx) => (
@@ -800,7 +803,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   <Input type="date" className="h-8 w-40" value={it.geldigVanaf ?? ""} onChange={(ev) => set({ geldigVanaf: str(ev.target.value) })} />
                   {toeslagKolom || (it.inzetOpslag ?? 0) > 0 || it.zonderToeslag ? (
                     <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground" data-testid="toeslag-regel">
-                      <label className="flex items-center gap-1">
+                      <label className="flex items-center gap-2">
                         <input
                           type="checkbox"
                           checked={it.zonderToeslag}
@@ -828,7 +831,8 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                   ) : null}
                   {it.huidigTarief !== null && it.bedrag < huidigNa(it)! ? (
                     <div className="w-full text-xs font-medium text-amber-800">
-                      Let op: lager dan het huidige tarief ({bedragNl(huidigNa(it)!)} → {bedragNl(it.bedrag)}); niet vanzelf aangevinkt. Vink alleen aan als dat klopt.
+                      Let op: lager dan het huidige tarief (<span className="whitespace-nowrap">{bedragNl(huidigNa(it)!)}</span> →{" "}
+                      <span className="whitespace-nowrap">{bedragNl(it.bedrag)}</span>); niet vanzelf aangevinkt. Vink alleen aan als dat klopt.
                     </div>
                   ) : serverTekstTarief(it) ? (
                     <div className="w-full text-xs font-medium text-amber-800" data-testid="verlaging-server">
@@ -890,7 +894,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                 {voorstel.ambigu && !p.uitDienst ? (
                   <p className="mb-2 text-xs text-amber-800">Deze medewerker heeft meerdere lopende inzetten bij deze klant. Kies hieronder welke bij dit document hoort.</p>
                 ) : null}
-                <div className="grid gap-3 md:grid-cols-3">
+                <div className="grid grid-cols-[minmax(0,1fr)] gap-3 md:grid-cols-3">
                   <F label="Medewerker">
                     <select
                       value={medewerkerKeuze[idx]}
@@ -899,7 +903,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                         setMedewerkerKeuze((l) => l.map((x, i) => (i === idx ? v : x)));
                         set({ medewerkerId: v && v !== NIEUW ? v : null, bestaandeInzetId: null });
                       }}
-                      className={`h-9 w-full rounded-md border border-input bg-background px-2 text-sm ${medewerkerKeuze[idx] === "" ? "border-amber-500" : ""}`}
+                      className={`${KEUZE_BASIS} w-full ${medewerkerKeuze[idx] === "" ? "border-amber-500" : "border-input"}`}
                     >
                       {medewerkerKeuze[idx] === "" ? <option value="">Kies medewerker…</option> : null}
                       <option value={NIEUW}>Nieuwe medewerker: {p.naam}</option>
@@ -918,7 +922,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     </select>
                   </F>
                   <F label="Bestaande inzet bijwerken?">
-                    <select value={p.bestaandeInzetId ?? ""} onChange={(ev) => set({ bestaandeInzetId: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+                    <select value={p.bestaandeInzetId ?? ""} onChange={(ev) => set({ bestaandeInzetId: str(ev.target.value) })} className={KEUZE}>
                       <option value="">Nieuwe inzet aanmaken</option>
                       {(medewerkerKeuze[idx] && medewerkerKeuze[idx] === voorstel.voorgesteldeMedewerkerId ? voorstel.bestaandeInzetten : []).map((i) => (
                         <option key={i.id} value={i.id}>
@@ -929,7 +933,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     </select>
                   </F>
                   <F label="Actiehouder">
-                    <select value={p.actiehouderUserId ?? ""} onChange={(ev) => set({ actiehouderUserId: str(ev.target.value) })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+                    <select value={p.actiehouderUserId ?? ""} onChange={(ev) => set({ actiehouderUserId: str(ev.target.value) })} className={KEUZE}>
                       <option value="">—</option>
                       {options.users.map((u) => (
                         <option key={u.id} value={u.id}>
@@ -942,17 +946,18 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     <Input value={p.functie ?? ""} onChange={(ev) => set({ functie: str(ev.target.value) })} />
                   </F>
                   <F label="Tarief (€/uur) en geldig vanaf">
-                    <div className="flex gap-2">
-                      <BedragInvoer className="w-24" wrapperClassName="inline-block" waarde={p.tarief} onChange={(n) => set({ tarief: n })} ariaLabel="Tarief" />
-                      <Input type="date" value={p.tariefGeldigVanaf ?? ""} onChange={(ev) => set({ tariefGeldigVanaf: str(ev.target.value) })} />
+                    <div className="flex flex-wrap gap-2">
+                      <BedragInvoer className="w-20" wrapperClassName="inline-block shrink-0" waarde={p.tarief} onChange={(n) => set({ tarief: n })} ariaLabel="Tarief" />
+                      <Input type="date" className="min-w-32 flex-1" value={p.tariefGeldigVanaf ?? ""} onChange={(ev) => set({ tariefGeldigVanaf: str(ev.target.value) })} />
                     </div>
                     {isVerlaging(idx) ? (
-                      <label className="mt-1 flex items-start gap-1 text-xs font-medium text-amber-800">
+                      <label className={AKKOORD}>
                         <input type="checkbox" checked={verlagingAkkoord[idx]} onChange={(ev) => setVerlagingAkkoord((l) => l.map((x, i) => (i === idx ? ev.target.checked : x)))} />
                         {lagerDanHuidig(idx) ? (
-                          <>
-                            Let op: het tarief gaat omlaag van {bedragNl(huidigTariefVan(idx)!)} naar {bedragNl(p.tarief!)}. Vink aan als dat klopt.
-                          </>
+                          <span>
+                            Let op: het tarief gaat omlaag van <span className="whitespace-nowrap">{bedragNl(huidigTariefVan(idx)!)}</span> naar{" "}
+                            <span className="whitespace-nowrap">{bedragNl(p.tarief!)}</span>. Vink aan als dat klopt.
+                          </span>
                         ) : (
                           <span data-testid="verlaging-server">Let op: {(serverTekst(idx) ?? "").replace(/ Dat gebeurt alleen.*$/, "").replace(/^Het /, "het ")} Vink aan als dat klopt.</span>
                         )}
@@ -962,7 +967,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                       <details className="mt-1 text-xs text-muted-foreground">
                         <summary className="cursor-pointer">
                           Tariefhistorie in het document ({voorstel.tariefHistorie.length} regels)
-                          <label className="ml-2 inline-flex items-center gap-1">
+                          <label className="mt-1 flex w-fit items-center gap-2">
                             <input
                               type="checkbox"
                               checked={(p.tariefHistorie ?? []).length > 0}
@@ -990,7 +995,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
                     <Input type="date" value={p.startdatum ?? ""} onChange={(ev) => set({ startdatum: str(ev.target.value) })} />
                   </F>
                   <F label="Soort einde">
-                    <select value={p.einddatumType} onChange={(ev) => set({ einddatumType: ev.target.value as PersoonState["einddatumType"] })} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+                    <select value={p.einddatumType} onChange={(ev) => set({ einddatumType: ev.target.value as PersoonState["einddatumType"] })} className={KEUZE}>
                       {Object.entries(EINDDATUM_TYPE_LABELS).map(([k, v]) => (
                         <option key={k} value={k}>
                           {v}
@@ -1015,17 +1020,19 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
             {contacten.map((c, i) => (
-              <label key={i} className="flex items-center gap-2">
-                <input type="checkbox" checked={c.include} onChange={(ev) => setContacten((l) => l.map((x, j) => (j === i ? { ...x, include: ev.target.checked } : x)))} />
-                <span className="font-medium">{c.naam}</span>
-                <span className="text-muted-foreground">{[c.rol, c.email, c.telefoon].filter(Boolean).join(" · ")}</span>
+              <label key={i} className="flex items-start gap-2">
+                <input type="checkbox" className="mt-1 shrink-0" checked={c.include} onChange={(ev) => setContacten((l) => l.map((x, j) => (j === i ? { ...x, include: ev.target.checked } : x)))} />
+                <span className="flex min-w-0 flex-wrap gap-x-2">
+                  <span className="font-medium">{c.naam}</span>
+                  <span className="min-w-0 break-words text-muted-foreground">{[c.rol, c.email, c.telefoon].filter(Boolean).join(" · ")}</span>
+                </span>
               </label>
             ))}
           </CardContent>
         </Card>
       ) : null}
 
-      <div className="flex items-center gap-3">
+      <div className={AFSLUITING}>
         {keuzeOpen ? <span className="text-sm text-amber-800">Kies eerst bij elke medewerker wie het is (bestaand of nieuw).</span> : null}
         {verlagingOpen ? (
           <span className="text-sm text-amber-800">
@@ -1033,7 +1040,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
           </span>
         ) : null}
         {momentFout ? <span className="text-sm text-amber-800">Controleer de dag en maand bij de indexatie (zie de melding bij het veld).</span> : null}
-        <Button onClick={submit} disabled={pending || alreadyApproved || !contract.nummer || keuzeOpen || verlagingOpen || momentFout}>
+        <Button onClick={submit} className={AFSLUITKNOP} disabled={pending || alreadyApproved || !contract.nummer || keuzeOpen || verlagingOpen || momentFout}>
           {pending ? "Bezig…" : alreadyApproved ? "Al afgehandeld" : "Goedkeuren: contract en inzetten opslaan"}
         </Button>
         {result ? (
@@ -1056,7 +1063,7 @@ export function ReviewPanel({ emailId, proposal, options, alreadyApproved }: { e
 
 function F({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-1">
+    <div className="min-w-0 space-y-1">
       <Label className="text-xs text-muted-foreground">{label}</Label>
       {children}
     </div>

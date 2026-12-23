@@ -6,6 +6,7 @@ import { addContactpersoon, deleteContactpersoon, updateContactpersoon, updateKl
 import type { ActionState } from "../../inzetten/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { formulierWaarden, useFormulierActie } from "@/components/app/formulier-waarden";
@@ -46,12 +47,12 @@ export function KlantForm({ klant }: { klant: Klant }) {
 function KlantVelden({ klant, state }: { klant: Klant; state: ActionState }) {
   const v = formulierWaarden(state);
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
       <F label="Naam" htmlFor="k-naam">
         <Input id="k-naam" name="naam" defaultValue={v.tekst("naam", klant.naam)} required />
       </F>
       <F label="Soort" htmlFor="k-soort">
-        <select id="k-soort" name="soort" defaultValue={v.tekst("soort", klant.soort)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+        <select id="k-soort" name="soort" defaultValue={v.tekst("soort", klant.soort)} className="h-8 w-full rounded-lg border border-input bg-background px-2 text-sm">
           {Object.entries(KLANT_SOORT_LABELS).map(([k, l]) => (
             <option key={k} value={k}>
               {l}
@@ -62,7 +63,7 @@ function KlantVelden({ klant, state }: { klant: Klant; state: ActionState }) {
       <F label="Andere namen (met komma's; helpt bij het herkennen van mails en contracten)" htmlFor="k-aliassen">
         <Input id="k-aliassen" name="aliassen" defaultValue={v.tekst("aliassen", klant.aliassen.join(", "))} placeholder="bv. VHB, VHB Infra" />
       </F>
-      <F label="KvK-nummer" htmlFor="k-kvk">
+      <F label="KvK-nummer" htmlFor="k-kvk" className="md:self-end">
         <Input id="k-kvk" name="kvk" inputMode="numeric" defaultValue={v.tekst("kvk", klant.kvk)} placeholder="8 cijfers" />
       </F>
       <F label="Factuur-e-mail" htmlFor="k-factuurEmail">
@@ -171,8 +172,8 @@ export function ContactRij({
 
   return (
     <div className="space-y-2 border-b pb-3 text-sm last:border-b-0">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+        <div className="min-w-48 flex-1">
           <div className="font-medium">
             {contact.naam}
             {contact.enqueteJaarlijks ? <span className="ml-2 whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal" title="Krijgt het jaarlijkse tevredenheidsformulier">jaarlijks formulier</span> : null}
@@ -180,7 +181,7 @@ export function ContactRij({
           <div className="break-words text-xs text-muted-foreground">{[contact.rol, contact.email ?? "geen e-mail", contact.telefoon].filter(Boolean).join(" · ")}</div>
         </div>
         {modus === "kijken" ? (
-          <div className="flex shrink-0 gap-1">
+          <div className="-mx-2 flex shrink-0 gap-1">
             <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setModus("bewerken")} aria-label={`${contact.naam} bewerken`}>
               <Pencil className="size-3.5" aria-hidden /> Bewerken
             </Button>
@@ -248,9 +249,9 @@ export function ContactRij({
   );
 }
 
-function F({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
+function F({ label, htmlFor, className, children }: { label: string; htmlFor?: string; className?: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-1">
+    <div className={cn("space-y-1", className)}>
       <Label htmlFor={htmlFor} className="text-xs text-muted-foreground">
         {label}
       </Label>
